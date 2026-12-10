@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "commit": "7d1e0a5b3c9f8e2d4a6b1c0f9e8d7c6b5a493827",
+  "base": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "dirty": true,
+  "summary": {
+    "symbols": 4,
+    "files": 3,
+    "sections": 3,
+    "untested": 2
+  },
+  "symbols": [
+    {
+      "id": "events#Sweep",
+      "name": "Sweep",
+      "kind": "func",
+      "file": "events/sweep.go",
+      "line": 6,
+      "section": "Events",
+      "change": "added",
+      "added": 3,
+      "removed": 0,
+      "test_count": 0,
+      "untested": true,
+      "entry_paths": [
+        {
+          "ids": [
+            "events#Sweep"
+          ],
+          "complete": true
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Loop",
+      "name": "Retention.Loop",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 27,
+      "section": "Events/Retention",
+      "change": "modified",
+      "added": 0,
+      "removed": 0,
+      "test_count": 0,
+      "untested": true,
+      "entry_paths": [
+        {
+          "ids": [
+            ".#main",
+            "cmd#RunServe",
+            "events#Retention.Loop"
+          ],
+          "complete": true
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Run",
+      "name": "Retention.Run",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 36,
+      "section": "Events/Retention",
+      "change": "modified",
+      "added": 1,
+      "removed": 0,
+      "test_count": 2,
+      "untested": false,
+      "entry_paths": [
+        {
+          "ids": [
+            "events#Sweep",
+            "events#Retention.Run"
+          ],
+          "complete": true
+        },
+        {
+          "ids": [
+            ".#main",
+            "cmd#RunServe",
+            "events#Retention.Loop",
+            "events#Retention.Run"
+          ],
+          "complete": true
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Twice",
+      "name": "Retention.Twice",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 47,
+      "section": "Events/Retention",
+      "change": "removed",
+      "added": 0,
+      "removed": 3,
+      "test_count": 0,
+      "untested": false
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "status": "M",
+      "section": "_unassigned",
+      "symbols": 0
+    },
+    {
+      "path": "events/retention.go",
+      "status": "M",
+      "section": "Events/Retention",
+      "symbols": 3
+    },
+    {
+      "path": "events/sweep.go",
+      "status": "A",
+      "section": "Events",
+      "symbols": 1
+    }
+  ],
+  "sections": [
+    {
+      "id": "Events",
+      "name": "Events",
+      "symbols": 1,
+      "files": 1
+    },
+    {
+      "id": "Events/Retention",
+      "name": "Retention",
+      "symbols": 3,
+      "files": 1
+    },
+    {
+      "id": "_unassigned",
+      "name": "No area",
+      "symbols": 0,
+      "files": 1
+    }
+  ]
+}
+

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oversire/arbor/codemap"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/files"
@@ -150,6 +151,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.FindOps(a.scan, a.files) {
+		a.reg.Add(op)
+	}
+	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.NewGoIndexer(), time.Now))
+	for _, op := range ops.MapOps(cm, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
 	}
 	a.hub.AddSource(a.scan)

@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/oversire/arbor/codemap"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/scan"
@@ -362,12 +363,12 @@ func worktreeList(snap *scan.Snapshot, repo string) (WorktreeList, error) {
 	return out, nil
 }
 
-// findErr maps the errors of the find and file services to the errors of ops.
+// findErr maps the errors of the find, file and code map services to the errors of ops.
 func findErr(err error) error {
 	switch {
-	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev):
+	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev), errors.Is(err, codemap.ErrNotFound):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery):
+	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery), errors.Is(err, codemap.ErrInvalid):
 		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return err

@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write the expected output of the fixtur
 func TestSchemaFilesHaveVersion(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("schema/*.json")
-	if err != nil || len(files) != 3 {
+	if err != nil || len(files) != 6 {
 		t.Fatalf("schema files = %v, %v", files, err)
 	}
 	for _, f := range files {
@@ -49,6 +49,17 @@ func TestSchemaMatchesTypes(t *testing.T) {
 		{"layout.json", "LayoutItem", reflect.TypeFor[LayoutItem]()},
 		{"layout.json", "LayoutOutput", reflect.TypeFor[LayoutOutput]()},
 		{"layout.json", "Rect", reflect.TypeFor[Rect]()},
+		{"impact.json", "Impact", reflect.TypeFor[Impact]()},
+		{"impact.json", "ImpactSummary", reflect.TypeFor[ImpactSummary]()},
+		{"impact.json", "ImpactSymbol", reflect.TypeFor[ImpactSymbol]()},
+		{"impact.json", "EntryPath", reflect.TypeFor[EntryPath]()},
+		{"impact.json", "ImpactFile", reflect.TypeFor[ImpactFile]()},
+		{"impact.json", "ImpactSection", reflect.TypeFor[ImpactSection]()},
+		{"outline.json", "Outline", reflect.TypeFor[Outline]()},
+		{"outline.json", "Focus", reflect.TypeFor[Focus]()},
+		{"outline.json", "SymbolChange", reflect.TypeFor[SymbolChange]()},
+		{"outline.json", "Row", reflect.TypeFor[Row]()},
+		{"show.json", "Show", reflect.TypeFor[Show]()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.def, func(t *testing.T) {
@@ -91,11 +102,11 @@ func TestSchemaMatchesTypes(t *testing.T) {
 
 func TestSchemaConstAndRefs(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"index.json", "layout.json"} {
+	for _, name := range []string{"index.json", "layout.json", "show.json", "outline.json", "impact.json"} {
 		m := readSchema(t, name)
 		props := m["properties"]
-		if name == "index.json" {
-			props = m["$defs"].(map[string]any)["Index"].(map[string]any)["properties"]
+		if root, ok := m["$ref"].(string); ok {
+			props = m["$defs"].(map[string]any)[strings.TrimPrefix(root, "#/$defs/")].(map[string]any)["properties"]
 		}
 		c := props.(map[string]any)["schema"].(map[string]any)["const"]
 		if c != float64(SchemaVersion) {

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/outline.json",
+  "title": "Code map outline: the call tree of a symbol, a file or a section",
+  "x-codemap-schema": 1,
+  "$ref": "#/$defs/Outline",
+  "$defs": {
+    "Outline": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "focus", "title", "rows"],
+      "properties": {
+        "schema": { "const": 1 },
+        "focus": { "$ref": "#/$defs/Focus" },
+        "title": { "type": "string", "description": "The name of the symbol, 'Entry functions in this file' or 'Entry functions of <section name>'." },
+        "symbol": { "$ref": "index.json#/$defs/Symbol", "description": "Only for a symbol focus." },
+        "symbol_change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol." },
+        "called_by": { "type": "array", "items": { "$ref": "#/$defs/Row" }, "description": "Only for a symbol focus. Direct callers, tests last. All rows have depth 0." },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/Row" }, "description": "The tree in pre-order. A client draws the rows as they are." }
+      }
+    },
+    "Focus": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "enum": ["symbol", "file", "section"] },
+        "id": { "type": "string", "description": "A symbol id, a file path or a section id." }
+      }
+    },
+    "SymbolChange": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "added", "removed"],
+      "properties": {
+        "kind": { "enum": ["added", "modified", "removed"] },
+        "added": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Row": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "depth", "name", "kind", "file", "line", "section", "test", "test_count", "children", "outside", "cycle"],
+      "properties": {
+        "id": { "$ref": "index.json#/$defs/SymbolID" },
+        "depth": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "description": "Recv.Name for a method, else Name." },
+        "kind": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "purpose": { "type": "string" },
+        "section": { "type": "string" },
+        "test": { "type": "boolean" },
+        "test_count": { "type": "integer", "minimum": 0 },
+        "facts": { "type": "array", "items": { "$ref": "index.json#/$defs/Fact" } },
+        "children": { "type": "integer", "minimum": 0, "description": "The number of callees. The next rows hold them only when the row is not outside, not a cycle and above the depth limit." },
+        "outside": { "type": "boolean", "description": "True when the symbol is outside the file or section of the focus. The tree stops here." },
+        "cycle": { "type": "boolean", "description": "True when the id is already on the path. The tree stops here." },
+        "via": { "enum": ["static", "interface", "impl"], "description": "The kind of the call from the parent row. Left out for a root row." },
+        "change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol of a worktree index." }
+      }
+    }
+  }
+}

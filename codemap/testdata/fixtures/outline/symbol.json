@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "focus": {
+    "kind": "symbol",
+    "id": "events#Retention.Run"
+  },
+  "title": "Retention.Run",
+  "symbol": {
+    "id": "events#Retention.Run",
+    "kind": "method",
+    "name": "Run",
+    "recv": "Retention",
+    "file": "events/retention.go",
+    "lines": [
+      36,
+      45
+    ],
+    "signature": "func (r *Retention) Run(ctx context.Context) error",
+    "purpose": "Run deletes events older than the keep window.",
+    "section": "Events/Retention",
+    "exported": true,
+    "hash": "91c48a072e5fd31e",
+    "test_count": 2,
+    "tests": [
+      "events#TestRetentionDeletesOld",
+      "events#TestRetentionKeepsNew"
+    ],
+    "facts": [
+      {
+        "kind": "db",
+        "value": "DELETE events",
+        "detail": "DELETE FROM events WHERE at < ?",
+        "line": 37,
+        "src": "static"
+      },
+      {
+        "kind": "db",
+        "value": "SELECT events",
+        "detail": "select id from events",
+        "line": 40,
+        "src": "static"
+      }
+    ]
+  },
+  "symbol_change": {
+    "kind": "modified",
+    "added": 1,
+    "removed": 0
+  },
+  "called_by": [
+    {
+      "id": "events#Retention.Loop",
+      "depth": 0,
+      "name": "Retention.Loop",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 27,
+      "purpose": "Loop runs the sweep every hour.",
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "facts": [
+        {
+          "kind": "loop",
+          "value": "events#Retention.Run",
+          "line": 29,
+          "src": "static"
+        }
+      ],
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "change": {
+        "kind": "modified",
+        "added": 0,
+        "removed": 0
+      }
+    },
+    {
+      "id": "events#Sweep",
+      "depth": 0,
+      "name": "Sweep",
+      "kind": "func",
+      "file": "events/sweep.go",
+      "line": 6,
+      "purpose": "Sweep runs one sweep.",
+      "section": "Events",
+      "test": false,
+      "test_count": 0,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "change": {
+        "kind": "added",
+        "added": 3,
+        "removed": 0
+      }
+    },
+    {
+      "id": "events#TestRetentionDeletesOld",
+      "depth": 0,
+      "name": "TestRetentionDeletesOld",
+      "kind": "func",
+      "file": "events/retention_test.go",
+      "line": 9,
+      "section": "Events/Retention",
+      "test": true,
+      "test_count": 0,
+      "children": 2,
+      "outside": false,
+      "cycle": false,
+      "via": "static"
+    },
+    {
+      "id": "events#TestRetentionKeepsNew",
+      "depth": 0,
+      "name": "TestRetentionKeepsNew",
+      "kind": "func",
+      "file": "events/retention_test.go",
+      "line": 16,
+      "section": "Events/Retention",
+      "test": true,
+      "test_count": 0,
+      "children": 2,
+      "outside": false,
+      "cycle": false,
+      "via": "static"
+    }
+  ],
+  "rows": [
+    {
+      "id": "events#Retention.walk",
+      "depth": 0,
+      "name": "Retention.walk",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 47,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "via": "static"
+    },
+    {
+      "id": "events#Retention.walk",
+      "depth": 1,
+      "name": "Retention.walk",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 47,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": false,
+      "cycle": true,
+      "via": "static"
+    },
+    {
+      "id": "store#Appender.Append",
+      "depth": 0,
+      "name": "Appender.Append",
+      "kind": "method",
+      "file": "store/store.go",
+      "line": 16,
+      "purpose": "Append adds e.",
+      "section": "Store",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "via": "interface"
+    },
+    {
+      "id": "store#SQLStore.Append",
+      "depth": 1,
+      "name": "SQLStore.Append",
+      "kind": "method",
+      "file": "store/store.go",
+      "line": 28,
+      "purpose": "Append writes the row to disk.",
+      "section": "Store",
+      "test": false,
+      "test_count": 2,
+      "facts": [
+        {
+          "kind": "disk",
+          "value": "os.WriteFile",
+          "line": 29,
+          "src": "static"
+        }
+      ],
+      "children": 0,
+      "outside": false,
+      "cycle": false,
+      "via": "impl"
+    }
+  ]
+}
+

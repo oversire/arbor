@@ -175,6 +175,34 @@ func TestStoreNewerSchemaNotOverwritten(t *testing.T) {
 	}
 }
 
+func TestStoreRebuild(t *testing.T) {
+	t.Parallel()
+	dir, commit := sampleRepo(t)
+	s, builds := newCountingStore()
+	ctx := context.Background()
+	if _, err := s.Commit(ctx, dir, commit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Rebuild(ctx, dir, commit); err != nil || builds.Load() != 2 {
+		t.Errorf("Rebuild: builds %d, err %v", builds.Load(), err)
+	}
+	if _, err := s.Commit(ctx, dir, commit); err != nil || builds.Load() != 2 {
+		t.Errorf("Commit after Rebuild: builds %d, err %v", builds.Load(), err)
+	}
+	file := filepath.Join(commonDirOf(t, dir), "codemap", commit+".json")
+	future := []byte(`{"schema":2}`)
+	if err := os.WriteFile(file, future, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := newCountingStore()
+	if ix, err := other.Rebuild(ctx, dir, commit); err != nil || ix.Schema != 1 {
+		t.Fatalf("Rebuild over a newer schema: %v", err)
+	}
+	if b, _ := os.ReadFile(file); !bytes.Equal(b, future) {
+		t.Errorf("the newer file changed: %s", b)
+	}
+}
+
 func TestStoreOlderIndexerRebuilds(t *testing.T) {
 	t.Parallel()
 	dir, commit := sampleRepo(t)

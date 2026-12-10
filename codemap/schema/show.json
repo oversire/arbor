@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/show.json",
+  "title": "Code map show: the sections of a worktree with the change counts",
+  "x-codemap-schema": 1,
+  "$ref": "#/$defs/Show",
+  "$defs": {
+    "Show": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "worktree", "kind", "commit", "base", "dirty", "lens", "indexers", "sections"],
+      "properties": {
+        "schema": { "const": 1 },
+        "worktree": { "type": "string", "description": "The worktree id. The op that makes the document sets it." },
+        "kind": { "enum": ["commit", "worktree"], "description": "commit when the worktree is at its base." },
+        "commit": { "type": "string" },
+        "base": { "type": "string", "description": "The commit that the changes start from." },
+        "dirty": { "type": "boolean", "description": "True when the worktree has changes that are not committed." },
+        "lens": { "enum": ["folder", "area"] },
+        "indexers": { "type": "array", "items": { "$ref": "index.json#/$defs/IndexerInfo" } },
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/ShowSection" }, "description": "Sorted by id." },
+        "symbols": { "type": "array", "items": { "$ref": "index.json#/$defs/Symbol" }, "description": "The symbols of the file of the request. Left out without a file." }
+      }
+    },
+    "ShowSection": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "parent", "name", "files", "lines", "symbols", "changed"],
+      "description": "A Section of index.json with one more field.",
+      "properties": {
+        "id": { "type": "string" },
+        "parent": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "files": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "symbols": { "type": "integer", "minimum": 0 },
+        "changed": { "type": "integer", "minimum": 0, "description": "Changed symbols plus changed non-Go files, in the section and its descendants." }
+      }
+    }
+  }
+}

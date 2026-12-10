@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "focus": {
+    "kind": "file",
+    "id": "events/retention.go"
+  },
+  "title": "Entry functions in this file",
+  "rows": [
+    {
+      "id": "events#NewRetention",
+      "depth": 0,
+      "name": "NewRetention",
+      "kind": "func",
+      "file": "events/retention.go",
+      "line": 22,
+      "purpose": "NewRetention makes a Retention that keeps rows for the keep window.",
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 3,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": "events#Retention.Loop",
+      "depth": 0,
+      "name": "Retention.Loop",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 27,
+      "purpose": "Loop runs the sweep every hour.",
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "facts": [
+        {
+          "kind": "loop",
+          "value": "events#Retention.Run",
+          "line": 29,
+          "src": "static"
+        }
+      ],
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "change": {
+        "kind": "modified",
+        "added": 0,
+        "removed": 0
+      }
+    },
+    {
+      "id": "events#Retention.Run",
+      "depth": 1,
+      "name": "Retention.Run",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 36,
+      "purpose": "Run deletes events older than the keep window.",
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "facts": [
+        {
+          "kind": "db",
+          "value": "DELETE events",
+          "detail": "DELETE FROM events WHERE at < ?",
+          "line": 37,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT events",
+          "detail": "select id from events",
+          "line": 40,
+          "src": "static"
+        }
+      ],
+      "children": 2,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "change": {
+        "kind": "modified",
+        "added": 1,
+        "removed": 0
+      }
+    },
+    {
+      "id": "events#Retention.walk",
+      "depth": 2,
+      "name": "Retention.walk",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 47,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "via": "static"
+    },
+    {
+      "id": "events#Retention.walk",
+      "depth": 3,
+      "name": "Retention.walk",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 47,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": false,
+      "cycle": true,
+      "via": "static"
+    },
+    {
+      "id": "store#Appender.Append",
+      "depth": 2,
+      "name": "Appender.Append",
+      "kind": "method",
+      "file": "store/store.go",
+      "line": 16,
+      "purpose": "Append adds e.",
+      "section": "Store",
+      "test": false,
+      "test_count": 2,
+      "children": 1,
+      "outside": true,
+      "cycle": false,
+      "via": "interface"
+    },
+    {
+      "id": "events#init@retention.go",
+      "depth": 0,
+      "name": "init",
+      "kind": "func",
+      "file": "events/retention.go",
+      "line": 54,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": "events#init@retention.go.2",
+      "depth": 0,
+      "name": "init",
+      "kind": "func",
+      "file": "events/retention.go",
+      "line": 56,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    }
+  ]
+}
+

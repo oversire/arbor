@@ -76,22 +76,13 @@ func NewStore(git Git, build *Builder) *Store {
 // A build starts from the index of the first parent when that file exists.
 // An unknown rev gives ErrNotFound.
 func (s *Store) Commit(ctx context.Context, dir, rev string) (*Index, error) {
-	commit, file, err := s.locate(ctx, dir, rev)
-	if err != nil {
-		return nil, err
-	}
-	ix, _, err := s.readFile(file, commit)
-	if err != nil || ix != nil {
-		return ix, err
-	}
-	ix, err = s.buildLocked(ctx, dir, commit, file)
-	if err != nil {
-		return nil, err
-	}
-	if _, perr := s.Prune(ctx, dir, keepIndex); perr != nil {
-		s.log.Warn("prune index files", "err", perr)
-	}
-	return ix, nil
+	return s.commit(ctx, dir, rev, false)
+}
+
+// Rebuild builds the index of a commit again and replaces its file, also when the file is current.
+// A file with a newer schema stays as it is.
+func (s *Store) Rebuild(ctx context.Context, dir, rev string) (*Index, error) {
+	return s.commit(ctx, dir, rev, true)
 }
 
 // Worktree gives the index of the files of a worktree: the changes against the merge base of HEAD and wt.Base,
@@ -202,6 +193,27 @@ func (s *Store) Prune(ctx context.Context, dir string, keep int) (int, error) {
 	return removed, nil
 }
 
+func (s *Store) commit(ctx context.Context, dir, rev string, force bool) (*Index, error) {
+	commit, file, err := s.locate(ctx, dir, rev)
+	if err != nil {
+		return nil, err
+	}
+	if !force {
+		ix, _, err := s.readFile(file, commit)
+		if err != nil || ix != nil {
+			return ix, err
+		}
+	}
+	ix, err := s.buildLocked(ctx, dir, commit, file, force)
+	if err != nil {
+		return nil, err
+	}
+	if _, perr := s.Prune(ctx, dir, keepIndex); perr != nil {
+		s.log.Warn("prune index files", "err", perr)
+	}
+	return ix, nil
+}
+
 // locate resolves rev and gives the commit and the path of its index file.
 func (s *Store) locate(ctx context.Context, dir, rev string) (commit, file string, err error) {
 	common, err := s.commonDir(ctx, dir)
@@ -301,7 +313,7 @@ func fresh(ix *Index) bool {
 }
 
 // buildLocked builds the index under the lock of the common dir and writes the file.
-func (s *Store) buildLocked(ctx context.Context, dir, commit, file string) (ix *Index, err error) {
+func (s *Store) buildLocked(ctx context.Context, dir, commit, file string, force bool) (ix *Index, err error) {
 	folder := filepath.Dir(file)
 	unlock, err := lockDir(ctx, folder)
 	if err != nil {
@@ -313,7 +325,7 @@ func (s *Store) buildLocked(ctx context.Context, dir, commit, file string) (ix *
 		}
 	}()
 	cached, newer, err := s.readFile(file, commit)
-	if err != nil || cached != nil {
+	if err != nil || (cached != nil && !force) {
 		return cached, err
 	}
 	ix, err = s.buildCommit(ctx, dir, commit, folder)

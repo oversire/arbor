@@ -6,6 +6,10 @@ export const OPS = [
   { name: 'events watch', kind: 'read', method: 'GET', path: '/v1/events', args: [{ name: 'worktree', type: 'worktree_list', required: false, positional: false }] },
   { name: 'file ls', kind: 'read', method: 'GET', path: '/v1/files', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
   { name: 'file read', kind: 'read', method: 'GET', path: '/v1/file', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
+  { name: 'map impact', kind: 'read', method: 'GET', path: '/v1/map/impact', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
+  { name: 'map index', kind: 'write', method: 'POST', path: '/v1/map/index', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'force', type: 'bool', required: false, positional: false }] },
+  { name: 'map outline', kind: 'read', method: 'GET', path: '/v1/map/outline', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'symbol', type: 'string', required: false, positional: false }, { name: 'file', type: 'string', required: false, positional: false }, { name: 'section', type: 'string', required: false, positional: false }, { name: 'depth', type: 'int', required: false, positional: false }] },
+  { name: 'map show', kind: 'read', method: 'GET', path: '/v1/map', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'file', type: 'string', required: false, positional: false }] },
   { name: 'ops', kind: 'read', method: 'GET', path: '/v1/ops', args: [] },
   { name: 'repo ls', kind: 'read', method: 'GET', path: '/v1/repos', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }] },
   { name: 'status', kind: 'read', method: 'GET', path: '/v1/status', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
@@ -21,6 +25,10 @@ export interface OpInputs {
   'events watch': { worktree?: string[] }
   'file ls': { worktree: string; ref?: string }
   'file read': { worktree: string; path: string; ref?: string }
+  'map impact': { worktree: string; base?: string }
+  'map index': { worktree: string; base?: string; commit?: string; force?: boolean }
+  'map outline': { worktree: string; base?: string; symbol?: string; file?: string; section?: string; depth?: number }
+  'map show': { worktree: string; base?: string; file?: string }
   'ops': Record<string, never>
   'repo ls': { fresh?: boolean }
   'status': { worktree: string; base?: string }

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/impact.json",
+  "title": "Code map impact: the effect of a change",
+  "x-codemap-schema": 1,
+  "$ref": "#/$defs/Impact",
+  "$defs": {
+    "Impact": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "commit", "base", "dirty", "summary", "symbols", "files", "sections"],
+      "properties": {
+        "schema": { "const": 1 },
+        "commit": { "type": "string", "description": "The commit or the HEAD of the worktree." },
+        "base": { "type": "string", "description": "The commit that the changes start from." },
+        "dirty": { "type": "boolean", "description": "True when the worktree has changes that are not committed." },
+        "summary": { "$ref": "#/$defs/ImpactSummary" },
+        "symbols": { "type": "array", "items": { "$ref": "#/$defs/ImpactSymbol" }, "description": "Sorted by section, then by id." },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/ImpactFile" }, "description": "Sorted by path." },
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/ImpactSection" }, "description": "Sorted by id." }
+      }
+    },
+    "ImpactSummary": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["symbols", "files", "sections", "untested"],
+      "properties": {
+        "symbols": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0 },
+        "sections": { "type": "integer", "minimum": 0 },
+        "untested": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ImpactSymbol": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "name", "kind", "file", "line", "section", "change", "added", "removed", "test_count", "untested"],
+      "description": "A removed symbol has the data of the base index.",
+      "properties": {
+        "id": { "$ref": "index.json#/$defs/SymbolID" },
+        "name": { "type": "string", "description": "Recv.Name for a method, else Name." },
+        "kind": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "section": { "type": "string" },
+        "change": { "enum": ["added", "modified", "removed"] },
+        "added": { "type": "integer", "minimum": 0, "description": "Added lines inside the range of the symbol." },
+        "removed": { "type": "integer", "minimum": 0, "description": "Removed lines inside the range of the symbol in the base." },
+        "test_count": { "type": "integer", "minimum": 0 },
+        "untested": { "type": "boolean", "description": "True when no test reaches a symbol that tests can reach. Always false for a removed symbol, a type, an interface method and a test." },
+        "entry_paths": { "type": "array", "items": { "$ref": "#/$defs/EntryPath" }, "description": "Left out for a removed symbol, a type and a test." }
+      }
+    },
+    "EntryPath": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["ids", "complete"],
+      "properties": {
+        "ids": { "type": "array", "items": { "$ref": "index.json#/$defs/SymbolID" }, "description": "From the entry to the changed symbol." },
+        "complete": { "type": "boolean", "description": "True when the first id has no caller that is not a test." }
+      }
+    },
+    "ImpactFile": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["path", "status", "section", "symbols"],
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "enum": ["A", "M", "D"], "description": "Renames are off: a rename is D plus A." },
+        "section": { "type": "string" },
+        "symbols": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ImpactSection": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "name", "symbols", "files"],
+      "description": "Counts for this section only, not for its descendants.",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "symbols": { "type": "integer", "minimum": 0 },
+        "files": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
