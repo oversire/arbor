@@ -1,0 +1,786 @@
+{
+  "schema": 1,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "area",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "go",
+      "version": 1
+    }
+  ],
+  "files": [
+    {
+      "path": ".atlas/areas.yaml",
+      "lang": "yaml",
+      "lines": 11,
+      "bytes": 321,
+      "hash": "f78335a625630598f4e0f1b1df39d75cea61f14e",
+      "section": "_unassigned"
+    },
+    {
+      "path": "README.md",
+      "lang": "md",
+      "lines": 3,
+      "bytes": 52,
+      "hash": "d273e49c41c26512a1973cd5b8cc3f1521ec497b",
+      "section": "_unassigned"
+    },
+    {
+      "path": "broken/broken.go",
+      "lang": "go",
+      "lines": 3,
+      "bytes": 31,
+      "hash": "6b42c6faf3a82c68f89ad828653c4c5f96e0eddd",
+      "section": "_unassigned"
+    },
+    {
+      "path": "cmd/serve.go",
+      "lang": "go",
+      "lines": 21,
+      "bytes": 417,
+      "hash": "b4067c497b351d4a59f10801626e63a47947aa41",
+      "section": "_unassigned"
+    },
+    {
+      "path": "events/export_test.go",
+      "lang": "go",
+      "lines": 12,
+      "bytes": 164,
+      "hash": "afc92231ffd9af1c389ec2cd645acba36a1b9479",
+      "section": "Events"
+    },
+    {
+      "path": "events/retention.go",
+      "lang": "go",
+      "lines": 60,
+      "bytes": 1290,
+      "hash": "4fbfe4ec361dbf6adc4aa95a288761800f87f085",
+      "section": "Events/Retention"
+    },
+    {
+      "path": "events/retention_test.go",
+      "lang": "go",
+      "lines": 21,
+      "bytes": 373,
+      "hash": "c2a25985ab5cb2eeb6020c17dab54882a5df700d",
+      "section": "Events/Retention"
+    },
+    {
+      "path": "go.mod",
+      "lang": "other",
+      "lines": 3,
+      "bytes": 35,
+      "hash": "b25d69b7e7645dab85c20526a37cbe1d0fc3e2ee",
+      "section": "_unassigned"
+    },
+    {
+      "path": "lib/go.mod",
+      "lang": "other",
+      "lines": 3,
+      "bytes": 39,
+      "hash": "17ebcbe87c98770007a7ec72930b3e4f5d136647",
+      "section": "Store"
+    },
+    {
+      "path": "lib/list.go",
+      "lang": "go",
+      "lines": 10,
+      "bytes": 237,
+      "hash": "c4c3eeead60f1b169b17c2f111565fb967b80739",
+      "section": "Store"
+    },
+    {
+      "path": "main.go",
+      "lang": "go",
+      "lines": 7,
+      "bytes": 79,
+      "hash": "a91f42ecd727df5688e7124dc21cfa767a7df512",
+      "section": "_unassigned"
+    },
+    {
+      "path": "store/gen.go",
+      "lang": "go",
+      "lines": 6,
+      "bytes": 129,
+      "hash": "8b63d11ed1ef98d58432bcc07c62cbe0722fef78",
+      "section": "Store",
+      "generated": true
+    },
+    {
+      "path": "store/store.go",
+      "lang": "go",
+      "lines": 48,
+      "bytes": 959,
+      "hash": "79c831322e596f5aa58907e171d35c517ebc8bdd",
+      "section": "Store"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "sample",
+      "files": 13,
+      "lines": 208,
+      "symbols": 26
+    },
+    {
+      "id": "Events",
+      "parent": ".",
+      "name": "Events",
+      "files": 3,
+      "lines": 93,
+      "symbols": 11
+    },
+    {
+      "id": "Events/Retention",
+      "parent": "Events",
+      "name": "Retention",
+      "kind": "core",
+      "files": 2,
+      "lines": 81,
+      "symbols": 10
+    },
+    {
+      "id": "Store",
+      "parent": ".",
+      "name": "Store",
+      "files": 4,
+      "lines": 67,
+      "symbols": 13
+    },
+    {
+      "id": "_unassigned",
+      "parent": ".",
+      "name": "No area",
+      "files": 6,
+      "lines": 48,
+      "symbols": 2
+    }
+  ],
+  "symbols": [
+    {
+      "id": ".#main",
+      "kind": "func",
+      "name": "main",
+      "file": "main.go",
+      "lines": [
+        5,
+        7
+      ],
+      "signature": "func main()",
+      "section": "_unassigned",
+      "exported": false,
+      "hash": "b9b241ed74b74453"
+    },
+    {
+      "id": "cmd#RunServe",
+      "kind": "func",
+      "name": "RunServe",
+      "file": "cmd/serve.go",
+      "lines": [
+        14,
+        21
+      ],
+      "signature": "func RunServe()",
+      "purpose": "RunServe starts the sample server.",
+      "section": "_unassigned",
+      "exported": true,
+      "hash": "298dd0b475bd70f5"
+    },
+    {
+      "id": "events#NewRetention",
+      "kind": "func",
+      "name": "NewRetention",
+      "file": "events/retention.go",
+      "lines": [
+        22,
+        24
+      ],
+      "signature": "func NewRetention(a store.Appender, db *sql.DB, keep time.Duration) *Retention",
+      "purpose": "NewRetention makes a Retention that keeps rows for the keep window.",
+      "section": "Events/Retention",
+      "exported": true,
+      "hash": "6c9eaf03fc888a4f",
+      "test_count": 3,
+      "tests": [
+        "events#TestRetentionDeletesOld",
+        "events#TestRetentionKeepsNew",
+        "events#_test:TestExported"
+      ]
+    },
+    {
+      "id": "events#Retention",
+      "kind": "type",
+      "name": "Retention",
+      "file": "events/retention.go",
+      "lines": [
+        15,
+        19
+      ],
+      "signature": "type Retention struct",
+      "purpose": "Retention deletes old events.",
+      "section": "Events/Retention",
+      "exported": true,
+      "methods": [
+        "Loop",
+        "Run",
+        "Twice",
+        "walk"
+      ],
+      "hash": "02fd183459ff1eea"
+    },
+    {
+      "id": "events#Retention.Loop",
+      "kind": "method",
+      "name": "Loop",
+      "recv": "Retention",
+      "file": "events/retention.go",
+      "lines": [
+        27,
+        32
+      ],
+      "signature": "func (r *Retention) Loop(ctx context.Context)",
+      "purpose": "Loop runs the sweep each hour.",
+      "section": "Events/Retention",
+      "exported": true,
+      "hash": "16ca14960c1d2c5d",
+      "facts": [
+        {
+          "kind": "loop",
+          "value": "events#Retention.Run",
+          "line": 29,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Run",
+      "kind": "method",
+      "name": "Run",
+      "recv": "Retention",
+      "file": "events/retention.go",
+      "lines": [
+        36,
+        44
+      ],
+      "signature": "func (r *Retention) Run(ctx context.Context) error",
+      "purpose": "Run deletes events older than the keep window.",
+      "section": "Events/Retention",
+      "exported": true,
+      "hash": "39826ab45922fa1a",
+      "test_count": 2,
+      "tests": [
+        "events#TestRetentionDeletesOld",
+        "events#TestRetentionKeepsNew"
+      ],
+      "facts": [
+        {
+          "kind": "db",
+          "value": "DELETE events",
+          "detail": "DELETE FROM events WHERE at < ?",
+          "line": 37,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT events",
+          "detail": "select id from events",
+          "line": 40,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Twice",
+      "kind": "method",
+      "name": "Twice",
+      "recv": "Retention",
+      "file": "events/retention.go",
+      "lines": [
+        47,
+        49
+      ],
+      "signature": "func (r *Retention) Twice() int",
+      "purpose": "Twice walks two times.",
+      "section": "Events/Retention",
+      "exported": true,
+      "hash": "0a8989fd91e802ba"
+    },
+    {
+      "id": "events#Retention.walk",
+      "kind": "method",
+      "name": "walk",
+      "recv": "Retention",
+      "file": "events/retention.go",
+      "lines": [
+        51,
+        56
+      ],
+      "signature": "func (r *Retention) walk(n int) int",
+      "section": "Events/Retention",
+      "exported": false,
+      "hash": "5b4c9434f79c84fd"
+    },
+    {
+      "id": "events#TestRetentionDeletesOld",
+      "kind": "func",
+      "name": "TestRetentionDeletesOld",
+      "file": "events/retention_test.go",
+      "lines": [
+        9,
+        14
+      ],
+      "signature": "func TestRetentionDeletesOld(t *testing.T)",
+      "section": "Events/Retention",
+      "exported": true,
+      "test": true,
+      "hash": "4b3ffcc35b0a617c"
+    },
+    {
+      "id": "events#TestRetentionKeepsNew",
+      "kind": "func",
+      "name": "TestRetentionKeepsNew",
+      "file": "events/retention_test.go",
+      "lines": [
+        16,
+        21
+      ],
+      "signature": "func TestRetentionKeepsNew(t *testing.T)",
+      "section": "Events/Retention",
+      "exported": true,
+      "test": true,
+      "hash": "5f07b71d7bae2ae1"
+    },
+    {
+      "id": "events#_test:TestExported",
+      "kind": "func",
+      "name": "TestExported",
+      "file": "events/export_test.go",
+      "lines": [
+        10,
+        12
+      ],
+      "signature": "func TestExported(t *testing.T)",
+      "section": "Events",
+      "exported": true,
+      "test": true,
+      "hash": "ab760da80068dcb4"
+    },
+    {
+      "id": "events#init@retention.go",
+      "kind": "func",
+      "name": "init",
+      "file": "events/retention.go",
+      "lines": [
+        58,
+        58
+      ],
+      "signature": "func init()",
+      "section": "Events/Retention",
+      "exported": false,
+      "hash": "09c4605760c5d384"
+    },
+    {
+      "id": "events#init@retention.go.2",
+      "kind": "func",
+      "name": "init",
+      "file": "events/retention.go",
+      "lines": [
+        60,
+        60
+      ],
+      "signature": "func init()",
+      "section": "Events/Retention",
+      "exported": false,
+      "hash": "09c4605760c5d384"
+    },
+    {
+      "id": "lib#List",
+      "kind": "type",
+      "name": "List",
+      "file": "lib/list.go",
+      "lines": [
+        4,
+        4
+      ],
+      "signature": "type List[T any] struct",
+      "purpose": "List holds items.",
+      "section": "Store",
+      "exported": true,
+      "methods": [
+        "Add",
+        "Len"
+      ],
+      "hash": "7bafb1c3feff1484"
+    },
+    {
+      "id": "lib#List.Add",
+      "kind": "method",
+      "name": "Add",
+      "recv": "List",
+      "file": "lib/list.go",
+      "lines": [
+        7,
+        7
+      ],
+      "signature": "func (l *List[T]) Add(x T)",
+      "purpose": "Add appends x.",
+      "section": "Store",
+      "exported": true,
+      "hash": "80731961880c2b6d"
+    },
+    {
+      "id": "lib#List.Len",
+      "kind": "method",
+      "name": "Len",
+      "recv": "List",
+      "file": "lib/list.go",
+      "lines": [
+        10,
+        10
+      ],
+      "signature": "func (l *List[T]) Len() int",
+      "purpose": "Len gives the number of items.",
+      "section": "Store",
+      "exported": true,
+      "hash": "8d324880c131eef7"
+    },
+    {
+      "id": "store#Appender",
+      "kind": "type",
+      "name": "Appender",
+      "file": "store/store.go",
+      "lines": [
+        14,
+        17
+      ],
+      "signature": "type Appender interface",
+      "purpose": "Appender adds one row.",
+      "section": "Store",
+      "exported": true,
+      "interface": true,
+      "methods": [
+        "Append"
+      ],
+      "hash": "941665624694e007"
+    },
+    {
+      "id": "store#Appender.Append",
+      "kind": "method",
+      "name": "Append",
+      "recv": "Appender",
+      "file": "store/store.go",
+      "lines": [
+        16,
+        16
+      ],
+      "signature": "Append(ctx context.Context, e Event) error",
+      "purpose": "Append adds e.",
+      "section": "Store",
+      "exported": true,
+      "abstract": true,
+      "hash": "30efd50bd9a9c409",
+      "test_count": 2,
+      "tests": [
+        "events#TestRetentionDeletesOld",
+        "events#TestRetentionKeepsNew"
+      ]
+    },
+    {
+      "id": "store#Event",
+      "kind": "type",
+      "name": "Event",
+      "file": "store/store.go",
+      "lines": [
+        11,
+        11
+      ],
+      "signature": "type Event struct",
+      "purpose": "Event is one row.",
+      "section": "Store",
+      "exported": true,
+      "hash": "420b2d3f73ccc0a3"
+    },
+    {
+      "id": "store#NewSQLStore",
+      "kind": "func",
+      "name": "NewSQLStore",
+      "file": "store/store.go",
+      "lines": [
+        23,
+        25
+      ],
+      "signature": "func NewSQLStore(path string) *SQLStore",
+      "purpose": "NewSQLStore makes a store for the file at path.",
+      "section": "Store",
+      "exported": true,
+      "hash": "d02c440d1bd0d203"
+    },
+    {
+      "id": "store#SQLStore",
+      "kind": "type",
+      "name": "SQLStore",
+      "file": "store/store.go",
+      "lines": [
+        20,
+        20
+      ],
+      "signature": "type SQLStore struct",
+      "purpose": "SQLStore keeps rows in a file.",
+      "section": "Store",
+      "exported": true,
+      "methods": [
+        "Append",
+        "Backup",
+        "Serve",
+        "mark"
+      ],
+      "hash": "4d0ecf31a4f13b40"
+    },
+    {
+      "id": "store#SQLStore.Append",
+      "kind": "method",
+      "name": "Append",
+      "recv": "SQLStore",
+      "file": "store/store.go",
+      "lines": [
+        28,
+        30
+      ],
+      "signature": "func (s *SQLStore) Append(ctx context.Context, e Event) error",
+      "purpose": "Append writes the row to disk.",
+      "section": "Store",
+      "exported": true,
+      "hash": "ac188281d65b40f8",
+      "test_count": 2,
+      "tests": [
+        "events#TestRetentionDeletesOld",
+        "events#TestRetentionKeepsNew"
+      ],
+      "facts": [
+        {
+          "kind": "disk",
+          "value": "os.WriteFile",
+          "line": 29,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "store#SQLStore.Backup",
+      "kind": "method",
+      "name": "Backup",
+      "recv": "SQLStore",
+      "file": "store/store.go",
+      "lines": [
+        38,
+        46
+      ],
+      "signature": "func (s *SQLStore) Backup(paths []string) error",
+      "purpose": "Backup runs one tool for each path.",
+      "section": "Store",
+      "exported": true,
+      "hash": "c1250034a32ae298",
+      "facts": [
+        {
+          "kind": "proc",
+          "value": "exec.Command",
+          "line": 40,
+          "src": "static"
+        },
+        {
+          "kind": "loop",
+          "value": "store#SQLStore.mark",
+          "line": 43,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "store#SQLStore.Serve",
+      "kind": "method",
+      "name": "Serve",
+      "recv": "SQLStore",
+      "file": "store/store.go",
+      "lines": [
+        33,
+        35
+      ],
+      "signature": "func (s *SQLStore) Serve() error",
+      "purpose": "Serve starts the HTTP server.",
+      "section": "Store",
+      "exported": true,
+      "hash": "23e80d1b9cd2ee1a",
+      "facts": [
+        {
+          "kind": "net",
+          "value": "http.ListenAndServe",
+          "line": 34,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "store#SQLStore.mark",
+      "kind": "method",
+      "name": "mark",
+      "recv": "SQLStore",
+      "file": "store/store.go",
+      "lines": [
+        48,
+        48
+      ],
+      "signature": "func (s *SQLStore) mark(p string)",
+      "section": "Store",
+      "exported": false,
+      "hash": "e829892714160a76"
+    },
+    {
+      "id": "store#Version",
+      "kind": "func",
+      "name": "Version",
+      "file": "store/gen.go",
+      "lines": [
+        6,
+        6
+      ],
+      "signature": "func Version() string",
+      "purpose": "Version is the generated version.",
+      "section": "Store",
+      "exported": true,
+      "hash": "770a4d988bf3b748"
+    }
+  ],
+  "calls": [
+    {
+      "from": ".#main",
+      "to": "cmd#RunServe",
+      "line": 6,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "cmd#RunServe",
+      "to": "events#NewRetention",
+      "line": 16,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "cmd#RunServe",
+      "to": "events#Retention.Loop",
+      "line": 19,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "cmd#RunServe",
+      "to": "lib#List.Add",
+      "line": 18,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "cmd#RunServe",
+      "to": "store#NewSQLStore",
+      "line": 15,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "cmd#RunServe",
+      "to": "store#SQLStore.Serve",
+      "line": 20,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#Retention.Loop",
+      "to": "events#Retention.Run",
+      "line": 29,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#Retention.Run",
+      "to": "store#Appender.Append",
+      "line": 43,
+      "count": 1,
+      "via": "interface"
+    },
+    {
+      "from": "events#Retention.Twice",
+      "to": "events#Retention.walk",
+      "line": 48,
+      "count": 2,
+      "via": "static"
+    },
+    {
+      "from": "events#Retention.walk",
+      "to": "events#Retention.walk",
+      "line": 55,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#TestRetentionDeletesOld",
+      "to": "events#NewRetention",
+      "line": 10,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#TestRetentionDeletesOld",
+      "to": "events#Retention.Run",
+      "line": 11,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#TestRetentionKeepsNew",
+      "to": "events#NewRetention",
+      "line": 17,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#TestRetentionKeepsNew",
+      "to": "events#Retention.Run",
+      "line": 18,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "events#_test:TestExported",
+      "to": "events#NewRetention",
+      "line": 11,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "store#Appender.Append",
+      "to": "store#SQLStore.Append",
+      "line": 0,
+      "count": 1,
+      "via": "impl"
+    },
+    {
+      "from": "store#SQLStore.Backup",
+      "to": "store#SQLStore.mark",
+      "line": 43,
+      "count": 1,
+      "via": "static"
+    }
+  ],
+  "errors": [
+    {
+      "file": "broken/broken.go",
+      "line": 3,
+      "message": "expected ')', found '{'"
+    }
+  ]
+}
+

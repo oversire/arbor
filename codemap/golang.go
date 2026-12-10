@@ -1,0 +1,967 @@
+package codemap
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/build"
+	"go/constant"
+	"go/parser"
+	"go/printer"
+	"go/scanner"
+	"go/token"
+	"go/types"
+	"io"
+	"log/slog"
+	"path"
+	"slices"
+	"strings"
+)
+
+// GoIndexerVersion is the version of the Go indexer. A stored index with an older version is built again.
+const GoIndexerVersion = 1
+
+// GoIndexer finds the symbols and calls of Go packages. It uses go/parser and go/types only.
+// Imports from inside the repo are checked from the same Tree. Other imports are empty stubs.
+type GoIndexer struct{ log *slog.Logger }
+
+// Part is the result of an indexer run. The builder fills tests and test_count.
+type Part struct {
+	Symbols []Symbol
+	Calls   []Call
+	Errors  []IndexError
+}
+
+func NewGoIndexer() *GoIndexer {
+	return &GoIndexer{log: slog.Default().With("source", "codemap")}
+}
+
+// Dirs lists the package folders that hold Go files. It skips vendor, testdata and hidden folders.
+func (g *GoIndexer) Dirs(all []TreeFile) []string {
+	set := map[string]bool{}
+	for _, f := range all {
+		if g.IsGoFile(f.Path) {
+			set[path.Dir(f.Path)] = true
+		}
+	}
+	dirs := make([]string, 0, len(set))
+	for d := range set {
+		dirs = append(dirs, d)
+	}
+	slices.Sort(dirs)
+	return dirs
+}
+
+// IsGoFile tells whether the indexer reads the file.
+func (g *GoIndexer) IsGoFile(p string) bool {
+	return strings.HasSuffix(p, ".go") && !skipDir(path.Dir(p))
+}
+
+// Index indexes the Go packages in dirs. A parse error goes in Part.Errors. Only a tree error or ctx gives an error.
+func (g *GoIndexer) Index(ctx context.Context, t Tree, all []TreeFile, dirs []string) (*Part, error) {
+	r := g.newRun(ctx, t, all)
+	part := &Part{}
+	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		r.indexDir(dir, part)
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	slices.SortFunc(part.Errors, func(a, b IndexError) int {
+		return cmpFileLine(a.File, a.Line, b.File, b.Line)
+	})
+	return part, nil
+}
+
+func skipDir(dir string) bool {
+	if dir == "." {
+		return false
+	}
+	for seg := range strings.SplitSeq(dir, "/") {
+		if seg == "vendor" || seg == "testdata" || strings.HasPrefix(seg, ".") || strings.HasPrefix(seg, "_") {
+			return true
+		}
+	}
+	return false
+}
+
+func cmpFileLine(af string, al int, bf string, bl int) int {
+	if c := strings.Compare(af, bf); c != 0 {
+		return c
+	}
+	return al - bl
+}
+
+// goModule is a module in the tree. paths holds its module path and the paths that a replace line gives it.
+type goModule struct {
+	dir   string
+	paths []string
+}
+
+type goFile struct {
+	path string
+	src  []byte
+	ast  *ast.File
+	err  *IndexError
+}
+
+// goRun is the state of one Index call.
+type goRun struct {
+	log       *slog.Logger
+	ctx       context.Context //nolint:containedctx // lives for one Index call
+	t         Tree
+	fset      *token.FileSet
+	goFiles   map[string][]string
+	mods      map[string]*goModule
+	pathToDir map[string]string
+	dirToPath map[string]string
+	xtest     map[string]bool
+	builds    []*build.Context
+	srcs      map[string][]byte
+	parsed    map[string]*goFile
+	plain     map[string]*types.Package
+	busy      map[string]bool
+	seen      map[string]bool
+	err       error
+}
+
+func (g *GoIndexer) newRun(ctx context.Context, t Tree, all []TreeFile) *goRun {
+	r := &goRun{
+		log: g.log, ctx: ctx, t: t, fset: token.NewFileSet(),
+		goFiles: map[string][]string{}, mods: map[string]*goModule{},
+		pathToDir: map[string]string{}, dirToPath: map[string]string{}, xtest: map[string]bool{},
+		srcs: map[string][]byte{}, parsed: map[string]*goFile{}, plain: map[string]*types.Package{},
+		busy: map[string]bool{}, seen: map[string]bool{},
+	}
+	for _, osArch := range [][2]string{{"darwin", "arm64"}, {"linux", "amd64"}} {
+		r.builds = append(r.builds, &build.Context{
+			GOOS: osArch[0], GOARCH: osArch[1], Compiler: "gc", CgoEnabled: true,
+			ReleaseTags: build.Default.ReleaseTags, JoinPath: path.Join, OpenFile: r.openFile,
+		})
+	}
+	var gomods []string
+	for _, f := range all {
+		switch {
+		case path.Base(f.Path) == "go.mod" && !skipDir(path.Dir(f.Path)):
+			gomods = append(gomods, f.Path)
+		case strings.HasSuffix(f.Path, ".go") && !skipDir(path.Dir(f.Path)):
+			r.goFiles[path.Dir(f.Path)] = append(r.goFiles[path.Dir(f.Path)], f.Path)
+		}
+	}
+	r.loadModules(gomods)
+	r.mapPaths()
+	return r
+}
+
+func (r *goRun) loadModules(gomods []string) {
+	replaces := map[string]string{}
+	for _, p := range gomods {
+		b, ok := r.read(p)
+		if !ok {
+			continue
+		}
+		name, reps := parseGoMod(b)
+		dir := path.Dir(p)
+		if name != "" {
+			r.mods[dir] = &goModule{dir: dir, paths: []string{name}}
+		}
+		for old, target := range reps {
+			replaces[old] = path.Join(dir, target)
+		}
+	}
+	for old, dir := range replaces {
+		if m := r.mods[dir]; m != nil && !slices.Contains(m.paths, old) {
+			m.paths = append(m.paths, old)
+		}
+	}
+}
+
+// mapPaths gives each Go folder its import paths.
+func (r *goRun) mapPaths() {
+	for dir := range r.goFiles {
+		m := r.moduleOf(dir)
+		if m == nil {
+			p := dir
+			if dir == "." {
+				p = "_root"
+			}
+			r.pathToDir[p], r.dirToPath[dir] = dir, p
+			continue
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(dir, m.dir), "/")
+		for i, mp := range m.paths {
+			p := mp
+			if rel != "" {
+				p = mp + "/" + rel
+			}
+			r.pathToDir[p] = dir
+			if i == 0 {
+				r.dirToPath[dir] = p
+			}
+		}
+	}
+}
+
+func (r *goRun) moduleOf(dir string) *goModule {
+	for d := dir; ; d = path.Dir(d) {
+		if m := r.mods[d]; m != nil {
+			return m
+		}
+		if d == "." || d == "/" {
+			return nil
+		}
+	}
+}
+
+// parseGoMod reads the module path and the replace lines that point to a local folder.
+func parseGoMod(b []byte) (string, map[string]string) {
+	name := ""
+	reps := map[string]string{}
+	inReplace := false
+	for line := range strings.SplitSeq(string(b), "\n") {
+		line, _, _ = strings.Cut(line, "//")
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "module "):
+			name = strings.Trim(strings.TrimSpace(line[len("module "):]), `"`)
+		case strings.HasPrefix(line, "replace ("):
+			inReplace = true
+		case inReplace && line == ")":
+			inReplace = false
+		case strings.HasPrefix(line, "replace "):
+			addReplace(reps, line[len("replace "):])
+		case inReplace:
+			addReplace(reps, line)
+		}
+	}
+	return name, reps
+}
+
+func addReplace(reps map[string]string, s string) {
+	left, right, ok := strings.Cut(s, "=>")
+	lf, rf := strings.Fields(left), strings.Fields(right)
+	if !ok || len(lf) == 0 || len(rf) == 0 {
+		return
+	}
+	if strings.HasPrefix(rf[0], "./") || strings.HasPrefix(rf[0], "../") {
+		reps[strings.Trim(lf[0], `"`)] = rf[0]
+	}
+}
+
+// read gives the content of a file of the tree. A file that is not there gives false.
+func (r *goRun) read(p string) ([]byte, bool) {
+	if b, ok := r.srcs[p]; ok {
+		return b, true
+	}
+	b, err := r.t.Read(r.ctx, p)
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) && r.err == nil {
+			r.err = err
+		}
+		r.log.Debug("skip unreadable file", "path", p, "err", err)
+		return nil, false
+	}
+	r.srcs[p] = b
+	return b, true
+}
+
+func (r *goRun) openFile(p string) (io.ReadCloser, error) {
+	b, ok := r.read(p)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, p)
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+
+// matches tells whether the build rules of darwin or linux keep the file.
+func (r *goRun) matches(dir, base string) bool {
+	for _, c := range r.builds {
+		if ok, err := c.MatchFile(dir, base); ok || err != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *goRun) parse(p string) *goFile {
+	if f, ok := r.parsed[p]; ok {
+		return f
+	}
+	f := &goFile{path: p}
+	r.parsed[p] = f
+	src, ok := r.read(p)
+	if !ok {
+		f.err = &IndexError{File: p, Message: "file is not readable"}
+		return f
+	}
+	f.src = src
+	af, err := parser.ParseFile(r.fset, p, src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		f.err = &IndexError{File: p, Line: 1, Message: err.Error()}
+		var list scanner.ErrorList
+		if errors.As(err, &list) && len(list) > 0 {
+			f.err.Line, f.err.Message = list[0].Pos.Line, list[0].Msg
+		}
+		return f
+	}
+	f.ast = af
+	return f
+}
+
+// dirFiles parses the Go files of a folder that the build rules keep. tests adds the _test.go files.
+func (r *goRun) dirFiles(dir string, tests bool) []*goFile {
+	var out []*goFile
+	for _, p := range r.goFiles[dir] {
+		if !tests && strings.HasSuffix(p, "_test.go") {
+			continue
+		}
+		if r.matches(dir, path.Base(p)) {
+			out = append(out, r.parse(p))
+		}
+	}
+	return out
+}
+
+// split sorts the parsed files into the package and its external test package.
+func splitUnits(files []*goFile) (pkg, xtest []*goFile) {
+	counts := map[string]int{}
+	for _, f := range files {
+		if f.ast != nil && !strings.HasSuffix(f.ast.Name.Name, "_test") {
+			counts[f.ast.Name.Name]++
+		}
+	}
+	primary := ""
+	for name, n := range counts {
+		if n > counts[primary] || (n == counts[primary] && (primary == "" || name < primary)) {
+			primary = name
+		}
+	}
+	for _, f := range files {
+		switch {
+		case f.ast == nil:
+		case f.ast.Name.Name == primary:
+			pkg = append(pkg, f)
+		case strings.HasSuffix(f.ast.Name.Name, "_test"):
+			xtest = append(xtest, f)
+		}
+	}
+	return pkg, xtest
+}
+
+func (r *goRun) indexDir(dir string, part *Part) {
+	files := r.dirFiles(dir, true)
+	for _, f := range files {
+		if f.err != nil {
+			part.Errors = append(part.Errors, *f.err)
+		}
+	}
+	pkgFiles, xtestFiles := splitUnits(files)
+	importPath := r.dirToPath[dir]
+	own := map[string]*types.Package{}
+	if len(pkgFiles) > 0 {
+		u := r.newUnit(dir, importPath, false, pkgFiles, nil)
+		u.emit(part)
+		own[importPath] = u.pkg
+	}
+	if len(xtestFiles) > 0 {
+		r.xtest[importPath+"_test"] = true
+		r.pathToDir[importPath+"_test"] = dir
+		r.newUnit(dir, importPath+"_test", true, xtestFiles, own).emit(part)
+	}
+}
+
+// Import gives a package for the type checker. goRun is the importer of each unit through goImporter.
+type goImporter struct {
+	r   *goRun
+	own map[string]*types.Package
+}
+
+func (im goImporter) Import(p string) (*types.Package, error) {
+	if pkg, ok := im.own[p]; ok && pkg != nil {
+		return pkg, nil
+	}
+	return im.r.importPkg(p), nil
+}
+
+// importPkg checks a folder of the tree as a package without tests. Other paths give an empty stub.
+func (r *goRun) importPkg(p string) *types.Package {
+	if p == "unsafe" {
+		return types.Unsafe
+	}
+	if pkg, ok := r.plain[p]; ok {
+		return pkg
+	}
+	dir, ok := r.pathToDir[p]
+	if !ok || r.busy[p] {
+		return r.stub(p, !ok)
+	}
+	r.busy[p] = true
+	defer delete(r.busy, p)
+	pkgFiles, _ := splitUnits(r.dirFiles(dir, false))
+	if len(pkgFiles) == 0 {
+		return r.stub(p, true)
+	}
+	asts := make([]*ast.File, len(pkgFiles))
+	for i, f := range pkgFiles {
+		asts[i] = f.ast
+	}
+	cfg := &types.Config{Importer: goImporter{r: r}, IgnoreFuncBodies: true, FakeImportC: true, Error: func(error) {}}
+	pkg, _ := cfg.Check(p, r.fset, asts, nil) // errors go to cfg.Error and are not fatal
+	r.plain[p] = pkg
+	return pkg
+}
+
+func (r *goRun) stub(p string, keep bool) *types.Package {
+	pkg := types.NewPackage(p, stubName(p))
+	pkg.MarkComplete()
+	if keep {
+		r.plain[p] = pkg
+	}
+	return pkg
+}
+
+// stubName guesses the package name from the last path element.
+func stubName(p string) string {
+	parts := strings.Split(p, "/")
+	last := parts[len(parts)-1]
+	if len(parts) > 1 && len(last) > 1 && last[0] == 'v' && strings.Trim(last[1:], "0123456789") == "" {
+		last = parts[len(parts)-2]
+	}
+	if i := strings.Index(last, ".v"); i > 0 {
+		last = last[:i]
+	}
+	return strings.NewReplacer("-", "_", ".", "_").Replace(last)
+}
+
+// goUnit is one package that the indexer checks and reads: a package with its tests, or an external test package.
+type goUnit struct {
+	r      *goRun
+	dir    string
+	xtest  bool
+	files  []*goFile
+	pkg    *types.Package
+	info   *types.Info
+	inits  map[string]int
+	prefix string
+}
+
+func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own map[string]*types.Package) *goUnit {
+	u := &goUnit{r: r, dir: dir, xtest: xtest, files: files, inits: map[string]int{}}
+	if xtest {
+		u.prefix = "_test:"
+	}
+	asts := make([]*ast.File, len(files))
+	for i, f := range files {
+		asts[i] = f.ast
+	}
+	u.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
+	cfg := &types.Config{Importer: goImporter{r: r, own: own}, FakeImportC: true, Error: func(error) {}}
+	u.pkg, _ = cfg.Check(importPath, r.fset, asts, u.info) // errors go to cfg.Error and are not fatal
+	return u
+}
+
+func (u *goUnit) emit(part *Part) {
+	for _, f := range u.files {
+		for _, d := range f.ast.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				u.funcDecl(f, d, part)
+			case *ast.GenDecl:
+				if d.Tok == token.TYPE {
+					for _, s := range d.Specs {
+						u.typeSpec(f, d, s.(*ast.TypeSpec), part)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (u *goUnit) id(qual string) string { return u.dir + "#" + u.prefix + qual }
+
+// claim reserves an ID. A second symbol with the same ID (two build variants of one file) is dropped.
+func (u *goUnit) claim(id string) bool {
+	if u.r.seen[id] {
+		return false
+	}
+	u.r.seen[id] = true
+	return true
+}
+
+func (u *goUnit) funcDecl(f *goFile, d *ast.FuncDecl, part *Part) {
+	name := d.Name.Name
+	if name == "_" {
+		return
+	}
+	sym := Symbol{Kind: "func", Name: name, File: f.path, Exported: ast.IsExported(name)}
+	qual := name
+	switch {
+	case d.Recv != nil && len(d.Recv.List) > 0:
+		recv := recvName(d.Recv.List[0].Type)
+		if recv == "" {
+			return
+		}
+		sym.Kind, sym.Recv, qual = "method", recv, recv+"."+name
+	case name == "init":
+		u.inits[f.path]++
+		qual = "init@" + path.Base(f.path)
+		if n := u.inits[f.path]; n > 1 {
+			qual += fmt.Sprintf(".%d", n)
+		}
+	default:
+		sym.Test = strings.HasSuffix(f.path, "_test.go") && isTestName(name)
+	}
+	sym.ID = u.id(qual)
+	if !u.claim(sym.ID) {
+		return
+	}
+	sym.Lines, sym.Hash = u.span(f, d.Doc, d)
+	sig := *d
+	sig.Doc, sig.Body = nil, nil
+	sym.Signature = u.r.text(&sig)
+	sym.Purpose = firstSentence(d.Doc)
+	if d.Body != nil {
+		calls, facts := u.walkBody(sym.ID, d.Body)
+		part.Calls = append(part.Calls, calls...)
+		sym.Facts = facts
+	}
+	part.Symbols = append(part.Symbols, sym)
+}
+
+func (u *goUnit) typeSpec(f *goFile, d *ast.GenDecl, s *ast.TypeSpec, part *Part) {
+	name := s.Name.Name
+	if name == "_" {
+		return
+	}
+	var node ast.Node = s
+	doc := s.Doc
+	if !d.Lparen.IsValid() && len(d.Specs) == 1 {
+		node = d
+		if d.Doc != nil {
+			doc = d.Doc
+		}
+	}
+	sym := Symbol{ID: u.id(name), Kind: "type", Name: name, File: f.path, Exported: ast.IsExported(name)}
+	if !u.claim(sym.ID) {
+		return
+	}
+	sym.Lines, sym.Hash = u.span(f, doc, node)
+	sym.Signature = u.typeSignature(s)
+	sym.Purpose = firstSentence(doc)
+	iface, _ := s.Type.(*ast.InterfaceType)
+	sym.Interface = iface != nil && !s.Assign.IsValid()
+	if !s.Assign.IsValid() {
+		sym.Methods = u.methodNames(name, iface)
+	}
+	part.Symbols = append(part.Symbols, sym)
+	if sym.Interface {
+		u.abstractMethods(f, name, iface, part)
+	}
+}
+
+// abstractMethods makes one symbol for each method that an interface declares itself.
+func (u *goUnit) abstractMethods(f *goFile, recv string, iface *ast.InterfaceType, part *Part) {
+	for _, field := range iface.Methods.List {
+		ft, ok := field.Type.(*ast.FuncType)
+		if !ok {
+			continue
+		}
+		for _, n := range field.Names {
+			sym := Symbol{
+				ID: u.id(recv + "." + n.Name), Kind: "method", Name: n.Name, Recv: recv, File: f.path,
+				Abstract: true, Exported: ast.IsExported(n.Name), Purpose: firstSentence(field.Doc),
+			}
+			if !u.claim(sym.ID) {
+				continue
+			}
+			sym.Lines, sym.Hash = u.span(f, field.Doc, field)
+			sym.Signature = limit(n.Name+strings.TrimPrefix(u.r.text(ft), "func"), 300)
+			part.Symbols = append(part.Symbols, sym)
+		}
+	}
+}
+
+// span gives the line range of the node and the hash of its source with the doc comment.
+func (u *goUnit) span(f *goFile, doc *ast.CommentGroup, n ast.Node) ([2]int, string) {
+	start := n.Pos()
+	if doc != nil {
+		start = doc.Pos()
+	}
+	from := u.r.fset.PositionFor(start, false).Offset
+	to := u.r.fset.PositionFor(n.End(), false).Offset
+	sum := sha256.Sum256(f.src[from:to])
+	lines := [2]int{u.r.fset.PositionFor(n.Pos(), false).Line, u.r.fset.PositionFor(n.End(), false).Line}
+	return lines, hex.EncodeToString(sum[:])[:16]
+}
+
+func (u *goUnit) typeSignature(s *ast.TypeSpec) string {
+	cp := *s
+	cp.Doc, cp.Comment = nil, nil
+	switch s.Type.(type) {
+	case *ast.StructType:
+		cp.Type = &ast.Ident{Name: "struct"}
+	case *ast.InterfaceType:
+		cp.Type = &ast.Ident{Name: "interface"}
+	}
+	return limit("type "+u.r.text(&cp), 300)
+}
+
+// methodNames lists the method set of *T, or the methods of an interface.
+func (u *goUnit) methodNames(name string, iface *ast.InterfaceType) []string {
+	set := map[string]bool{}
+	if iface != nil {
+		for _, field := range iface.Methods.List {
+			for _, n := range field.Names {
+				set[n.Name] = true
+			}
+		}
+	}
+	if u.pkg != nil {
+		if obj, ok := u.pkg.Scope().Lookup(name).(*types.TypeName); ok {
+			collectMethods(obj.Type(), set)
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for m := range set {
+		out = append(out, m)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func collectMethods(t types.Type, set map[string]bool) {
+	if it, ok := t.Underlying().(*types.Interface); ok {
+		for m := range it.Methods() {
+			set[m.Name()] = true
+		}
+		return
+	}
+	ms := types.NewMethodSet(types.NewPointer(t))
+	for sel := range ms.Methods() {
+		set[sel.Obj().Name()] = true
+	}
+}
+
+// text prints a node on one line. The result has at most 300 characters.
+func (r *goRun) text(n any) string {
+	var buf bytes.Buffer
+	if err := printer.Fprint(&buf, r.fset, n); err != nil {
+		return ""
+	}
+	return limit(strings.Join(strings.Fields(buf.String()), " "), 300)
+}
+
+func limit(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+func recvName(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.StarExpr:
+			e = x.X
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.IndexListExpr:
+			e = x.X
+		case *ast.Ident:
+			return x.Name
+		default:
+			return ""
+		}
+	}
+}
+
+func isTestName(name string) bool {
+	for _, p := range []string{"Test", "Fuzz"} {
+		if rest, ok := strings.CutPrefix(name, p); ok {
+			return rest == "" || rest[0] < 'a' || rest[0] > 'z'
+		}
+	}
+	return false
+}
+
+// firstSentence gives the first sentence of the first paragraph of a doc comment, at most 200 characters.
+func firstSentence(doc *ast.CommentGroup) string {
+	if doc == nil {
+		return ""
+	}
+	para, _, _ := strings.Cut(strings.TrimSpace(doc.Text()), "\n\n")
+	s := strings.Join(strings.Fields(para), " ")
+	if i := strings.Index(s, ". "); i >= 0 {
+		s = s[:i+1]
+	}
+	return limit(s, 200)
+}
+
+// callState collects the edges and facts of one function.
+type callState struct {
+	u     *goUnit
+	from  string
+	calls map[string]*Call
+	facts []Fact
+}
+
+// callWalker walks a function body. loop is the depth of for and range bodies.
+type callWalker struct {
+	st   *callState
+	loop int
+}
+
+func (u *goUnit) walkBody(from string, body *ast.BlockStmt) ([]Call, []Fact) {
+	st := &callState{u: u, from: from, calls: map[string]*Call{}}
+	ast.Walk(callWalker{st: st}, body)
+	calls := make([]Call, 0, len(st.calls))
+	for _, c := range st.calls {
+		calls = append(calls, *c)
+	}
+	slices.SortFunc(calls, cmpCall)
+	return calls, st.sortedFacts()
+}
+
+func (w callWalker) Visit(n ast.Node) ast.Visitor {
+	switch n := n.(type) {
+	case *ast.CallExpr:
+		w.call(n)
+	case *ast.ForStmt:
+		w.walkAll(n.Init, n.Cond, n.Post)
+		ast.Walk(callWalker{st: w.st, loop: w.loop + 1}, n.Body)
+		return nil
+	case *ast.RangeStmt:
+		w.walkAll(n.Key, n.Value, n.X)
+		ast.Walk(callWalker{st: w.st, loop: w.loop + 1}, n.Body)
+		return nil
+	}
+	return w
+}
+
+func (w callWalker) walkAll(nodes ...ast.Node) {
+	for _, n := range nodes {
+		if n != nil {
+			ast.Walk(w, n)
+		}
+	}
+}
+
+func (w callWalker) call(n *ast.CallExpr) {
+	fun := n.Fun
+	for {
+		switch x := fun.(type) {
+		case *ast.ParenExpr:
+			fun = x.X
+			continue
+		case *ast.IndexExpr:
+			fun = x.X
+			continue
+		case *ast.IndexListExpr:
+			fun = x.X
+			continue
+		}
+		break
+	}
+	var ident *ast.Ident
+	sel, _ := fun.(*ast.SelectorExpr)
+	switch x := fun.(type) {
+	case *ast.Ident:
+		ident = x
+	case *ast.SelectorExpr:
+		ident = x.Sel
+	default:
+		return
+	}
+	line := w.st.u.r.fset.PositionFor(ident.Pos(), false).Line
+	if fn, ok := w.st.u.info.Uses[ident].(*types.Func); ok {
+		w.edge(fn, line)
+	}
+	if sel != nil {
+		w.st.selectorFacts(n, sel, line)
+	}
+}
+
+func (w callWalker) edge(fn *types.Func, line int) {
+	id, via, ok := w.st.u.calleeID(fn)
+	if !ok {
+		return
+	}
+	if c := w.st.calls[id]; c != nil {
+		c.Count++
+		c.Line = min(c.Line, line)
+	} else {
+		w.st.calls[id] = &Call{From: w.st.from, To: id, Line: line, Count: 1, Via: via}
+	}
+	if w.loop > 0 {
+		w.st.facts = append(w.st.facts, Fact{Kind: "loop", Value: id, Line: line, Src: "static"})
+	}
+}
+
+// calleeID gives the symbol ID of a function or method of the repo. The via value is static or interface.
+func (u *goUnit) calleeID(fn *types.Func) (id, via string, ok bool) {
+	fn = fn.Origin()
+	if fn.Pkg() == nil {
+		return "", "", false
+	}
+	pkgPath := fn.Pkg().Path()
+	dir, ok := u.r.pathToDir[pkgPath]
+	if !ok {
+		return "", "", false
+	}
+	prefix := ""
+	if u.r.xtest[pkgPath] {
+		prefix = "_test:"
+	}
+	qual, via := fn.Name(), "static"
+	if sig, _ := fn.Type().(*types.Signature); sig != nil && sig.Recv() != nil {
+		named := namedOf(sig.Recv().Type())
+		if named == nil || named.Obj().Pkg() == nil || named.Obj().Parent() != named.Obj().Pkg().Scope() {
+			return "", "", false
+		}
+		qual = named.Obj().Name() + "." + qual
+		if _, isIface := named.Underlying().(*types.Interface); isIface {
+			via = "interface"
+		}
+	}
+	return dir + "#" + prefix + qual, via, true
+}
+
+func namedOf(t types.Type) *types.Named {
+	t = types.Unalias(t)
+	if p, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(p.Elem())
+	}
+	if n, ok := t.(*types.Named); ok {
+		return n.Origin()
+	}
+	return nil
+}
+
+func (st *callState) selectorFacts(n *ast.CallExpr, sel *ast.SelectorExpr, line int) {
+	name := sel.Sel.Name
+	if x, ok := sel.X.(*ast.Ident); ok {
+		if pn, ok := st.u.info.Uses[x].(*types.PkgName); ok {
+			st.pkgFact(pn.Imported().Path(), x.Name+"."+name, name, line)
+		}
+	}
+	switch name {
+	case "Exec", "ExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext", "Prepare", "PrepareContext":
+		st.dbFact(n, line)
+	}
+}
+
+func (st *callState) pkgFact(pkgPath, text, name string, line int) {
+	kind := ""
+	switch pkgPath {
+	case "net", "net/http":
+		kind = "net"
+	case "os/exec":
+		kind = "proc"
+	case "os":
+		switch name {
+		case "Create", "OpenFile", "WriteFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll":
+			kind = "disk"
+		}
+	}
+	if kind != "" {
+		st.facts = append(st.facts, Fact{Kind: kind, Value: text, Line: line, Src: "static"})
+	}
+}
+
+func (st *callState) dbFact(n *ast.CallExpr, line int) {
+	for _, arg := range n.Args {
+		tv := st.u.info.Types[arg]
+		if tv.Value == nil || tv.Value.Kind() != constant.String {
+			continue
+		}
+		if value, detail, ok := sqlFact(constant.StringVal(tv.Value)); ok {
+			st.facts = append(st.facts, Fact{Kind: "db", Value: value, Detail: detail, Line: line, Src: "static"})
+			return
+		}
+	}
+}
+
+// sortedFacts orders the facts by line and drops repeats of the same fact.
+func (st *callState) sortedFacts() []Fact {
+	slices.SortStableFunc(st.facts, func(a, b Fact) int {
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
+	})
+	return slices.CompactFunc(st.facts, func(a, b Fact) bool {
+		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail
+	})
+}
+
+// sqlFact reads a statement that starts with an SQL keyword. The value is "<VERB> <table>".
+func sqlFact(stmt string) (value, detail string, ok bool) {
+	fields := strings.Fields(stmt)
+	if len(fields) == 0 {
+		return "", "", false
+	}
+	verb := strings.ToUpper(fields[0])
+	switch verb {
+	case "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "WITH", "REPLACE", "PRAGMA", "VACUUM":
+	default:
+		return "", "", false
+	}
+	value = verb
+	if table := sqlTable(verb, fields); table != "" {
+		value += " " + table
+	}
+	return value, limit(strings.Join(fields, " "), 160), true
+}
+
+func sqlTable(verb string, fields []string) string {
+	after := func(keyword string) string {
+		for i, f := range fields {
+			if strings.EqualFold(f, keyword) && i+1 < len(fields) {
+				return cleanTable(fields[i+1])
+			}
+		}
+		return ""
+	}
+	switch verb {
+	case "SELECT", "DELETE":
+		return after("FROM")
+	case "INSERT", "REPLACE":
+		return after("INTO")
+	case "UPDATE":
+		if len(fields) > 1 {
+			return cleanTable(fields[1])
+		}
+	case "CREATE", "DROP", "ALTER":
+		for i, f := range fields {
+			if strings.EqualFold(f, "TABLE") {
+				rest := fields[i+1:]
+				for len(rest) > 0 && slices.Contains([]string{"IF", "NOT", "EXISTS"}, strings.ToUpper(rest[0])) {
+					rest = rest[1:]
+				}
+				if len(rest) > 0 {
+					return cleanTable(rest[0])
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func cleanTable(tok string) string {
+	if i := strings.IndexAny(tok, "(,;"); i >= 0 {
+		tok = tok[:i]
+	}
+	return strings.Trim(tok, "`\"'[]")
+}

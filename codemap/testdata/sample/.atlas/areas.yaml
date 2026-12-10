@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/areas.json
+version: 1
+areas:
+  - name: Events/Retention
+    kind: core
+    paths: ["events/retention*.go"]
+  - name: Events
+    paths:
+      - events/**
+  - name: Store # keeps the rows
+    paths: ["store/**", "lib/**"]
