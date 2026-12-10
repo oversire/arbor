@@ -119,7 +119,8 @@ Each operation of the API is also a CLI command. This is a hard rule.
 ### API
 
 - `internal/api` is thin: decode, call the op, write JSON.
-- The listener binds to `127.0.0.1` only. A request with a `Host` header that is not the listen address gets 403.
+- The loopback listener binds to `127.0.0.1`. A request with a `Host` header that is not the listen address gets 403.
+- Each listener that is not loopback has a real access check: a tailnet listener checks the Host and the peer (same Tailscale user, no tags). A `--host` listener needs the token one time. See "Serve" in `README.md`.
 - Each request that changes data needs the token header (`X-Arbor-Token`). The server makes the token at the start and gives it to the UI in the page.
 - Each error is `{"error":{"code","message"}}`. The codes are `not_found` (404), `conflict` (409), `validation` (400), `confirm_required` (428), `forbidden` (403) and `internal` (500). A `confirm_required` error also has `result`: the dry-run plan of the op.
 - A file write takes the revision that the client read (`If-Match`). A stale revision gives 409 `conflict`.

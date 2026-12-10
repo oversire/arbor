@@ -1,8 +1,12 @@
 package home_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/oversire/arbor/internal/home"
@@ -51,5 +55,61 @@ func TestEnsure(t *testing.T) {
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		t.Errorf("Ensure did not make the folder: %v", err)
+	}
+}
+
+func TestSettingsCoverConfig(t *testing.T) {
+	t.Parallel()
+	var keys []string
+	for _, s := range home.Settings() {
+		keys = append(keys, s.Key)
+		if s.Default == "" || s.Description == "" || s.Value(home.Config{}) != s.Default {
+			t.Errorf("setting %s: default %q, value %q, description %q", s.Key, s.Default, s.Value(home.Config{}), s.Description)
+		}
+	}
+	typ := reflect.TypeFor[home.Config]()
+	var fields []string
+	for f := range typ.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		fields = append(fields, name)
+	}
+	if !slices.Equal(keys, fields) || !slices.Equal(keys, home.ConfigKeys()) {
+		t.Errorf("settings %v, Config fields %v, ConfigKeys %v", keys, fields, home.ConfigKeys())
+	}
+}
+
+func TestConfigServeTailnet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	h, err := home.New(func(string) string { return dir })
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := h.NewConfigCache()
+	if !cache.Get().Tailnet() {
+		t.Error("a missing serve_tailnet gives false")
+	}
+	if err := os.WriteFile(h.ConfigFile(), []byte(`{"edit_main": true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := cache.Get(); !c.EditMain || !c.Tailnet() {
+		t.Errorf("file with no serve_tailnet: %+v", c)
+	}
+	cfg, err := cache.Set("serve_tailnet", "false")
+	if err != nil || cfg.Tailnet() || !cfg.EditMain {
+		t.Fatalf("Set = %+v, %v", cfg, err)
+	}
+	data, err := os.ReadFile(h.ConfigFile())
+	if err != nil || !strings.Contains(string(data), `"serve_tailnet": false`) {
+		t.Errorf("file = %s, %v", data, err)
+	}
+	if _, err := cache.Set("serve_tailnet", "maybe"); !errors.Is(err, home.ErrBadValue) {
+		t.Errorf("bad value: %v", err)
+	}
+	if _, err := cache.Set("nope", "true"); !errors.Is(err, home.ErrUnknownKey) {
+		t.Errorf("unknown key: %v", err)
+	}
+	if cache.Get().Tailnet() {
+		t.Error("a failed Set changed the config")
 	}
 }

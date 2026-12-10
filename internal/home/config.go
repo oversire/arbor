@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -13,7 +14,17 @@ import (
 
 // Config is the content of <ARBOR_HOME>/config.json. A missing file gives the defaults.
 type Config struct {
-	EditMain bool `json:"edit_main"`
+	EditMain     bool  `json:"edit_main"`
+	ServeTailnet *bool `json:"serve_tailnet,omitempty"`
+}
+
+// Setting is one key of `config set` and one row of `config ls`.
+type Setting struct {
+	Key         string
+	Default     string
+	Description string
+	value       func(Config) string
+	set         func(*Config, string) error
 }
 
 // ConfigCache gives the config and reads the file again when it changes.
@@ -36,9 +47,47 @@ var (
 	ErrBadValue   = errors.New("bad config value")
 )
 
+// Settings gives each setting of config.json. It is the one source for ConfigKeys, Set and `config ls`.
+func Settings() []Setting {
+	return []Setting{
+		{
+			Key: "edit_main", Default: "false", Description: "Let the UI edit the files of a main checkout",
+			value: func(c Config) string { return strconv.FormatBool(c.EditMain) },
+			set: func(c *Config, v string) error {
+				b, err := parseBool(v)
+				c.EditMain = b
+				return err
+			},
+		},
+		{
+			Key: "serve_tailnet", Default: "true", Description: "Serve on the tailnet when Tailscale is up. Only your own devices get access",
+			value: func(c Config) string { return strconv.FormatBool(c.Tailnet()) },
+			set: func(c *Config, v string) error {
+				b, err := parseBool(v)
+				c.ServeTailnet = &b
+				return err
+			},
+		},
+	}
+}
+
 // ConfigKeys gives the keys that `config set` knows.
 func ConfigKeys() []string {
-	return []string{"edit_main"}
+	var keys []string
+	for _, s := range Settings() {
+		keys = append(keys, s.Key)
+	}
+	return keys
+}
+
+// Tailnet tells if serve opens the tailnet listeners. A missing serve_tailnet gives true.
+func (c Config) Tailnet() bool {
+	return c.ServeTailnet == nil || *c.ServeTailnet
+}
+
+// Value gives the value of the setting in c, as text.
+func (s Setting) Value(c Config) string {
+	return s.value(c)
 }
 
 // ConfigFile gives the path of config.json.
@@ -115,15 +164,12 @@ func (c *ConfigCache) Set(key, value string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	switch key {
-	case "edit_main":
-		b, perr := strconv.ParseBool(value)
-		if perr != nil {
-			return Config{}, fmt.Errorf("%w: %s must be true or false", ErrBadValue, key)
-		}
-		cfg.EditMain = b
-	default:
+	i := slices.IndexFunc(Settings(), func(s Setting) bool { return s.Key == key })
+	if i < 0 {
 		return Config{}, fmt.Errorf("%w: %q", ErrUnknownKey, key)
+	}
+	if err := Settings()[i].set(&cfg, value); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", key, err)
 	}
 	if err := c.home.SaveConfig(cfg); err != nil {
 		return Config{}, err
@@ -138,4 +184,12 @@ func (c *ConfigCache) statConfig() stamp {
 		return stamp{}
 	}
 	return stamp{mtime: info.ModTime(), size: info.Size()}
+}
+
+func parseBool(v string) (bool, error) {
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%w: give true or false", ErrBadValue)
+	}
+	return b, nil
 }

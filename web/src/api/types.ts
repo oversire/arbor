@@ -227,8 +227,11 @@ export type FileWritten = {
   written_at: string
 }
 
-// Output of `config get` and `config set`.
-export type Settings = { edit_main: boolean; file: string }
+// Output of `config get` and `config set`. A missing serve_tailnet means true.
+export type Settings = { edit_main: boolean; serve_tailnet?: boolean; file: string }
+
+// One row of `config ls`.
+export type ConfigRow = { key: string; value: string; default: string; description: string }
 
 export type CleanSignal = 'main' | 'locked' | 'gone' | 'merged' | 'no_commits' | 'idle' | 'dirty' | 'unpushed'
 
@@ -276,6 +279,7 @@ export interface OpOutputs {
   'file read': FileText
   'file write': FileWritten
   'config get': Settings
+  'config ls': ConfigRow[]
   'config set': Settings
   'clean plan': CleanPlan
   'worktree remove': Removal

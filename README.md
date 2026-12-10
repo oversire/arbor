@@ -2,7 +2,7 @@
 
 Arbor is a local code viewer for git worktrees. It shows files and diffs with strong syntax highlighting, keeps review notes that become a prompt for an agent, does light edits, cleans up old worktrees, and shows a code map of each repo.
 
-Arbor is one binary. `arbor` serves the UI on `http://127.0.0.1:7691`. Each operation of the UI is also a CLI command.
+Arbor is one binary. `arbor` serves the UI on `http://127.0.0.1:7691`, and on the tailnet for your own devices. Each operation of the UI is also a CLI command.
 
 Status: early development.
 
@@ -45,6 +45,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
 | `arbor clean plan` | `GET /v1/clean/plan` | read | List the worktrees that are safe to remove, as a dry run |
 | `arbor config get` | `GET /v1/config` | read | Show the settings of Arbor |
+| `arbor config ls` | `GET /v1/config/ls` | read | List the settings of Arbor with the defaults |
 | `arbor config set` | `POST /v1/config/set` | write | Change one setting of Arbor |
 | `arbor diff` | `GET /v1/diff` | read | Show the diff of a worktree against its base |
 | `arbor events watch` | `GET /v1/events` | read | Stream change events |
@@ -68,6 +69,46 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor worktree ls` | `GET /v1/worktrees` | read | List the worktrees and groups under the root |
 | `arbor worktree remove` | `POST /v1/worktrees/remove` | destroy | Remove worktrees with git worktree remove, and delete their merged branches |
 <!-- ops:end -->
+
+## Serve
+
+`arbor serve` serves the UI on `http://127.0.0.1:7691`. When the port is in use, it tries the next ports. When Tailscale is up, it also serves on the tailnet, on the same port. `serve` prints each URL:
+
+```text
+Arbor serves /src on http://127.0.0.1:7691
+Arbor serves /src on http://mbp.example.ts.net:7691
+```
+
+`serve` reads the tailnet each minute. Thus Tailscale can start after Arbor. `serve` prints a line when a tailnet listener opens or closes.
+
+`--host` sets the listeners:
+
+| `--host` | Listeners | Access |
+| --- | --- | --- |
+| (none) | loopback, and the tailnet when Tailscale is up and `serve_tailnet` is true | loopback: Host check. Tailnet: Host check and same user |
+| `127.0.0.1`, `localhost`, `::1` | loopback only | Host check |
+| `tailnet` | loopback and the tailnet. `serve` stops with an error when there is no tailnet address | as the default |
+| other, for example `0.0.0.0` or a LAN address | that address only | token |
+
+The access rules:
+
+- Host check: the `Host` header must be a name of the listener, with the port. On the tailnet, the names are the tailnet addresses of this machine, the MagicDNS name (`mbp.example.ts.net`) and its first label (`mbp`). This stops DNS rebinding.
+- Same user: Arbor runs `tailscale whois` for the peer address. Only the devices of the same Tailscale user, with no tags, get access. Shared nodes, tagged nodes and other users get 403. Arbor keeps each answer for 5 minutes.
+- Token: open the link with `?token=` that `serve` prints. Arbor sets a cookie and removes the token from the URL. Without the token, the server gives 401. A request from loopback to a loopback name needs no token.
+- Each request that changes data needs the `X-Arbor-Token` header. The UI reads the token from the page.
+
+Arbor finds the Tailscale CLI on the `PATH`, or in `/Applications/Tailscale.app` on macOS.
+
+On macOS, the first listener that is not loopback can show the firewall prompt "Do you want the application arbor to accept incoming network connections?". Click Allow, else other devices cannot connect.
+
+To stop the automatic tailnet listener:
+
+```sh
+arbor config set serve_tailnet false
+arbor config ls
+```
+
+A running `serve` applies the change at its next tailnet read. `--host tailnet` ignores `serve_tailnet`.
 
 ## Review notes and the prompt
 

@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/oversire/arbor/internal/api"
 	"github.com/oversire/arbor/internal/cli"
+	"github.com/oversire/arbor/internal/tailnet"
 )
 
 var update = flag.Bool("update", false, "rewrite web/src/api/ops.gen.ts")
@@ -286,6 +289,81 @@ func TestServe(t *testing.T) {
 	}
 }
 
+func TestServeHost(t *testing.T) {
+	t.Parallel()
+	a := testApp(t)
+	fake := &fakeTailnet{self: tailnet.Self{DNSName: "mbp.example.ts.net", Addrs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}}
+	a.tailnet = fake
+	ctx, cancel := context.WithCancel(context.Background())
+	stderr := &syncBuffer{}
+	errc := make(chan error, 1)
+	go func() {
+		errc <- a.serve(ctx, cli.IO{Out: io.Discard, Err: stderr}, []string{"--port", "0", "--host", "127.0.0.1"})
+	}()
+	for i := 0; i < 200 && !strings.Contains(stderr.String(), "Arbor serves"); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	if err := <-errc; err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if lines := strings.Count(stderr.String(), "Arbor serves"); lines != 1 || fake.count() != 0 {
+		t.Errorf("--host 127.0.0.1: %d URL lines, %d tailnet reads: %q", lines, fake.count(), stderr)
+	}
+
+	down := testApp(t)
+	err := down.serve(context.Background(), cli.IO{Out: io.Discard, Err: io.Discard}, []string{"--port", "0", "--host", "tailnet"})
+	if !errors.Is(err, tailnet.ErrDown) {
+		t.Errorf("--host tailnet with no tailnet: %v", err)
+	}
+	none := testApp(t)
+	none.tailnet = &fakeTailnet{self: tailnet.Self{UserID: 1}}
+	if err := none.serve(context.Background(), cli.IO{Out: io.Discard, Err: io.Discard}, []string{"--port", "0", "--host", "tailnet"}); err == nil {
+		t.Error("--host tailnet with no address gives no error")
+	}
+}
+
+func TestModeAndNames(t *testing.T) {
+	t.Parallel()
+	for host, want := range map[string]hostMode{"": hostAuto, "127.0.0.1": hostLoopback, "localhost": hostLoopback, "::1": hostLoopback, "tailnet": hostTailnet, "0.0.0.0": hostToken, "192.168.1.5": hostToken} {
+		if got := modeOf(host); got != want {
+			t.Errorf("modeOf(%q) = %d, want %d", host, got, want)
+		}
+	}
+	if got := tailnetNames("mbp.example.ts.net"); !slices.Equal(got, []string{"mbp.example.ts.net", "mbp"}) {
+		t.Errorf("tailnetNames = %v", got)
+	}
+	if tailnetNames("") != nil {
+		t.Error("tailnetNames of an empty name is not nil")
+	}
+}
+
+func TestRebindSetting(t *testing.T) {
+	t.Parallel()
+	a := testApp(t)
+	fake := &fakeTailnet{err: tailnet.ErrDown}
+	a.tailnet = fake
+	srv := api.New(a.reg, api.Options{Port: 0, Token: "t"})
+	if _, err := a.config.Set("serve_tailnet", "false"); err != nil {
+		t.Fatal(err)
+	}
+	a.rebind(context.Background(), srv, false)
+	if fake.count() != 0 {
+		t.Error("serve_tailnet false still reads the tailnet")
+	}
+	a.rebind(context.Background(), srv, true)
+	if fake.count() != 1 {
+		t.Error("a forced rebind does not read the tailnet")
+	}
+	var out bytes.Buffer
+	a.printURLs(&out, []string{"http://a:1", "http://b:1"}, []string{"http://a:1", "http://c:1"})
+	want := "Arbor serves " + a.cfg.root + " on http://c:1\nArbor closes the listener on http://b:1\n"
+	if out.String() != want {
+		t.Errorf("printURLs = %q, want %q", &out, want)
+	}
+}
+
 // opsTable renders one row for each op: command, route, kind and summary.
 func opsTable(a *app) string {
 	var b strings.Builder
@@ -316,5 +394,31 @@ func testApp(t *testing.T) *app {
 	if err := a.reg.Err(); err != nil {
 		t.Fatal(err)
 	}
+	a.tailnet = &fakeTailnet{err: tailnet.ErrDown}
 	return a
+}
+
+// fakeTailnet gives a fixed Self and counts the calls. No peer is own.
+type fakeTailnet struct {
+	mu    sync.Mutex
+	self  tailnet.Self
+	err   error
+	calls int
+}
+
+func (f *fakeTailnet) Self(context.Context) (tailnet.Self, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return f.self, f.err
+}
+
+func (f *fakeTailnet) Own(context.Context, netip.Addr) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeTailnet) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }

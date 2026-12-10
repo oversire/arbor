@@ -1,0 +1,25 @@
+{
+  "Version": "1.92.3-t0000000-g000000000",
+  "TUN": true,
+  "BackendState": "Running",
+  "HaveNodeKey": true,
+  "AuthURL": "",
+  "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
+  "Self": {
+    "ID": "nTEST1CNTRL",
+    "PublicKey": "nodekey:0000",
+    "HostName": "mbp",
+    "DNSName": "mbp.example.ts.net.",
+    "OS": "macOS",
+    "UserID": 1001,
+    "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"],
+    "Tags": null,
+    "Online": true
+  },
+  "Health": [],
+  "MagicDNSSuffix": "example.ts.net",
+  "CurrentTailnet": {"Name": "user@example.com", "MagicDNSSuffix": "example.ts.net", "MagicDNSEnabled": true},
+  "CertDomains": ["mbp.example.ts.net"],
+  "Peer": {},
+  "User": {"1001": {"ID": 1001, "LoginName": "user@example.com", "DisplayName": "Test User", "ProfilePicURL": ""}}
+}

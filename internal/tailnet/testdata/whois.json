@@ -1,0 +1,18 @@
+{
+  "Node": {
+    "ID": 2002,
+    "StableID": "nTEST2CNTRL",
+    "Name": "mini.example.ts.net.",
+    "User": 1001,
+    "Key": "nodekey:0000",
+    "Addresses": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"],
+    "AllowedIPs": ["100.64.0.2/32", "fd7a:115c:a1e0::2/128"],
+    "Hostinfo": {"OS": "macOS", "Hostname": "mini"},
+    "Created": "2025-01-01T00:00:00Z",
+    "MachineAuthorized": true,
+    "ComputedName": "mini",
+    "ComputedNameWithHost": "mini"
+  },
+  "UserProfile": {"ID": 1001, "LoginName": "user@example.com", "DisplayName": "Test User", "ProfilePicURL": ""},
+  "CapMap": null
+}

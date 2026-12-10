@@ -105,6 +105,35 @@ func TestConfigOpsAllowMainEdit(t *testing.T) {
 	}
 }
 
+func TestConfigList(t *testing.T) {
+	t.Parallel()
+	e := newEditEnv(t)
+	if code, _, errOut := e.cli("", "config", "set", "serve_tailnet", "false"); code != 0 {
+		t.Fatalf("set: exit %d: %s", code, errOut)
+	}
+	code, out, _ := e.cli("", "config", "ls")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if code != 0 || len(lines) != 3 {
+		t.Fatalf("ls: exit %d:\n%s", code, out)
+	}
+	col := strings.Index(lines[0], "VALUE")
+	if !strings.HasPrefix(lines[0], "KEY ") || col < 0 || !strings.HasPrefix(lines[2], "serve_tailnet") || lines[2][col:col+5] != "false" {
+		t.Errorf("ls text is not an aligned table:\n%s", out)
+	}
+	code, out, _ = e.cli("", "config", "ls", "--json")
+	var rows []ops.ConfigRow
+	if err := json.Unmarshal([]byte(out), &rows); code != 0 || err != nil || len(rows) != 2 {
+		t.Fatalf("ls --json: exit %d, %v: %s", code, err, out)
+	}
+	want := ops.ConfigRow{Key: "serve_tailnet", Value: "false", Default: "true", Description: rows[1].Description}
+	if rows[1] != want || rows[1].Description == "" || rows[0].Key != "edit_main" {
+		t.Errorf("rows = %+v", rows)
+	}
+	if code, out, _ := e.cli("", "config", "get"); code != 0 || !strings.Contains(out, "edit_main false\nserve_tailnet false\nfile ") {
+		t.Errorf("get text: %s", out)
+	}
+}
+
 func newEditEnv(t *testing.T) *editEnv {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())

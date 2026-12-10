@@ -185,7 +185,7 @@ func TestListenNextPort(t *testing.T) {
 	if err := s.Listen(); err != nil {
 		t.Fatal(err)
 	}
-	defer s.ln.Close()
+	defer s.lns[0].ln.Close()
 	if s.port <= taken || s.port > taken+portTries || s.Addr() != fmt.Sprintf("127.0.0.1:%d", s.port) {
 		t.Errorf("port = %d, taken = %d, addr = %s", s.port, taken, s.Addr())
 	}

@@ -4,6 +4,7 @@ export const OPS = [
   { name: 'branch ls', kind: 'read', method: 'GET', path: '/v1/branches', args: [{ name: 'repo', type: 'worktree', required: false, positional: true }, { name: 'remote', type: 'bool', required: false, positional: false }] },
   { name: 'clean plan', kind: 'read', method: 'GET', path: '/v1/clean/plan', args: [{ name: 'repo', type: 'string', required: false, positional: false }, { name: 'idle_days', type: 'int', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'config get', kind: 'read', method: 'GET', path: '/v1/config', args: [] },
+  { name: 'config ls', kind: 'read', method: 'GET', path: '/v1/config/ls', args: [] },
   { name: 'config set', kind: 'write', method: 'POST', path: '/v1/config/set', args: [{ name: 'key', type: 'string', required: true, positional: true }, { name: 'value', type: 'string', required: true, positional: true }] },
   { name: 'diff', kind: 'read', method: 'GET', path: '/v1/diff', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'mode', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'context', type: 'int', required: false, positional: false }, { name: 'ignore_whitespace', type: 'bool', required: false, positional: false }, { name: 'stat', type: 'bool', required: false, positional: false }] },
   { name: 'events watch', kind: 'read', method: 'GET', path: '/v1/events', args: [{ name: 'worktree', type: 'worktree_list', required: false, positional: false }] },
@@ -34,7 +35,8 @@ export interface OpInputs {
   'branch ls': { repo?: string; remote?: boolean }
   'clean plan': { repo?: string; idle_days?: number; base?: string }
   'config get': Record<string, never>
-  'config set': { key: 'edit_main'; value: string }
+  'config ls': Record<string, never>
+  'config set': { key: 'edit_main' | 'serve_tailnet'; value: string }
   'diff': { worktree: string; path?: string; base?: string; mode?: 'all' | 'commits' | 'uncommitted' | 'commit'; commit?: string; ref?: string; context?: number; ignore_whitespace?: boolean; stat?: boolean }
   'events watch': { worktree?: string[] }
   'file ls': { worktree: string; ref?: string }

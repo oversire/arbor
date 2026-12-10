@@ -11,36 +11,74 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/oversire/arbor/internal/ops"
 )
 
-// Options is the config of the server.
+// Trust is the access rule of a listener.
+type Trust int
+
+// Peers identifies the peers on the tailnet.
+type Peers interface {
+	Own(ctx context.Context, peer netip.Addr) (bool, error)
+}
+
+// Options is the config of the server. Peers is necessary for the tailnet listeners.
 type Options struct {
 	Port    int
 	Token   string
 	UI      fs.FS
 	Version string
+	Peers   Peers
 }
 
-// Server serves the ops, the event stream and the embedded UI.
+// Server serves the ops, the event stream and the embedded UI on one or more listeners.
 type Server struct {
 	reg    *ops.Registry
 	opts   Options
 	mux    *http.ServeMux
-	ln     net.Listener
-	port   int
 	routes []string
 	log    *slog.Logger
+
+	mu      sync.Mutex
+	port    int
+	lns     []*listener              // the loopback or the token listener
+	nets    map[netip.Addr]*listener // the tailnet listeners
+	names   []string                 // the tailnet names of this machine, lower case
+	base    context.Context          // the context of Serve. It is nil before Serve
+	stopped bool
+	errc    chan error
+	wg      sync.WaitGroup
 }
+
+// listener is one socket and its trust. srv is nil until Serve starts it.
+type listener struct {
+	ln    net.Listener
+	trust Trust
+	srv   *http.Server
+}
+
+const (
+	// Loopback lets in a request with a loopback Host.
+	Loopback Trust = iota
+	// Tailnet lets in a request with a tailnet Host of this machine, from a device of the same Tailscale user.
+	Tailnet
+	// Token lets in a request with the token in the cookie, the header or the query.
+	Token
+)
 
 const (
 	maxBody      = 8 << 20
@@ -52,7 +90,10 @@ const (
 
 // New mounts one handler for each op, and the UI.
 func New(reg *ops.Registry, opts Options) *Server {
-	s := &Server{reg: reg, opts: opts, mux: http.NewServeMux(), port: opts.Port, log: slog.Default().With("source", "api")}
+	s := &Server{
+		reg: reg, opts: opts, mux: http.NewServeMux(), port: opts.Port,
+		nets: map[netip.Addr]*listener{}, log: slog.Default().With("source", "api"),
+	}
 	for _, op := range reg.All() {
 		pattern := op.Method + " " + op.Path
 		s.routes = append(s.routes, pattern)
@@ -68,12 +109,152 @@ func New(reg *ops.Registry, opts Options) *Server {
 
 // Listen binds 127.0.0.1:Port. When the port is in use, it tries the next ports.
 func (s *Server) Listen() error {
+	return s.bind("127.0.0.1", Loopback)
+}
+
+// ListenAddr binds one token listener on host:Port. When the port is in use, it tries the next ports.
+func (s *Server) ListenAddr(host string) error {
+	return s.bind(host, Token)
+}
+
+// Rebind opens a tailnet listener on the port for each new address, and closes the listeners of the addresses that went away.
+// names are the names of this machine that the Host check of a tailnet listener accepts.
+func (s *Server) Rebind(addrs []netip.Addr, names []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || len(s.lns) == 0 {
+		return
+	}
+	s.names = s.names[:0]
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSuffix(n, ".")); n != "" {
+			s.names = append(s.names, n)
+		}
+	}
+	want := map[netip.Addr]bool{}
+	for _, a := range addrs {
+		a = a.Unmap()
+		if !a.IsValid() || a.IsUnspecified() || want[a] {
+			continue
+		}
+		want[a] = true
+		if s.nets[a] != nil {
+			continue
+		}
+		ln, err := net.Listen("tcp", netip.AddrPortFrom(a, uint16(s.port)).String())
+		if err != nil {
+			s.log.Warn("tailnet listen", "addr", a, "err", err)
+			continue
+		}
+		l := &listener{ln: ln, trust: Tailnet}
+		s.nets[a] = l
+		if s.base != nil {
+			s.start(l)
+		}
+	}
+	for a, l := range s.nets {
+		if !want[a] {
+			l.close(s.log)
+			delete(s.nets, a)
+		}
+	}
+}
+
+// URLs gives the URL of each listener: loopback or token first, then the tailnet. The token URL has the token.
+func (s *Server) URLs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	port := strconv.Itoa(s.port)
+	var urls []string
+	for _, l := range s.lns {
+		host, _, _ := net.SplitHostPort(l.ln.Addr().String()) //nolint:errcheck // a TCP address has a port
+		if a, err := netip.ParseAddr(host); err == nil && a.IsUnspecified() {
+			if name, err := os.Hostname(); err == nil {
+				host = name
+			}
+		}
+		u := "http://" + net.JoinHostPort(host, port)
+		if l.trust == Token {
+			u += "/?token=" + url.QueryEscape(s.opts.Token)
+		}
+		urls = append(urls, u)
+	}
+	addrs := slices.Collect(maps.Keys(s.nets))
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	for _, a := range addrs {
+		host := a.String()
+		if len(s.names) > 0 {
+			host = s.names[0]
+		}
+		if u := "http://" + net.JoinHostPort(host, port); !slices.Contains(urls, u) {
+			urls = append(urls, u)
+		}
+	}
+	return urls
+}
+
+// Addr gives the address of the first listener, or 127.0.0.1:<port>.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.lns) > 0 {
+		return s.lns[0].ln.Addr().String()
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port))
+}
+
+// Serve serves each listener until ctx ends or a loopback or token listener fails. Then it stops with a limit of 5 seconds.
+func (s *Server) Serve(ctx context.Context) error {
+	s.mu.Lock()
+	if len(s.lns) == 0 {
+		s.mu.Unlock()
+		return errors.New("serve: call Listen first")
+	}
+	s.base, s.errc = ctx, make(chan error, 1)
+	for _, l := range s.listeners() {
+		s.start(l)
+	}
+	s.mu.Unlock()
+	var err error
+	select {
+	case e := <-s.errc:
+		err = fmt.Errorf("serve: %w", e)
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	s.stopped = true
+	all := s.listeners()
+	s.mu.Unlock()
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	for _, l := range all {
+		if e := l.srv.Shutdown(stopCtx); e != nil {
+			err = errors.Join(err, fmt.Errorf("stop server: %w", e))
+		}
+	}
+	s.wg.Wait()
+	return err
+}
+
+// Handler gives the mux with the middleware of a loopback listener.
+func (s *Server) Handler() http.Handler {
+	return s.handler(Loopback)
+}
+
+// Routes gives the patterns of the ops, sorted.
+func (s *Server) Routes() []string {
+	return slices.Clone(s.routes)
+}
+
+func (s *Server) bind(host string, trust Trust) error {
 	var lastErr error
 	for p := s.opts.Port; p <= s.opts.Port+portTries; p++ {
-		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(p)))
 		if err == nil {
-			s.ln = ln
+			s.mu.Lock()
 			s.port = ln.Addr().(*net.TCPAddr).Port
+			s.lns = append(s.lns, &listener{ln: ln, trust: trust})
+			s.mu.Unlock()
 			return nil
 		}
 		lastErr = err
@@ -81,50 +262,56 @@ func (s *Server) Listen() error {
 			break
 		}
 	}
-	return fmt.Errorf("listen from port %d: %w", s.opts.Port, lastErr)
+	return fmt.Errorf("listen on %s from port %d: %w", host, s.opts.Port, lastErr)
 }
 
-// Addr gives 127.0.0.1:<port>.
-func (s *Server) Addr() string {
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port))
-}
-
-// Serve serves until ctx ends. Then it stops with a limit of 5 seconds.
-func (s *Server) Serve(ctx context.Context) error {
-	if s.ln == nil {
-		return errors.New("serve: call Listen first")
+// listeners gives all listeners. The caller holds s.mu.
+func (s *Server) listeners() []*listener {
+	all := slices.Clone(s.lns)
+	for _, l := range s.nets {
+		all = append(all, l)
 	}
+	return all
+}
+
+// start serves one listener. The caller holds s.mu, and Serve has started.
+// A tailnet listener that fails only logs: the tailnet loop opens it again.
+func (s *Server) start(l *listener) {
+	base := s.base
 	srv := &http.Server{
-		Handler:           s.Handler(),
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		Handler:           s.handler(l.trust),
+		BaseContext:       func(net.Listener) context.Context { return base },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	done := make(chan error, 1)
-	go func() { done <- srv.Serve(s.ln) }()
-	select {
-	case err := <-done:
-		return fmt.Errorf("serve: %w", err)
-	case <-ctx.Done():
-	}
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
-	defer cancel()
-	if err := srv.Shutdown(stopCtx); err != nil {
-		return fmt.Errorf("stop server: %w", err)
-	}
-	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", err)
-	}
-	return nil
+	l.srv = srv
+	ln, trust, errc := l.ln, l.trust, s.errc
+	s.wg.Go(func() {
+		err := srv.Serve(ln)
+		switch {
+		case errors.Is(err, http.ErrServerClosed):
+		case trust == Tailnet:
+			s.log.Warn("tailnet listener failed", "addr", ln.Addr().String(), "err", err)
+		default:
+			select {
+			case errc <- err:
+			default:
+			}
+		}
+	})
 }
 
-// Handler gives the mux with the middleware.
-func (s *Server) Handler() http.Handler {
-	return s.logRequests(s.hostCheck(s.tokenCheck(s.mux)))
-}
-
-// Routes gives the patterns of the ops, sorted.
-func (s *Server) Routes() []string {
-	return slices.Clone(s.routes)
+// handler gives the middleware chain of a trust.
+func (s *Server) handler(t Trust) http.Handler {
+	next := s.tokenCheck(s.mux)
+	switch t {
+	case Tailnet:
+		next = s.hostCheck(s.tailnetHost, s.peerCheck(next))
+	case Token:
+		next = s.tokenGate(next)
+	default:
+		next = s.hostCheck(loopbackHost, next)
+	}
+	return s.logRequests(next)
 }
 
 func (s *Server) handle(op ops.Op) http.HandlerFunc {
@@ -294,6 +481,19 @@ func (s *Server) notBuilt(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	if _, err := io.WriteString(w, notBuiltPage); err != nil {
 		s.log.Debug("write page", "err", err)
+	}
+}
+
+// close stops the listener. A listener that Serve did not start only closes its socket.
+func (l *listener) close(log *slog.Logger) {
+	var err error
+	if l.srv != nil {
+		err = l.srv.Close()
+	} else {
+		err = l.ln.Close()
+	}
+	if err != nil {
+		log.Debug("close listener", "addr", l.ln.Addr().String(), "err", err)
 	}
 }
 

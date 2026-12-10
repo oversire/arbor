@@ -24,6 +24,7 @@ import (
 	"github.com/oversire/arbor/internal/ops"
 	"github.com/oversire/arbor/internal/review"
 	"github.com/oversire/arbor/internal/scan"
+	"github.com/oversire/arbor/internal/tailnet"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -38,17 +39,18 @@ type config struct {
 
 // app is the wired process: the registry and the services that the ops use.
 type app struct {
-	reg    *ops.Registry
-	hub    *events.Hub
-	home   home.Home
-	git    *git.Runner
-	scan   *scan.Service
-	files  *files.Service
-	config *home.ConfigCache
-	cfg    config
-	getenv func(string) string
-	browse func(ctx context.Context, url string) error
-	log    *slog.Logger
+	reg     *ops.Registry
+	hub     *events.Hub
+	home    home.Home
+	git     *git.Runner
+	scan    *scan.Service
+	files   *files.Service
+	config  *home.ConfigCache
+	tailnet tailscale
+	cfg     config
+	getenv  func(string) string
+	browse  func(ctx context.Context, url string) error
+	log     *slog.Logger
 }
 
 const (
@@ -141,17 +143,18 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	hub := events.NewHub(hubInterval)
 	conf := h.NewConfigCache()
 	a := &app{
-		reg:    ops.NewRegistry(),
-		hub:    hub,
-		home:   h,
-		git:    g,
-		scan:   scan.NewService(cfg.root, cfg.depth, g),
-		files:  files.NewService(g, files.DefaultLimits(), hub, conf.Get),
-		config: conf,
-		cfg:    cfg,
-		getenv: getenv,
-		browse: openBrowser,
-		log:    slog.Default().With("source", "arbor"),
+		reg:     ops.NewRegistry(),
+		hub:     hub,
+		home:    h,
+		git:     g,
+		scan:    scan.NewService(cfg.root, cfg.depth, g),
+		files:   files.NewService(g, files.DefaultLimits(), hub, conf.Get),
+		config:  conf,
+		tailnet: tailnet.New(tailnet.Exec{}),
+		cfg:     cfg,
+		getenv:  getenv,
+		browse:  openBrowser,
+		log:     slog.Default().With("source", "arbor"),
 	}
 	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
 		a.reg.Add(op)

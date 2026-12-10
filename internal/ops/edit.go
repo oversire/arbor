@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/oversire/arbor/internal/files"
@@ -27,6 +28,17 @@ type ConfigResult struct {
 	File string `json:"file"`
 }
 
+// ConfigRow is one setting in the output of `config ls`.
+type ConfigRow struct {
+	Key         string `json:"key"`
+	Value       string `json:"value"`
+	Default     string `json:"default"`
+	Description string `json:"description"`
+}
+
+// ConfigList is the output of `config ls`.
+type ConfigList []ConfigRow
+
 // editor runs the ops that change a file or the config.
 type editor struct {
 	f     *finder
@@ -34,7 +46,7 @@ type editor struct {
 	home  home.Home
 }
 
-// EditOps gives the ops of the light edit: `file write`, `config get` and `config set`.
+// EditOps gives the ops of the light edit and of the settings: `file write`, `config get`, `config ls` and `config set`.
 func EditOps(sc *scan.Service, fs *files.Service, h home.Home, cache *home.ConfigCache) []Op {
 	e := &editor{f: &finder{sc: sc, fs: fs, log: slog.Default().With("source", "ops")}, cache: cache, home: h}
 	return []Op{
@@ -53,6 +65,17 @@ func EditOps(sc *scan.Service, fs *files.Service, h home.Home, cache *home.Confi
 			Name: "config get", Summary: "Show the settings of Arbor", Kind: Read, Method: http.MethodGet, Path: "/v1/config",
 			Run: func(context.Context, Input) (any, error) {
 				return ConfigResult{Config: e.cache.Get(), File: e.home.ConfigFile()}, nil
+			},
+		},
+		{
+			Name: "config ls", Summary: "List the settings of Arbor with the defaults", Kind: Read, Method: http.MethodGet, Path: "/v1/config/ls",
+			Run: func(context.Context, Input) (any, error) {
+				cfg := e.cache.Get()
+				list := ConfigList{}
+				for _, s := range home.Settings() {
+					list = append(list, ConfigRow{Key: s.Key, Value: s.Value(cfg), Default: s.Default, Description: s.Description})
+				}
+				return list, nil
 			},
 		},
 		{
@@ -91,7 +114,21 @@ func (r FileWritten) Text() string {
 	return fmt.Sprintf("wrote %s (%d bytes)\nrevision %s", r.Path, r.Bytes, r.Revision)
 }
 
-// Text prints one line for each setting.
+// Text prints one line for each setting, then the file.
 func (r ConfigResult) Text() string {
-	return fmt.Sprintf("edit_main %t\nfile %s", r.EditMain, r.File)
+	var b strings.Builder
+	for _, s := range home.Settings() {
+		fmt.Fprintf(&b, "%s %s\n", s.Key, s.Value(r.Config))
+	}
+	b.WriteString("file " + r.File)
+	return b.String()
+}
+
+// Text prints an aligned table: key, value, default and description.
+func (l ConfigList) Text() string {
+	head := ConfigRow{Key: "KEY", Value: "VALUE", Default: "DEFAULT", Description: "DESCRIPTION"}
+	rows := append(ConfigList{head}, l...)
+	return table(len(rows), func(i int) []string {
+		return []string{rows[i].Key, rows[i].Value, rows[i].Default, rows[i].Description}
+	})
 }
