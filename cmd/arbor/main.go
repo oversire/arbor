@@ -19,6 +19,7 @@ import (
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/ops"
+	"github.com/oversire/arbor/internal/scan"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -37,6 +38,7 @@ type app struct {
 	hub    *events.Hub
 	home   home.Home
 	git    *git.Runner
+	scan   *scan.Service
 	cfg    config
 	getenv func(string) string
 	browse func(ctx context.Context, url string) error
@@ -129,11 +131,13 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wire: %w", err)
 	}
+	g := git.NewRunner(git.OSExec("git", nil), gitLimit)
 	a := &app{
 		reg:    ops.NewRegistry(),
 		hub:    events.NewHub(hubInterval),
 		home:   h,
-		git:    git.NewRunner(git.OSExec("git", nil), gitLimit),
+		git:    g,
+		scan:   scan.NewService(cfg.root, cfg.depth, g),
 		cfg:    cfg,
 		getenv: getenv,
 		browse: openBrowser,
@@ -142,5 +146,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
 		a.reg.Add(op)
 	}
+	for _, op := range ops.FindOps(a.scan) {
+		a.reg.Add(op)
+	}
+	a.hub.AddSource(a.scan)
 	return a, nil
 }
