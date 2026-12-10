@@ -2,18 +2,145 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/oversire/arbor/internal/cli"
+	"github.com/oversire/arbor/internal/events"
+	"github.com/oversire/arbor/internal/git"
+	"github.com/oversire/arbor/internal/home"
+	"github.com/oversire/arbor/internal/ops"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// config holds the global flags. They come before the command name.
+type config struct {
+	root  string
+	depth int
+	port  int
+}
+
+// app is the wired process: the registry and the services that the ops use.
+type app struct {
+	reg    *ops.Registry
+	hub    *events.Hub
+	home   home.Home
+	git    *git.Runner
+	cfg    config
+	getenv func(string) string
+	browse func(ctx context.Context, url string) error
+	log    *slog.Logger
+}
+
+const (
+	defaultPort  = 7691
+	defaultDepth = 4
+	gitLimit     = 8
+	hubInterval  = 2 * time.Second
+)
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "version" {
-		fmt.Println(version)
-		return
+	level := slog.LevelInfo
+	if os.Getenv("ARBOR_LOG") == "debug" {
+		level = slog.LevelDebug
 	}
-	fmt.Fprintln(os.Stderr, "arbor: no commands yet. See https://github.com/oversire/arbor")
-	os.Exit(1)
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Getenv, cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	stop()
+	os.Exit(code)
+}
+
+// run parses the global flags, wires the app and runs one command.
+func run(ctx context.Context, args []string, getenv func(string) string, stdio cli.IO) int {
+	cfg, rest, err := parseGlobal(args)
+	if err != nil {
+		fmt.Fprintf(stdio.Err, "arbor: %v\n", err)
+		return 1
+	}
+	if len(rest) == 0 {
+		rest = []string{"serve", "--open"}
+	}
+	a, err := wire(cfg, getenv)
+	if err == nil {
+		err = a.reg.Err()
+	}
+	if err != nil {
+		fmt.Fprintf(stdio.Err, "arbor: %v\n", err)
+		return 1
+	}
+	return cli.New(a.reg, a.local(stdio), stdio).Run(ctx, rest)
+}
+
+// parseGlobal reads --root and --depth before the command name. Later flags belong to the op.
+func parseGlobal(args []string) (config, []string, error) {
+	cfg := config{port: defaultPort}
+	fs := flag.NewFlagSet("arbor", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&cfg.root, "root", "", "folder to scan, default the current folder")
+	fs.IntVar(&cfg.depth, "depth", defaultDepth, "scan depth")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return cfg, []string{"help"}, nil
+		}
+		return cfg, nil, fmt.Errorf("read flags: %w", err)
+	}
+	root, err := resolveRoot(cfg.root)
+	if err != nil {
+		return cfg, nil, err
+	}
+	cfg.root = root
+	return cfg, fs.Args(), nil
+}
+
+func resolveRoot(root string) (string, error) {
+	if root == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("find the current folder: %w", err)
+		}
+		root = cwd
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("make %s absolute: %w", root, err)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("resolve root %s: %w", abs, err)
+	}
+	return resolved, nil
+}
+
+// wire makes the services and the registry. Each later ticket adds its services and ops here.
+func wire(cfg config, getenv func(string) string) (*app, error) {
+	h, err := home.New(getenv)
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
+	a := &app{
+		reg:    ops.NewRegistry(),
+		hub:    events.NewHub(hubInterval),
+		home:   h,
+		git:    git.NewRunner(git.OSExec("git", nil), gitLimit),
+		cfg:    cfg,
+		getenv: getenv,
+		browse: openBrowser,
+		log:    slog.Default().With("source", "arbor"),
+	}
+	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
+		a.reg.Add(op)
+	}
+	return a, nil
 }

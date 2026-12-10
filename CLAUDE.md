@@ -53,8 +53,10 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - An operation is one `ops.Op`: name, summary, method, path, typed input, typed output, and a `Run` function. The HTTP route and the CLI command both come from it. Do not write a route or a command by hand.
 - The CLI runs the op in process. It does not need a running server.
 - `arbor <op> --json` prints the same JSON as the API.
-- An op that deletes or changes data outside Arbor (for example `worktree remove`) has `Destroy: true`. The CLI asks for `--yes`, and the API asks for `"confirm": true`.
+- An op that deletes or changes data outside Arbor (for example `worktree remove`) has `Kind: Destroy`. The CLI asks for `--yes`, and the API asks for `"confirm": true`.
 - CLI exit codes: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict.
+- Global flags (`--root`, `--depth`) come before the command name. After the command name, each flag belongs to the op.
+- Route convention: a Read op is `GET /v1/<noun>[/<sub-noun>]`. A Write or Destroy op is `POST /v1/<noun>/<verb>`. The args come from the query string (GET) or from the JSON body (POST). A worktree id has slashes, so it is an arg and not a path part.
 - `arbor ops --json` lists all operations. The UI command palette reads the same list.
 - `TestOpsParity` fails when a route has no command, or a command has no route.
 - The UI is a client of the API only. Each UI command that changes data names its op.
@@ -118,7 +120,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - `internal/api` is thin: decode, call the op, write JSON.
 - The listener binds to `127.0.0.1` only. A request with a `Host` header that is not the listen address gets 403.
 - Each request that changes data needs the token header (`X-Arbor-Token`). The server makes the token at the start and gives it to the UI in the page.
-- Each error is `{"error":{"code","message"}}`. The codes are `not_found`, `conflict`, `validation`, `confirm_required`, `internal`.
+- Each error is `{"error":{"code","message"}}`. The codes are `not_found` (404), `conflict` (409), `validation` (400), `confirm_required` (428), `forbidden` (403) and `internal` (500). A `confirm_required` error also has `result`: the dry-run plan of the op.
 - A file write takes the revision that the client read (`If-Match`). A stale revision gives 409 `conflict`.
 - Keys are snake_case. Times are RFC3339 UTC.
 

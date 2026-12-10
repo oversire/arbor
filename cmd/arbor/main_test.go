@@ -1,0 +1,278 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/oversire/arbor/internal/api"
+	"github.com/oversire/arbor/internal/cli"
+)
+
+var update = flag.Bool("update", false, "rewrite web/src/api/ops.gen.ts")
+
+const genPath = "../../web/src/api/ops.gen.ts"
+
+// syncBuffer is a bytes.Buffer that a test and a goroutine can use at the same time.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestOpsParity(t *testing.T) {
+	t.Parallel()
+	a := testApp(t)
+	stdio := cli.IO{Out: io.Discard, Err: io.Discard}
+	locals := a.local(stdio)
+	commands := cli.New(a.reg, locals, stdio).Commands()
+	routes := api.New(a.reg, api.Options{Port: defaultPort}).Routes()
+
+	localNames := map[string]bool{}
+	for _, l := range locals {
+		localNames[l.Name] = true
+		if !slices.Contains([]string{"serve", "open", "version"}, l.Name) {
+			t.Errorf("local command %q is not allowed", l.Name)
+		}
+	}
+	opRoutes := map[string]bool{}
+	for _, op := range a.reg.All() {
+		route := op.Method + " " + op.Path
+		opRoutes[route] = true
+		if !slices.Contains(commands, op.Name) {
+			t.Errorf("op %q has no command", op.Name)
+		}
+		if !slices.Contains(routes, route) {
+			t.Errorf("op %q has no route %s", op.Name, route)
+		}
+		if localNames[op.Name] {
+			t.Errorf("op %q is also a local command", op.Name)
+		}
+	}
+	for _, r := range routes {
+		if !opRoutes[r] {
+			t.Errorf("route %s has no op", r)
+		}
+	}
+	for _, c := range commands {
+		if _, ok := a.reg.Lookup(c); !ok && !localNames[c] {
+			t.Errorf("command %q is not an op and not local", c)
+		}
+	}
+}
+
+func TestOpsJSONSame(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"--root", root, "ops", "--json"}, getenv, cli.IO{Out: &out, Err: &errOut})
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, &errOut)
+	}
+	a, err := wire(config{root: root}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	req := httptest.NewRequest(http.MethodGet, "/v1/ops", nil)
+	req.Host = "127.0.0.1:7691"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != out.String() {
+		t.Errorf("API body differs from CLI output:\napi: %s\ncli: %s", rec.Body, &out)
+	}
+	if !strings.Contains(out.String(), `"root": "`+root+`"`) {
+		t.Errorf("output has no root: %s", &out)
+	}
+}
+
+func TestOpsGenTS(t *testing.T) {
+	a := testApp(t)
+	got := a.reg.TypeScript()
+	if *update {
+		if err := os.WriteFile(genPath, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(genPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(want) != got {
+		t.Error("web/src/api/ops.gen.ts is stale. Run: go test ./cmd/arbor -run TestOpsGenTS -update")
+	}
+}
+
+func TestRunVersion(t *testing.T) {
+	t.Parallel()
+	_, getenv := testEnv(t)
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"version"}, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 || out.String() != "dev\n" {
+		t.Errorf("exit %d, out %q, err %q", code, &out, &errOut)
+	}
+}
+
+func TestParseGlobal(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, rest, err := parseGlobal([]string{"--root", root, "--depth", "2", "map", "outline", "--depth", "3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.root != resolved || cfg.depth != 2 || strings.Join(rest, " ") != "map outline --depth 3" {
+		t.Errorf("cfg = %+v, rest = %v", cfg, rest)
+	}
+	if cfg, _, _ := parseGlobal(nil); cfg.depth != defaultDepth || cfg.root == "" {
+		t.Errorf("defaults = %+v", cfg)
+	}
+	if _, rest, err := parseGlobal([]string{"--help"}); err != nil || rest[0] != "help" {
+		t.Errorf("--help: %v, %v", rest, err)
+	}
+	if _, _, err := parseGlobal([]string{"--root", filepath.Join(root, "missing")}); err == nil {
+		t.Error("a missing root gives no error")
+	}
+	if _, _, err := parseGlobal([]string{"--bad"}); err == nil {
+		t.Error("an unknown global flag gives no error")
+	}
+}
+
+func TestRunErrors(t *testing.T) {
+	t.Parallel()
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"--root", "/nonexistent-arbor"}, func(string) string { return "" }, cli.IO{Out: &out, Err: &errOut}); code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	if code := run(context.Background(), []string{"version"}, func(string) string { return "" }, cli.IO{Out: &out, Err: &errOut}); code != 1 || !strings.Contains(errOut.String(), "ARBOR_HOME") {
+		t.Errorf("no home: exit %d, err %q", code, &errOut)
+	}
+}
+
+func TestServe(t *testing.T) {
+	t.Parallel()
+	urlRe := regexp.MustCompile(`on (http://127\.0\.0\.1:\d+)`)
+	start := func(ctx context.Context, a *app, args ...string) (*syncBuffer, chan error) {
+		stderr := &syncBuffer{}
+		errc := make(chan error, 1)
+		go func() { errc <- a.serve(ctx, cli.IO{Out: io.Discard, Err: stderr}, args) }()
+		return stderr, errc
+	}
+	wait := func(t *testing.T, stderr *syncBuffer) string {
+		t.Helper()
+		for range 200 {
+			if m := urlRe.FindStringSubmatch(stderr.String()); m != nil {
+				return m[1]
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("no listen message: %q", stderr)
+		return ""
+	}
+
+	a := testApp(t)
+	var mu sync.Mutex
+	var opened []string
+	a.browse = func(_ context.Context, url string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		opened = append(opened, url)
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stderr, errc := start(ctx, a, "--port", "0", "--open")
+	url := wait(t, stderr)
+
+	resp, err := http.Get(url + "/v1/ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Errorf("GET /v1/ops: %d", resp.StatusCode)
+	}
+	mu.Lock()
+	if len(opened) != 1 || opened[0] != url {
+		t.Errorf("opened = %v, want [%s]", opened, url)
+	}
+	mu.Unlock()
+
+	// A second Arbor with the same root opens the first one and ends.
+	port := url[strings.LastIndex(url, ":")+1:]
+	same := testApp(t)
+	same.cfg.root = a.cfg.root
+	var sameOpened []string
+	same.browse = func(_ context.Context, u string) error { sameOpened = append(sameOpened, u); return nil }
+	_, sameErr := start(ctx, same, "--port", port, "--open")
+	if err := <-sameErr; err != nil || len(sameOpened) != 1 || sameOpened[0] != url {
+		t.Errorf("same root: err %v, opened %v", err, sameOpened)
+	}
+
+	// A second Arbor with another root takes the next port.
+	other := testApp(t)
+	otherStderr, otherErr := start(ctx, other, "--port", port)
+	if otherURL := wait(t, otherStderr); otherURL == url {
+		t.Errorf("other root uses the same url %s", url)
+	}
+
+	cancel()
+	for _, ch := range []chan error{errc, otherErr} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Errorf("serve ended with %v", err)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatal("serve does not stop")
+		}
+	}
+}
+
+func testEnv(t *testing.T) (root string, getenv func(string) string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := map[string]string{"ARBOR_HOME": t.TempDir()}
+	return root, func(k string) string { return vars[k] }
+}
+
+func testApp(t *testing.T) *app {
+	t.Helper()
+	root, getenv := testEnv(t)
+	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.reg.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
