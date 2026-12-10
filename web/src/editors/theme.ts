@@ -104,14 +104,11 @@ const marks = EditorView.theme({
   '.cm-changeGutter': { width: '3px', paddingLeft: '0' },
   '&.cm-merge-b .cm-changedLineGutter': { backgroundColor: ADD_INK },
   '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': { backgroundColor: DEL_INK },
+  // The +, - and ~ line marks are the signal that is not color, so the changed text gets only a stronger tint.
   '.cm-changedText': { backgroundImage: 'none !important' },
-  '&.cm-merge-b .cm-changedText': {
-    backgroundColor: pair('#b9e6d3', '#14513e'),
-    textDecoration: 'underline',
-  },
+  '&.cm-merge-b .cm-changedText': { backgroundColor: pair('#c6ecdb', '#14513e') },
   '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText': {
-    backgroundColor: pair('#f6cdb5', '#6b3517'),
-    textDecoration: 'line-through',
+    backgroundColor: pair('#f8d7c4', '#6b3517'),
   },
   '.cm-collapsedLines': {
     color: 'var(--mute)',
