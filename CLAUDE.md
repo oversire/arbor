@@ -142,6 +142,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - `src/state/`: one store of signals. The URL keeps the state that a link must open again. Each view reads the store. Derived values are `computed`.
 - `src/views/`: side bar and panel views (explorer, changes, search, clean up, code map, notes). Each view implements `View`.
 - `src/editors/`: each way to open a file implements `EditorKind` (code, diff, map). CodeMirror is only in `src/editors/`.
+- `src/codemap/`: the codemap types, the decoders and the treemap layout port. No component and no fetch.
 - `src/commands/`: each `Command` has an id, a title, keys, and the `op` that it calls when it changes data.
 - `src/api/`: the only code that calls `fetch`. Its types come from the op list.
 - Each panel size and each split is resizable by mouse and by keyboard. The sizes stay in local storage.

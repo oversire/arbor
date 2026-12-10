@@ -10,6 +10,7 @@ export function Panel(props: { place: View['place'] }): JSX.Element {
   const signal = place === 'side' ? store.sideView : place === 'right' ? store.rightView : store.bottomView
   const active = views.find((v) => v.id === signal.value) ?? views[0]
   const View = active?.component
+  const Actions = active?.actions
   return (
     <section class={`panel panel-${place}`} aria-label={active?.title ?? place}>
       {place !== 'side' && active && (
@@ -33,6 +34,11 @@ export function Panel(props: { place: View['place'] }): JSX.Element {
             </div>
           ) : (
             <h2 class="panel-title">{active.title}</h2>
+          )}
+          {Actions && (
+            <div class="panel-actions">
+              <Actions />
+            </div>
           )}
         </div>
       )}

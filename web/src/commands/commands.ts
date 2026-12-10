@@ -1,6 +1,7 @@
 import type { Store } from '../state/store'
 import type { Command, Services } from '../workbench/registry'
 import { diffCommands } from './diffCommands'
+import { mapCommands } from './map'
 
 type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
@@ -150,6 +151,7 @@ export function coreCommands(sv: Services): Command[] {
     },
     ...diffCommands(sv),
     ...noteCommands(sv),
+    ...mapCommands(sv),
     { id: 'help.keys', title: 'Show the keyboard shortcuts', keys: '?', run: () => palette.show('all') },
   ]
 }

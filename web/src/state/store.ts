@@ -20,7 +20,7 @@ export type Target = {
 export type TabId = string
 export type Tab = { id: TabId; target: Target; title: string; preview: boolean }
 export type Cursor = { line: number; col: number }
-// Seam: ticket 6 owns the final shape.
+// What the code map shows: a worktree and, in follow mode, the file, the line and the symbol id of the cursor.
 export type MapFocus = { worktree: string; path?: string; line?: number; symbol?: string; section?: string }
 export type Sizes = Record<string, number>
 export type Panels = { side: boolean; right: boolean; bottom: boolean }
@@ -90,7 +90,9 @@ export class Store {
   readonly rightView = signal<string | undefined>(undefined)
   readonly bottomView = signal<string | undefined>(undefined)
   readonly changedOnly = signal(false)
+  // The symbol under the cursor: its name for the breadcrumb, and its id for the code map.
   readonly symbol = signal<string | undefined>(undefined)
+  readonly symbolId = signal<string | undefined>(undefined)
   readonly message = signal('')
   readonly activeTab: ReadonlySignal<Tab | undefined>
   readonly focus: ReadonlySignal<MapFocus | undefined>
@@ -149,6 +151,7 @@ export class Store {
     this.active.value = next?.id
     this.cursor.value = lineCursor(next)
     this.symbol.value = undefined
+    this.symbolId.value = undefined
   }
 
   activate(id: TabId): void {
@@ -161,7 +164,10 @@ export class Store {
     }
     const tab = tabs.find((x) => x.id === id)
     if (!tab) return
-    if (prev !== id) this.symbol.value = undefined
+    if (prev !== id) {
+      this.symbol.value = undefined
+      this.symbolId.value = undefined
+    }
     this.active.value = id
     this.cursor.value = lineCursor(tab)
   }
@@ -230,12 +236,13 @@ export function createStore(deps: { storage: Storage }): Store {
   return new Store(deps)
 }
 
-// Ticket 6 adds the symbol.
 export function fromCursor(s: Store): MapFocus | undefined {
   const tab = s.activeTab.value
   if (!tab) return undefined
   const focus: MapFocus = { worktree: tab.target.worktree, path: tab.target.path }
   const line = s.cursor.value?.line ?? tab.target.line
   if (line !== undefined) focus.line = line
+  const symbol = s.symbolId.value
+  if (symbol !== undefined) focus.symbol = symbol
   return focus
 }

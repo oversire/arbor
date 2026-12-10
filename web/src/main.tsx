@@ -7,6 +7,9 @@ import { diffKind } from './editors/DiffEditor'
 import { notesExtension } from './editors/notes'
 import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
+import { codeMapView } from './views/codemap/CodeMapPanel'
+import { MapStatus } from './views/codemap/MapStatus'
+import { MapModel } from './views/codemap/model'
 import { Explorer } from './views/Explorer'
 import { ExplorerModel } from './views/explorerModel'
 import { NotesPanel } from './views/NotesPanel'
@@ -31,7 +34,8 @@ async function start(host: HTMLElement): Promise<void> {
   const palette = new PaletteModel(api, store, registry, ops)
   const active = new ActiveEditor()
   const notes = new NotesModel(api, store, explorer)
-  const services: Services = { api, store, registry, ops, explorer, palette, active, notes }
+  const map = new MapModel(api, store, explorer, { storage: localStorage })
+  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map }
 
   registry.addView({
     id: 'explorer',
@@ -43,6 +47,8 @@ async function start(host: HTMLElement): Promise<void> {
   })
   registry.addView({ id: 'notes', place: 'bottom', title: 'Notes', order: 10, component: NotesPanel })
   registry.addView({ id: 'prompt', place: 'bottom', title: 'Prompt', order: 20, component: PromptPanel })
+  registry.addView({ ...codeMapView, order: 10 })
+  registry.addStatus({ id: 'codemap', align: 'right', order: 5, component: MapStatus })
   registry.addStatus({ id: 'notes', align: 'right', order: 10, component: NotesStatus })
   registry.addEditorExtension(notesExtension((ctx) => notes.bridgeFor(ctx)))
   registry.addEditor(codeKind)
@@ -54,6 +60,7 @@ async function start(host: HTMLElement): Promise<void> {
   bindKeys(window, services)
   explorer.start()
   notes.start()
+  map.start()
   render(
     <WorkbenchContext.Provider value={services}>
       <Workbench />

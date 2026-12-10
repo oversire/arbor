@@ -1,0 +1,302 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiClient } from '../../api/client'
+import type { ArborEvent } from '../../api/types'
+import type { Outline, OutlineRow, Show } from '../../codemap/types'
+import { createStore } from '../../state/store'
+import { MapModel, type MapScope, resolveScope } from './model'
+
+const load = (name: string) => {
+  const files = import.meta.glob('../../../../codemap/testdata/fixtures/**/*.json', {
+    eager: true,
+    import: 'default',
+  })
+  const hit = Object.entries(files).find(([f]) => f.endsWith(name))
+  if (!hit) throw new Error(`no fixture ${name}`)
+  return structuredClone(hit[1])
+}
+
+const FILE = 'events/retention.go'
+const withFile = load('show/sample-file.json') as Show
+const sections = { ...withFile, symbols: undefined } as unknown as Show
+const symbolOutline = load('outline/symbol.json') as Outline
+
+const storage = () => {
+  const mem = new Map<string, string>()
+  return {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+  } as unknown as Storage
+}
+
+type Env = ReturnType<typeof setup>
+
+function setup() {
+  const calls: URL[] = []
+  const sources: { emit(ev: ArborEvent): void }[] = []
+  const impl: typeof fetch = async (input) => {
+    const url = new URL(String(input), 'http://x')
+    calls.push(url)
+    const q = url.searchParams
+    let body: unknown = {}
+    if (url.pathname === '/v1/map') body = q.get('file') ? withFile : sections
+    else if (url.pathname === '/v1/map/impact') body = load('impact/sample.json')
+    else if (url.pathname === '/v1/map/outline') {
+      body =
+        q.get('symbol') === 'events#Retention.walk'
+          ? { ...symbolOutline, rows: [row('x', 0)] }
+          : symbolOutline
+    }
+    return new Response(JSON.stringify(body), { status: 200 })
+  }
+  const api = new ApiClient({
+    token: 't',
+    fetch: impl,
+    eventSource: () => {
+      const es = { close() {}, onopen: null, onerror: null, onmessage: null } as unknown as EventSource & {
+        onmessage: ((m: MessageEvent) => void) | null
+      }
+      sources.push({ emit: (ev) => es.onmessage?.({ data: JSON.stringify(ev) } as MessageEvent) })
+      return es
+    },
+  })
+  const store = createStore({ storage: storage() })
+  const map = new MapModel(api, store, { worktree: () => undefined }, { storage: storage() })
+  const stop = map.start()
+  const outlineCalls = () => calls.filter((u) => u.pathname === '/v1/map/outline')
+  const flush = () => vi.advanceTimersByTimeAsync(300)
+  return { api, store, map, stop, calls, outlineCalls, flush, sources }
+}
+
+function row(id: string, depth: number, over: Partial<OutlineRow> = {}): OutlineRow {
+  return {
+    id,
+    depth,
+    name: id,
+    kind: 'func',
+    file: FILE,
+    line: 1,
+    section: 'S',
+    test: false,
+    test_count: 0,
+    children: 0,
+    outside: false,
+    cycle: false,
+    ...over,
+  }
+}
+
+let env: Env
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  env = setup()
+})
+
+afterEach(() => {
+  env.stop()
+  env.store.dispose()
+  vi.useRealTimers()
+})
+
+async function openFile(line: number): Promise<void> {
+  env.store.open({ kind: 'code', worktree: 'sample', path: FILE, line })
+  await env.flush()
+}
+
+describe('resolveScope', () => {
+  const table: [MapScope, { symbol: boolean; file: boolean }, string][] = [
+    ['auto', { symbol: true, file: true }, 'symbol'],
+    ['auto', { symbol: false, file: true }, 'file'],
+    ['auto', { symbol: false, file: false }, 'section'],
+    ['symbol', { symbol: true, file: true }, 'symbol'],
+    ['symbol', { symbol: false, file: true }, 'file'],
+    ['symbol', { symbol: false, file: false }, 'section'],
+    ['file', { symbol: true, file: true }, 'file'],
+    ['file', { symbol: true, file: false }, 'section'],
+    ['section', { symbol: true, file: true }, 'section'],
+    ['change', { symbol: false, file: false }, 'change'],
+  ]
+  for (const [scope, focus, want] of table) {
+    it(`${scope} with symbol=${focus.symbol} file=${focus.file} gives ${want}`, () => {
+      expect(resolveScope(scope, focus)).toBe(want)
+    })
+  }
+})
+
+describe('the symbol at the cursor', () => {
+  it('sets the symbol of the store from the cursor', async () => {
+    await openFile(40)
+    expect(env.map.cursorSymbol.value?.id).toBe('events#Retention.Run')
+    expect(env.store.symbol.value).toBe('Retention.Run')
+    expect(env.store.focus.value?.symbol).toBe('events#Retention.Run')
+    env.store.setCursor({ line: 16, col: 1 })
+    expect(env.store.symbol.value).toBe('Retention')
+    env.store.setCursor({ line: 1, col: 1 })
+    expect(env.store.symbol.value).toBeUndefined()
+  })
+
+  it('finds the section of the file from its symbols', async () => {
+    await openFile(40)
+    expect(env.map.focusSection.value).toBe('Events/Retention')
+    expect(env.map.effectiveScope.value).toBe('symbol')
+  })
+
+  it('does not ask for a file that is not code', async () => {
+    env.store.open({ kind: 'code', worktree: 'sample', path: FILE, ref: 'main' })
+    await env.flush()
+    expect(env.calls.filter((u) => u.searchParams.get('file'))).toHaveLength(0)
+  })
+})
+
+describe('follow and pin', () => {
+  it('keeps the focus as the pin, and clears it with a second toggle', async () => {
+    await openFile(40)
+    env.map.toggleFollow()
+    expect(env.store.follow.value).toBe(false)
+    expect(env.store.pin.value).toMatchObject({
+      worktree: 'sample',
+      path: FILE,
+      symbol: 'events#Retention.Run',
+      section: 'Events/Retention',
+    })
+    env.map.toggleFollow()
+    expect(env.store.follow.value).toBe(true)
+    expect(env.store.pin.value).toBeUndefined()
+  })
+
+  it('follows the cursor only with Follow on', async () => {
+    await openFile(40)
+    env.map.toggleFollow()
+    env.store.setCursor({ line: 16, col: 1 })
+    await env.flush()
+    expect(env.store.focus.value?.symbol).toBe('events#Retention.Run')
+    env.map.toggleFollow()
+    expect(env.store.focus.value?.symbol).toBe('events#Retention')
+  })
+
+  it('pins a section and sets the scope section', async () => {
+    await openFile(40)
+    env.map.pinSection('Store')
+    expect(env.store.follow.value).toBe(false)
+    expect(env.store.pin.value).toEqual({ worktree: 'sample', section: 'Store' })
+    expect(env.map.mapScope.value).toBe('section')
+    expect(env.map.effectiveScope.value).toBe('section')
+    expect(env.map.focusSection.value).toBe('Store')
+  })
+
+  it('keeps the scope in the storage', () => {
+    const st = storage()
+    const m = new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st })
+    m.setMapScope('change')
+    expect(
+      new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st }).mapScope.value,
+    ).toBe('change')
+  })
+})
+
+describe('gotoRow', () => {
+  it('opens the file in the pinned worktree', async () => {
+    env.store.pinMap({ worktree: 'other', section: 'S' })
+    env.map.gotoRow({ file: 'x/y.go', line: 7 })
+    expect(env.store.activeTab.value?.target).toMatchObject({ worktree: 'other', path: 'x/y.go', line: 7 })
+  })
+
+  it('moves the focus to the symbol of the row with Follow on', async () => {
+    await openFile(40)
+    env.map.gotoRow({ file: FILE, line: 27 })
+    await env.flush()
+    expect(env.store.focus.value?.symbol).toBe('events#Retention.Loop')
+  })
+})
+
+describe('requests', () => {
+  it('asks for the outline of the symbol once, after the delay', async () => {
+    env.store.open({ kind: 'code', worktree: 'sample', path: FILE, line: 40 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(env.outlineCalls()).toHaveLength(0)
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(1)
+    expect(env.outlineCalls()[0]?.searchParams.get('symbol')).toBe('events#Retention.Run')
+    expect(env.outlineCalls()[0]?.searchParams.get('depth')).toBe('2')
+    expect(env.map.outline.value.state).toBe('ready')
+  })
+
+  it('makes no request for a cursor move inside one symbol', async () => {
+    await openFile(40)
+    env.store.setCursor({ line: 41, col: 3 })
+    env.store.setCursor({ line: 44, col: 1 })
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(1)
+  })
+
+  it('makes one request for a move to another symbol', async () => {
+    await openFile(40)
+    env.store.setCursor({ line: 28, col: 1 })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(env.outlineCalls()).toHaveLength(1)
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(2)
+    expect(env.outlineCalls()[1]?.searchParams.get('symbol')).toBe('events#Retention.Loop')
+  })
+
+  it('stops the request before a quick second move', async () => {
+    await openFile(40)
+    env.store.setCursor({ line: 28, col: 1 })
+    await vi.advanceTimersByTimeAsync(50)
+    env.store.setCursor({ line: 48, col: 1 })
+    await env.flush()
+    expect(env.outlineCalls().map((u) => u.searchParams.get('symbol'))).toEqual([
+      'events#Retention.Run',
+      'events#Retention.walk',
+    ])
+  })
+
+  it('asks for the impact in the scope change', async () => {
+    await openFile(40)
+    env.map.setMapScope('change')
+    await env.flush()
+    expect(env.calls.some((u) => u.pathname === '/v1/map/impact')).toBe(true)
+    expect(env.map.impact.value.state).toBe('ready')
+  })
+
+  it('loads again on map.indexed of the worktree', async () => {
+    await openFile(40)
+    const before = env.outlineCalls().length
+    env.sources[0]?.emit({ kind: 'map.indexed', worktree: 'other', time: '' })
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(before)
+    env.sources[0]?.emit({ kind: 'map.indexed', worktree: 'sample', time: '' })
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(before + 1)
+  })
+})
+
+describe('index state', () => {
+  it('tells indexed, indexing and none', async () => {
+    expect(env.map.indexState.value).toBe('none')
+    env.store.open({ kind: 'code', worktree: 'sample', path: FILE, line: 40 })
+    expect(env.map.indexState.value).toBe('indexing')
+    await env.flush()
+    expect(env.map.indexState.value).toBe('indexed')
+  })
+})
+
+describe('expand rows', () => {
+  it('loads the callees of a row one time', async () => {
+    await openFile(40)
+    const r = row('events#Retention.walk', 1, { children: 1 })
+    await env.map.expandRow('a/b', r)
+    expect(env.map.expanded.value.get('a/b')).toBe(true)
+    expect(env.map.children.value.get('events#Retention.walk')?.map((x) => x.id)).toEqual(['x'])
+    const asked = env.outlineCalls().length
+    await env.map.expandRow('a/b', r)
+    expect(env.outlineCalls()).toHaveLength(asked)
+  })
+
+  it('flips the open state', () => {
+    env.map.toggleRow('k', true)
+    expect(env.map.expanded.value.get('k')).toBe(false)
+    env.map.toggleRow('k', false)
+    expect(env.map.expanded.value.get('k')).toBe(true)
+  })
+})

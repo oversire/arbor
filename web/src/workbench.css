@@ -297,6 +297,12 @@ kbd {
   font-size: 13px;
   font-weight: 500;
 }
+.panel-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .panel-tabs {
   display: flex;
   gap: 2px;
@@ -1048,4 +1054,232 @@ kbd {
 .cm-note-hint {
   color: var(--mute);
   font-size: 12px;
+}
+
+/* code map */
+.cmap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.fol {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  font-size: 12.5px;
+  padding: 2px 8px;
+  min-height: 28px;
+  color: var(--ink);
+}
+.fol[aria-pressed="true"] {
+  border-color: var(--mag);
+  background: var(--magsoft);
+}
+.mseg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 8px 10px 4px;
+  margin: 0;
+  border: 0;
+  flex: none;
+}
+.msb {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 2px 7px;
+  min-height: 28px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.msb[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--mute);
+  font-weight: 500;
+}
+.msb.eff {
+  border-style: dashed;
+  border-color: var(--mag);
+}
+.mcrumb {
+  padding: 2px 10px 6px;
+  font-size: 12.5px;
+  color: var(--mute);
+  flex: none;
+}
+.mtm {
+  height: 104px;
+  margin: 0 10px 8px;
+  flex: none;
+}
+.mtm svg {
+  display: block;
+  overflow: visible;
+}
+.tmc {
+  cursor: pointer;
+  outline: none;
+}
+.tmc .bg {
+  fill: color-mix(in srgb, var(--h) 16%, var(--panel));
+  stroke: color-mix(in srgb, var(--h) 45%, var(--panel));
+}
+.tmc:hover .bg {
+  stroke: var(--ink);
+}
+.tmc.ch .bg {
+  stroke: var(--mag);
+}
+.tmc.self .bg {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.tmc:focus-visible .bg {
+  stroke: var(--blu);
+  stroke-width: 3;
+}
+.tmc text {
+  fill: var(--ink);
+  font: 11.5px var(--sans);
+  pointer-events: none;
+}
+.tmc.self text {
+  font-weight: 600;
+}
+.tmc .hat {
+  pointer-events: none;
+}
+.hatch {
+  stroke: var(--mag);
+  stroke-width: 1;
+  opacity: 0.35;
+}
+.mbody {
+  flex: 1;
+  overflow: auto;
+  padding: 0 10px 12px;
+  min-height: 0;
+  border-top: 1px solid var(--soft);
+}
+.mpad {
+  padding: 10px;
+}
+.mh {
+  font-size: 12px;
+  color: var(--mute);
+  font-weight: 500;
+  margin: 12px 0 4px;
+}
+.fcard {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fcard.chgc {
+  border-color: var(--mag);
+}
+.fcard .fn,
+.mrow .fn {
+  font: 500 13px var(--mono);
+}
+.fcard .pu,
+.mrow .pu {
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.fx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.fxc {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font: 12px / 19px var(--mono);
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fxc.k-loop {
+  color: light-dark(#6d28d9, #b9a2fa);
+}
+.osc {
+  font-size: 12px;
+  color: var(--mute);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.fcard .osc {
+  margin-left: 6px;
+}
+.osc.cg {
+  color: var(--mag);
+  border-color: var(--mag);
+}
+.mrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding-left: calc(var(--d) * 14px);
+}
+.mrow.x .fn {
+  color: var(--mute);
+}
+.mtw {
+  flex: none;
+  width: 20px;
+  height: 24px;
+  border: 0;
+  background: none;
+  color: var(--mute);
+  font-size: 11px;
+  padding: 0;
+  text-align: center;
+  line-height: 24px;
+}
+.mgo {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  align-items: baseline;
+}
+.mgo:hover {
+  background: var(--soft);
+}
+.mrow.c .mgo {
+  background: var(--magsoft);
+}
+.mgo .pu,
+.mgo .fx {
+  flex-basis: 100%;
+}
+.msum {
+  font-size: 13px;
+  margin: 8px 0;
+}
+.epath {
+  font-size: 12px;
+  color: var(--mute);
+  padding: 0 0 8px 26px;
 }

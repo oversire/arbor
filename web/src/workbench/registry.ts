@@ -6,6 +6,7 @@ import type { Catalog } from '../api/types'
 import type { ActiveEditor } from '../editors/activeEditor'
 import type { EditorExtension } from '../editors/extensions'
 import type { Store, Target } from '../state/store'
+import type { MapModel } from '../views/codemap/model'
 import type { ExplorerModel } from '../views/explorerModel'
 import type { NotesModel } from '../views/notes'
 import type { PaletteModel } from './paletteModel'
@@ -18,6 +19,8 @@ export interface View {
   icon?: string
   order?: number
   component: ComponentType
+  // Controls in the head of the panel, after the title.
+  actions?: ComponentType
 }
 
 export interface EditorKind {
@@ -103,6 +106,7 @@ export type Services = {
   palette: PaletteModel
   active: ActiveEditor
   notes: NotesModel
+  map: MapModel
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)
