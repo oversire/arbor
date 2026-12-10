@@ -4,7 +4,7 @@ Arbor is a local code viewer for git worktrees. It shows files and diffs with st
 
 Arbor is one binary. `arbor` serves the UI on `http://127.0.0.1:7691`. Each operation of the UI is also a CLI command.
 
-Status: early development. There is no release yet.
+Status: early development.
 
 ## Install
 
@@ -27,6 +27,8 @@ curl -fsSL https://raw.githubusercontent.com/oversire/arbor/main/install.sh | AR
 ```
 
 The script never uses sudo. If the install folder is not in your `PATH`, the script prints the line to add. Run the same command again to update.
+
+If you download an archive in a browser, macOS blocks the binary. Remove the quarantine attribute: `xattr -d com.apple.quarantine arbor`.
 
 Uninstall: `rm ~/.local/bin/arbor`.
 
@@ -112,7 +114,7 @@ scripts/install_test.sh --dist dist
 
 A tag `vX.Y.Z` on `main` makes a release. Push a tag only with the approval of the owner.
 
-The release signs and notarizes the macOS binaries. It needs these repository secrets: `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD`, `MACOS_NOTARY_ISSUER_ID`, `MACOS_NOTARY_KEY_ID` and `MACOS_NOTARY_KEY`. The release stops when one is empty.
+The release needs no secrets. The macOS binaries have only the ad-hoc signature of the Go linker. They are not notarized. `curl` sets no quarantine attribute, thus macOS runs a binary from `install.sh` with no Gatekeeper check.
 
 `scripts/install_test.sh` tests `install.sh` against a fake release on a local server.
 
