@@ -43,6 +43,7 @@ type app struct {
 	git    *git.Runner
 	scan   *scan.Service
 	files  *files.Service
+	config *home.ConfigCache
 	cfg    config
 	getenv func(string) string
 	browse func(ctx context.Context, url string) error
@@ -136,13 +137,16 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		return nil, fmt.Errorf("wire: %w", err)
 	}
 	g := git.NewRunner(git.OSExec("git", nil), gitLimit)
+	hub := events.NewHub(hubInterval)
+	conf := h.NewConfigCache()
 	a := &app{
 		reg:    ops.NewRegistry(),
-		hub:    events.NewHub(hubInterval),
+		hub:    hub,
 		home:   h,
 		git:    g,
 		scan:   scan.NewService(cfg.root, cfg.depth, g),
-		files:  files.NewService(g, files.DefaultLimits()),
+		files:  files.NewService(g, files.DefaultLimits(), hub, conf.Get),
+		config: conf,
 		cfg:    cfg,
 		getenv: getenv,
 		browse: openBrowser,
@@ -152,6 +156,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.FindOps(a.scan, a.files) {
+		a.reg.Add(op)
+	}
+	for _, op := range ops.EditOps(a.scan, a.files, a.home, a.config) {
 		a.reg.Add(op)
 	}
 	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.NewGoIndexer(), time.Now))

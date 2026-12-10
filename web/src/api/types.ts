@@ -218,6 +218,18 @@ export type NoteBook = {
 // Output of `prompt`.
 export type Prompt = { scope: 'worktree' | 'group'; worktrees: string[]; notes: number; text: string }
 
+// Output of `file write`.
+export type FileWritten = {
+  worktree: string
+  path: string
+  revision: string
+  bytes: number
+  written_at: string
+}
+
+// Output of `config get` and `config set`.
+export type Settings = { edit_main: boolean; file: string }
+
 // The output type of each op. Each later ticket adds its entries.
 export interface OpOutputs {
   ops: Catalog
@@ -227,6 +239,9 @@ export interface OpOutputs {
   tree: Tree
   'file ls': FileList
   'file read': FileText
+  'file write': FileWritten
+  'config get': Settings
+  'config set': Settings
   diff: Diff
   status: Status & { worktree: string }
   'note ls': NoteBook

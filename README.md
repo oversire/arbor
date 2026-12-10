@@ -41,10 +41,13 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | Command | Route | Kind | Summary |
 | --- | --- | --- | --- |
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
+| `arbor config get` | `GET /v1/config` | read | Show the settings of Arbor |
+| `arbor config set` | `POST /v1/config/set` | write | Change one setting of Arbor |
 | `arbor diff` | `GET /v1/diff` | read | Show the diff of a worktree against its base |
 | `arbor events watch` | `GET /v1/events` | read | Stream change events |
 | `arbor file ls` | `GET /v1/files` | read | List the files of a worktree |
 | `arbor file read` | `GET /v1/file` | read | Read one file of a worktree |
+| `arbor file write` | `POST /v1/file/write` | write | Replace the text of a file, if it did not change since you read it |
 | `arbor map impact` | `GET /v1/map/impact` | read | Show the symbols, files and sections that the changes touch |
 | `arbor map index` | `POST /v1/map/index` | write | Build the code map index of a worktree or a commit |
 | `arbor map outline` | `GET /v1/map/outline` | read | Show the call tree of a symbol, a file or a section |

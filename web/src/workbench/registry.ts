@@ -5,6 +5,7 @@ import type { OpName } from '../api/ops.gen'
 import type { Catalog } from '../api/types'
 import type { ActiveEditor } from '../editors/activeEditor'
 import type { EditorExtension } from '../editors/extensions'
+import type { EditModel } from '../state/edit'
 import type { Store, Target } from '../state/store'
 import type { MapModel } from '../views/codemap/model'
 import type { ExplorerModel } from '../views/explorerModel'
@@ -107,6 +108,7 @@ export type Services = {
   active: ActiveEditor
   notes: NotesModel
   map: MapModel
+  edit: EditModel
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)

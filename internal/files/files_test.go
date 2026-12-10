@@ -191,7 +191,7 @@ func TestList(t *testing.T) {
 	if _, err := svc.List(ctx, Checkout{Dir: repo.Dir, Ref: "nope"}); !errors.Is(err, git.ErrUnknownRev) {
 		t.Errorf("unknown ref: %v", err)
 	}
-	small := NewService(gittest.Runner(t), Limits{MaxList: 2})
+	small := NewService(gittest.Runner(t), Limits{MaxList: 2}, nil, nil)
 	cut, err := small.List(ctx, Checkout{Dir: repo.Dir})
 	if err != nil || len(cut.Files) != 2 || !cut.Truncated {
 		t.Errorf("truncated list = %+v, %v", cut, err)
@@ -284,7 +284,7 @@ func TestTree(t *testing.T) {
 
 func TestTreePlain(t *testing.T) {
 	t.Parallel()
-	svc := NewService(gittest.Runner(t), DefaultLimits())
+	svc := NewService(gittest.Runner(t), DefaultLimits(), nil, nil)
 	root := filepath.Join(t.TempDir(), "proj")
 	gittest.New(t, filepath.Join(root, "r1")).Commit("first")
 	main := gittest.New(t, filepath.Join(root, "r2"))
@@ -358,7 +358,7 @@ func TestBase(t *testing.T) {
 func newRepo(t *testing.T, lim Limits) (*Service, *gittest.Repo) {
 	t.Helper()
 	repo := gittest.New(t, filepath.Join(t.TempDir(), "r"))
-	return NewService(gittest.Runner(t), lim), repo
+	return NewService(gittest.Runner(t), lim, nil, nil), repo
 }
 
 func (r Entry) String() string { return r.Path + ":" + r.Kind + ":" + r.Status }

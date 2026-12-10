@@ -455,7 +455,7 @@ func (e *env) newStore(t *testing.T, pub publisher) *NoteStore {
 		}
 		return Checkout{}, ErrNotFound
 	}
-	return NewNoteStore(g, files.NewService(g, files.DefaultLimits()), pub, resolve, func() time.Time { return fixedNow })
+	return NewNoteStore(g, files.NewService(g, files.DefaultLimits(), nil, nil), pub, resolve, func() time.Time { return fixedNow })
 }
 
 func lineNote(text string, line int) NewNote {

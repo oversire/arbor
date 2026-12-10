@@ -92,7 +92,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - `cmd/arbor` owns the process wiring.
 - No package-level mutable state. Allowed: sentinel errors, `regexp.MustCompile`, `//go:embed` contents, `version`. Each other global needs `//nolint:gochecknoglobals // <reason>`.
 - No `init()`.
-- Config is a struct. Load it one time at the start and inject it.
+- Config is a struct. Load it at the start and inject it. The exception is `config.json` (`home.ConfigCache`): it loads again when its file changes, so `arbor config set` applies to a running server.
 
 ### Context, errors, concurrency
 
@@ -141,7 +141,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - `src/workbench/`: the shell (title bar, activity bar, side bar, editor area, panels, status bar), the resizable splits, the command palette.
 - `src/state/`: one store of signals. The URL keeps the state that a link must open again. Each view reads the store. Derived values are `computed`.
 - `src/views/`: side bar and panel views (explorer, changes, search, clean up, code map, notes). Each view implements `View`.
-- `src/editors/`: each way to open a file implements `EditorKind` (code, diff, map). CodeMirror is only in `src/editors/`.
+- `src/editors/`: each way to open a file implements `EditorKind` (code, diff, clean-up plan). CodeMirror is only in `src/editors/`.
 - `src/codemap/`: the codemap types, the decoders and the treemap layout port. No component and no fetch.
 - `src/commands/`: each `Command` has an id, a title, keys, and the `op` that it calls when it changes data.
 - `src/api/`: the only code that calls `fetch`. Its types come from the op list.

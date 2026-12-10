@@ -1,4 +1,4 @@
-// Package files reads the files, the trees, the diffs and the status of a checkout. It never writes.
+// Package files reads the files, the trees, the diffs and the status of a checkout. It writes only one file: Write.
 package files
 
 import (
@@ -17,10 +17,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/git"
+	"github.com/oversire/arbor/internal/home"
 )
 
 // Checkout is a folder to read. Ref "" means the working tree. Else it means the tree of that ref.
@@ -37,11 +40,17 @@ type Limits struct {
 	MaxDiffLines int
 }
 
-// Service reads checkouts through the git runner.
+// publisher sends change hints. *events.Hub is one.
+type publisher interface{ Publish(events.Event) }
+
+// Service reads checkouts through the git runner. It writes one file at a time, in Write.
 type Service struct {
-	git *git.Runner
-	lim Limits
-	log *slog.Logger
+	git     *git.Runner
+	lim     Limits
+	pub     publisher
+	config  func() home.Config
+	writeMu sync.Mutex
+	log     *slog.Logger
 }
 
 // File is one file at a ref or in the working tree. Text is empty for a binary or a too large file.
@@ -135,8 +144,9 @@ func DefaultLimits() Limits {
 	return Limits{MaxRead: 4 << 20, MaxList: 50_000, MaxDiffLines: 20_000}
 }
 
-func NewService(g *git.Runner, lim Limits) *Service {
-	return &Service{git: g, lim: lim, log: slog.Default().With("source", "files")}
+// NewService makes the service. pub and config can be nil: no change hints, and a read-only main checkout.
+func NewService(g *git.Runner, lim Limits, pub publisher, config func() home.Config) *Service {
+	return &Service{git: g, lim: lim, pub: pub, config: config, log: slog.Default().With("source", "files")}
 }
 
 // Revision gives the revision of file content. A write uses it as the If-Match value.

@@ -97,6 +97,7 @@ export class Store {
   readonly activeTab: ReadonlySignal<Tab | undefined>
   readonly focus: ReadonlySignal<MapFocus | undefined>
   private readonly stop: () => void
+  private closeGuard: (id: TabId) => boolean = () => true
 
   constructor(deps: { storage: Storage }) {
     const { storage } = deps
@@ -140,7 +141,13 @@ export class Store {
     this.activate(id)
   }
 
+  // Sets a check that runs before a tab closes. It gives false to keep the tab.
+  setCloseGuard(guard: (id: TabId) => boolean): void {
+    this.closeGuard = guard
+  }
+
   close(id: TabId): void {
+    if (!this.closeGuard(id)) return
     const tabs = this.tabs.peek()
     const i = tabs.findIndex((x) => x.id === id)
     if (i < 0) return

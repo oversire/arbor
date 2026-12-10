@@ -180,7 +180,7 @@ func newReviewEnv(t *testing.T) *reviewEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notes := review.NewNoteStore(g, files.NewService(g, files.DefaultLimits()), events.NewHub(time.Second), ops.NewCheckoutResolver(sc), time.Now)
+	notes := review.NewNoteStore(g, files.NewService(g, files.DefaultLimits(), nil, nil), events.NewHub(time.Second), ops.NewCheckoutResolver(sc), time.Now)
 	reg := ops.NewRegistry()
 	for _, op := range ops.ReviewOps(sc, notes, h) {
 		reg.Add(op)

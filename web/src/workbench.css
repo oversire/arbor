@@ -1283,3 +1283,59 @@ kbd {
   color: var(--mute);
   padding: 0 0 8px 26px;
 }
+
+/* edit mode */
+.ed.editing {
+  outline: 2px solid var(--mag);
+  outline-offset: -2px;
+}
+.ed-host.hide {
+  display: none;
+}
+.xmsg {
+  font-size: 12.5px;
+  color: var(--mute);
+}
+.dirty {
+  color: var(--mag);
+  margin-left: 4px;
+}
+.cv {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cv-msg {
+  flex: none;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--magsoft);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.cv-heads {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mute);
+  border-bottom: 1px solid var(--line);
+}
+.cv-heads span {
+  padding: 4px 12px;
+}
+.cv-host {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cv-act {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}

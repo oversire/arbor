@@ -17,6 +17,7 @@ import (
 	"github.com/oversire/arbor/codemap"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
+	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/scan"
 )
 
@@ -368,7 +369,10 @@ func findErr(err error) error {
 	switch {
 	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev), errors.Is(err, codemap.ErrNotFound):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery), errors.Is(err, codemap.ErrInvalid):
+	case errors.Is(err, files.ErrConflict):
+		return fmt.Errorf("%w: %w", ErrConflict, err)
+	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery), errors.Is(err, files.ErrReadOnly),
+		errors.Is(err, codemap.ErrInvalid), errors.Is(err, home.ErrUnknownKey), errors.Is(err, home.ErrBadValue):
 		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return err

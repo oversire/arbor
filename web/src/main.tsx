@@ -5,6 +5,7 @@ import { ActiveEditor } from './editors/activeEditor'
 import { codeKind } from './editors/CodeEditor'
 import { diffKind } from './editors/DiffEditor'
 import { notesExtension } from './editors/notes'
+import { EditModel } from './state/edit'
 import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
 import { codeMapView } from './views/codemap/CodeMapPanel'
@@ -16,6 +17,7 @@ import { NotesPanel } from './views/NotesPanel'
 import { NotesStatus } from './views/NotesStatus'
 import { NotesModel } from './views/notes'
 import { PromptPanel } from './views/PromptPanel'
+import { EditStatus } from './workbench/EditStatus'
 import { PaletteModel } from './workbench/paletteModel'
 import { Registry, type Services, WorkbenchContext } from './workbench/registry'
 import { Workbench } from './workbench/Workbench'
@@ -35,7 +37,8 @@ async function start(host: HTMLElement): Promise<void> {
   const active = new ActiveEditor()
   const notes = new NotesModel(api, store, explorer)
   const map = new MapModel(api, store, explorer, { storage: localStorage })
-  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map }
+  const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
+  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map, edit }
 
   registry.addView({
     id: 'explorer',
@@ -50,6 +53,7 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addView({ ...codeMapView, order: 10 })
   registry.addStatus({ id: 'codemap', align: 'right', order: 5, component: MapStatus })
   registry.addStatus({ id: 'notes', align: 'right', order: 10, component: NotesStatus })
+  registry.addStatus({ id: 'edit', align: 'left', order: 10, component: EditStatus })
   registry.addEditorExtension(notesExtension((ctx) => notes.bridgeFor(ctx)))
   registry.addEditor(codeKind)
   registry.addEditor(diffKind)
@@ -61,6 +65,7 @@ async function start(host: HTMLElement): Promise<void> {
   explorer.start()
   notes.start()
   map.start()
+  edit.start(window)
   render(
     <WorkbenchContext.Provider value={services}>
       <Workbench />

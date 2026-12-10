@@ -246,7 +246,7 @@ func findOps(t *testing.T) map[string]Op {
 	g := gittest.Runner(t)
 	sc := scan.NewService(root, 4, g)
 	out := map[string]Op{}
-	for _, op := range FindOps(sc, files.NewService(g, files.DefaultLimits())) {
+	for _, op := range FindOps(sc, files.NewService(g, files.DefaultLimits(), nil, nil)) {
 		out[op.Name] = op
 	}
 	return out

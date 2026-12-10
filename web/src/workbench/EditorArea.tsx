@@ -5,7 +5,7 @@ import { useServices } from './registry'
 import { tabListKeys } from './roving'
 
 export function EditorArea(): JSX.Element {
-  const { store, registry, explorer } = useServices()
+  const { store, registry, explorer, edit } = useServices()
   const tabs = store.tabs.value
   const active = store.activeTab.value
   const Editor = active ? registry.editorFor(active.target)?.component : undefined
@@ -34,6 +34,14 @@ export function EditorArea(): JSX.Element {
               >
                 <span class={t.preview ? 'ttl preview' : 'ttl'}>{t.title}</span>
                 {t.preview && <span class="vh"> (Preview)</span>}
+                {edit.edits.value.get(t.id)?.dirty && (
+                  <>
+                    <span class="dirty" aria-hidden="true">
+                      ●
+                    </span>
+                    <span class="vh"> (not saved)</span>
+                  </>
+                )}
                 {t.target.kind === 'diff' && <span class="meta">diff</span>}
                 {mixed && <span class="meta">{where(t)}</span>}
               </button>

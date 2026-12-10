@@ -183,7 +183,7 @@ func mapEnv(t *testing.T) (map[string]Op, *recordPublisher, string) {
 	sc := scan.NewService(root, 4, g)
 	store := codemap.NewStore(g, codemap.NewBuilder(codemap.NewGoIndexer(), time.Now))
 	out := map[string]Op{}
-	for _, op := range MapOps(store, sc, files.NewService(g, files.DefaultLimits()), pub) {
+	for _, op := range MapOps(store, sc, files.NewService(g, files.DefaultLimits(), nil, nil), pub) {
 		out[op.Name] = op
 	}
 	return out, pub, filepath.Join(root, "solo")
