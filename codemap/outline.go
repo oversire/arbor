@@ -124,15 +124,19 @@ func BuildOutline(ix *Index, f Focus, depth int, imp *Impact) (*Outline, error) 
 	return out, nil
 }
 
-// roots walks the entry functions of a set of symbols.
+// roots walks the entry functions of a set of symbols. When the set has code that is not test code, test code is
+// not an entry and a call from test code does not count. A set of only test code keeps its tests as entries.
 func (o *outliner) roots(set []Symbol) {
+	onlyTests := !slices.ContainsFunc(set, func(s Symbol) bool { return !s.inTest() })
 	o.inSet = make(map[string]bool, len(set))
 	for _, s := range set {
-		o.inSet[s.ID] = true
+		if onlyTests || !s.inTest() {
+			o.inSet[s.ID] = true
+		}
 	}
 	var entries []Symbol
 	for _, s := range set {
-		if s.Kind != "type" && !o.calledInSet(s.ID) {
+		if s.Kind != "type" && o.inSet[s.ID] && !o.calledInSet(s.ID) {
 			entries = append(entries, s)
 		}
 	}

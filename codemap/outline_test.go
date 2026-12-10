@@ -102,8 +102,11 @@ func TestBuildOutlineSection(t *testing.T) {
 			files[r.File] = true
 		}
 	}
-	if !files["events/retention.go"] || !files["events/sweep.go"] || !files["events/retention_test.go"] || files["store/store.go"] {
+	if !files["events/retention.go"] || !files["events/sweep.go"] || files["store/store.go"] {
 		t.Errorf("root files = %v: a section holds its descendants", files)
+	}
+	if files["events/retention_test.go"] {
+		t.Errorf("root files = %v: test code is not an entry of a section with other code", files)
 	}
 	root, err := BuildOutline(wi.Index, Focus{Kind: FocusSection, ID: "."}, 1, nil)
 	if err != nil || len(root.Rows) <= len(out.Rows)/3 {

@@ -376,3 +376,8 @@ func orEmpty[T any](s []T) []T {
 func invalidf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }
+
+// inTest tells whether the symbol is a test or is in a test file.
+func (s Symbol) inTest() bool {
+	return s.Test || strings.HasSuffix(s.File, "_test.go")
+}

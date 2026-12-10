@@ -168,7 +168,7 @@ func EntryPaths(ix *Index, id string, limit, depth int) []EntryPath {
 	callers := func(x string) []string {
 		var ids []string
 		for _, c := range ix.Callers(x) {
-			if s, ok := ix.Symbol(c.From); ok && !s.Test && !strings.HasSuffix(s.File, "_test.go") {
+			if s, ok := ix.Symbol(c.From); ok && !s.inTest() {
 				ids = append(ids, c.From)
 			}
 		}
