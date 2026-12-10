@@ -1,0 +1,110 @@
+import { type ComponentType, createContext } from 'preact'
+import { useContext } from 'preact/hooks'
+import type { ApiClient } from '../api/client'
+import type { OpName } from '../api/ops.gen'
+import type { Catalog } from '../api/types'
+import type { EditorExtension } from '../editors/extensions'
+import type { Store, Target } from '../state/store'
+import type { ExplorerModel } from '../views/explorerModel'
+import type { PaletteModel } from './paletteModel'
+
+export interface View {
+  id: string
+  place: 'side' | 'right' | 'bottom'
+  title: string
+  // SVG path data on a 24 by 24 grid.
+  icon?: string
+  order?: number
+  component: ComponentType
+}
+
+export interface EditorKind {
+  id: string
+  title: string
+  canOpen(t: Target): boolean
+  component: ComponentType<{ target: Target }>
+}
+
+export interface Command {
+  id: string
+  title: string
+  keys?: string
+  op?: OpName
+  when?(s: Store): boolean
+  run(s: Store): void | Promise<void>
+}
+
+export interface StatusItem {
+  id: string
+  align: 'left' | 'right'
+  order: number
+  component: ComponentType
+}
+
+const byOrder = <T extends { order?: number }>(a: T, b: T) => (a.order ?? 100) - (b.order ?? 100)
+
+// The extension points of the workbench. main.tsx makes the only instance.
+export class Registry {
+  private readonly viewList: View[] = []
+  private readonly editorList: EditorKind[] = []
+  private readonly commandList: Command[] = []
+  private readonly statusList: StatusItem[] = []
+  private readonly extensionList: EditorExtension[] = []
+
+  addView(v: View): void {
+    this.viewList.push(v)
+  }
+
+  addEditor(e: EditorKind): void {
+    this.editorList.push(e)
+  }
+
+  addCommand(c: Command): void {
+    this.commandList.push(c)
+  }
+
+  addStatus(s: StatusItem): void {
+    this.statusList.push(s)
+  }
+
+  addEditorExtension(e: EditorExtension): void {
+    this.extensionList.push(e)
+  }
+
+  views(place: View['place']): View[] {
+    return this.viewList.filter((v) => v.place === place).sort(byOrder)
+  }
+
+  editorFor(t: Target): EditorKind | undefined {
+    return this.editorList.find((e) => e.canOpen(t))
+  }
+
+  commands(): Command[] {
+    return [...this.commandList]
+  }
+
+  status(align: StatusItem['align']): StatusItem[] {
+    return this.statusList.filter((s) => s.align === align).sort((a, b) => a.order - b.order)
+  }
+
+  editorExtensions(): EditorExtension[] {
+    return [...this.extensionList]
+  }
+}
+
+export type Services = {
+  api: ApiClient
+  store: Store
+  registry: Registry
+  ops: Catalog
+  explorer: ExplorerModel
+  palette: PaletteModel
+}
+
+export const WorkbenchContext = createContext<Services | null>(null)
+
+export function useServices(): Services {
+  const s = useContext(WorkbenchContext)
+  if (!s) throw new Error('useServices: no WorkbenchContext')
+  return s
+}

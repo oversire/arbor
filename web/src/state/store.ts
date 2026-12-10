@@ -1,0 +1,227 @@
+import { computed, effect, type ReadonlySignal, type Signal, signal } from '@preact/signals'
+import type { ApiError } from '../api/client'
+
+export type Scope = 'folder' | 'worktrees' | 'branches'
+export type Root = { path: string; kind: 'repo' | 'folder'; version: string }
+export type DiffSpec = {
+  base?: string
+  mode: 'all' | 'commits' | 'uncommitted' | 'commit'
+  commit?: string
+  layout: 'unified' | 'split'
+}
+export type Target = {
+  kind: string
+  worktree: string
+  path: string
+  ref?: string
+  line?: number
+  diff?: DiffSpec
+}
+export type TabId = string
+export type Tab = { id: TabId; target: Target; title: string; preview: boolean }
+export type Cursor = { line: number; col: number }
+// Seam: ticket 6 owns the final shape.
+export type MapFocus = { worktree: string; path?: string; line?: number; symbol?: string; section?: string }
+export type Sizes = Record<string, number>
+export type Panels = { side: boolean; right: boolean; bottom: boolean }
+export type State = {
+  root: Root
+  scope: Scope
+  tabs: Tab[]
+  active?: TabId
+  cursor?: Cursor
+  follow: boolean
+  pin?: MapFocus
+  sizes: Sizes
+}
+export type Loadable<T> =
+  | { state: 'idle' }
+  | { state: 'loading' }
+  | { state: 'ready'; value: T }
+  | { state: 'error'; error: ApiError }
+
+const SIZES_KEY = 'arbor.sizes'
+const PANELS_KEY = 'arbor.panels'
+const DEFAULT_PANELS: Panels = { side: true, right: true, bottom: true }
+
+export function tabId(t: Target): TabId {
+  return `${t.kind}|${t.worktree}|${t.ref ?? ''}|${t.path}`
+}
+
+function baseName(path: string): string {
+  return path.split('/').filter(Boolean).pop() ?? path
+}
+
+function load<T>(storage: Storage, key: string, ok: (v: unknown) => v is T, def: T): T {
+  try {
+    const raw = storage.getItem(key)
+    if (raw === null) return def
+    const v: unknown = JSON.parse(raw)
+    return ok(v) ? v : def
+  } catch {
+    return def
+  }
+}
+
+const isSizes = (v: unknown): v is Sizes =>
+  typeof v === 'object' &&
+  v !== null &&
+  Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n))
+
+const isPanels = (v: unknown): v is Panels =>
+  typeof v === 'object' &&
+  v !== null &&
+  (['side', 'right', 'bottom'] as const).every((k) => typeof (v as Record<string, unknown>)[k] === 'boolean')
+
+// The UI state. Each view reads the signals and calls the actions.
+export class Store {
+  readonly root = signal<Root | undefined>(undefined)
+  readonly scope = signal<Scope>('folder')
+  readonly tabs = signal<Tab[]>([])
+  readonly active = signal<TabId | undefined>(undefined)
+  readonly cursor = signal<Cursor | undefined>(undefined)
+  readonly follow = signal(true)
+  readonly pin = signal<MapFocus | undefined>(undefined)
+  readonly sizes: Signal<Sizes>
+  readonly panels: Signal<Panels>
+  readonly sideView = signal('explorer')
+  readonly rightView = signal<string | undefined>(undefined)
+  readonly bottomView = signal<string | undefined>(undefined)
+  readonly changedOnly = signal(false)
+  readonly symbol = signal<string | undefined>(undefined)
+  readonly message = signal('')
+  readonly activeTab: ReadonlySignal<Tab | undefined>
+  readonly focus: ReadonlySignal<MapFocus | undefined>
+  private readonly stop: () => void
+
+  constructor(deps: { storage: Storage }) {
+    const { storage } = deps
+    this.sizes = signal(load(storage, SIZES_KEY, isSizes, {}))
+    this.panels = signal(load(storage, PANELS_KEY, isPanels, DEFAULT_PANELS))
+    this.activeTab = computed(() => this.tabs.value.find((t) => t.id === this.active.value))
+    this.focus = computed(() => (this.follow.value ? fromCursor(this) : this.pin.value))
+    this.stop = effect(() => {
+      const sizes = JSON.stringify(this.sizes.value)
+      const panels = JSON.stringify(this.panels.value)
+      try {
+        storage.setItem(SIZES_KEY, sizes)
+        storage.setItem(PANELS_KEY, panels)
+      } catch {
+        // Storage can be full or blocked. The UI works without it.
+      }
+    })
+  }
+
+  dispose(): void {
+    this.stop()
+  }
+
+  open(t: Target, o: { preview?: boolean } = {}): void {
+    const id = tabId(t)
+    const preview = o.preview ?? false
+    const tabs = this.tabs.peek()
+    const have = tabs.find((x) => x.id === id)
+    if (have) {
+      const target = t.line === undefined ? have.target : { ...have.target, line: t.line }
+      if (target !== have.target || (have.preview && !preview)) {
+        this.tabs.value = tabs.map((x) => (x.id === id ? { ...x, target, preview: x.preview && preview } : x))
+      }
+      this.activate(id)
+      return
+    }
+    const tab: Tab = { id, target: t, title: baseName(t.path), preview }
+    const at = preview ? tabs.findIndex((x) => x.preview) : -1
+    if (at >= 0) this.tabs.value = tabs.map((x, i) => (i === at ? tab : x))
+    else this.tabs.value = [...tabs, tab]
+    this.activate(id)
+  }
+
+  close(id: TabId): void {
+    const tabs = this.tabs.peek()
+    const i = tabs.findIndex((x) => x.id === id)
+    if (i < 0) return
+    const rest = tabs.filter((x) => x.id !== id)
+    this.tabs.value = rest
+    if (this.active.peek() !== id) return
+    const next = rest[i] ?? rest[i - 1]
+    this.active.value = next?.id
+    this.cursor.value = lineCursor(next)
+    this.symbol.value = undefined
+  }
+
+  activate(id: TabId): void {
+    const prev = this.active.peek()
+    const line = this.cursor.peek()?.line
+    let tabs = this.tabs.peek()
+    if (prev && prev !== id && line !== undefined) {
+      tabs = tabs.map((x) => (x.id === prev ? { ...x, target: { ...x.target, line } } : x))
+      this.tabs.value = tabs
+    }
+    const tab = tabs.find((x) => x.id === id)
+    if (!tab) return
+    if (prev !== id) this.symbol.value = undefined
+    this.active.value = id
+    this.cursor.value = lineCursor(tab)
+  }
+
+  setCursor(c: Cursor): void {
+    this.cursor.value = c
+  }
+
+  setScope(s: Scope): void {
+    this.scope.value = s
+  }
+
+  setSize(id: string, px: number): void {
+    this.sizes.value = { ...this.sizes.peek(), [id]: Math.round(px) }
+  }
+
+  toggle(place: keyof Panels): void {
+    const p = this.panels.peek()
+    this.panels.value = { ...p, [place]: !p[place] }
+  }
+
+  setFollow(on: boolean): void {
+    this.follow.value = on
+  }
+
+  pinMap(f: MapFocus): void {
+    this.pin.value = f
+    this.follow.value = false
+  }
+
+  snapshot(): State {
+    const s: State = {
+      root: this.root.peek() ?? { path: '', kind: 'folder', version: '' },
+      scope: this.scope.peek(),
+      tabs: this.tabs.peek(),
+      follow: this.follow.peek(),
+      sizes: this.sizes.peek(),
+    }
+    const active = this.active.peek()
+    const cursor = this.cursor.peek()
+    const pin = this.pin.peek()
+    if (active !== undefined) s.active = active
+    if (cursor !== undefined) s.cursor = cursor
+    if (pin !== undefined) s.pin = pin
+    return s
+  }
+}
+
+function lineCursor(tab: Tab | undefined): Cursor | undefined {
+  return tab?.target.line === undefined ? undefined : { line: tab.target.line, col: 1 }
+}
+
+export function createStore(deps: { storage: Storage }): Store {
+  return new Store(deps)
+}
+
+// Ticket 6 adds the symbol.
+export function fromCursor(s: Store): MapFocus | undefined {
+  const tab = s.activeTab.value
+  if (!tab) return undefined
+  const focus: MapFocus = { worktree: tab.target.worktree, path: tab.target.path }
+  const line = s.cursor.value?.line ?? tab.target.line
+  if (line !== undefined) focus.line = line
+  return focus
+}

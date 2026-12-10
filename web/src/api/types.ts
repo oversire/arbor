@@ -1,0 +1,193 @@
+import type { OpName } from './ops.gen'
+
+// Output types of the ops. They follow the JSON tags of the Go structs.
+
+export type ArgInfo = {
+  name: string
+  type: string
+  required: boolean
+  positional: boolean
+  help?: string
+  default?: string
+  enum?: string[]
+}
+
+export type OpInfo = {
+  name: string
+  summary: string
+  kind: 'read' | 'write' | 'destroy'
+  method: 'GET' | 'POST'
+  path: string
+  usage: string
+  args: ArgInfo[]
+}
+
+export type Catalog = { version: string; root: string; ops: OpInfo[] }
+
+export type ArborEvent = { kind: string; worktree?: string; path?: string; time: string }
+
+export type Repo = {
+  id: string
+  name: string
+  path: string
+  common_dir: string
+  base: string
+  inside: boolean
+  worktrees: number
+}
+
+export type Base = { ref: string; commit: string; merge_base: string }
+
+export type Status = {
+  branch: string
+  head: string
+  upstream: string
+  detached: boolean
+  dirty: boolean
+  ahead: number
+  behind: number
+  ahead_of_base: number
+  staged: number
+  unstaged: number
+  untracked: number
+  conflicted: number
+  changed: number
+  base: Base
+}
+
+export type Worktree = {
+  id: string
+  repo: string
+  name: string
+  path: string
+  branch: string
+  head: string
+  group: string
+  nested_in: string
+  lock_reason: string
+  main: boolean
+  detached: boolean
+  locked: boolean
+  prunable: boolean
+  gone: boolean
+  inside: boolean
+  status?: Status
+}
+
+export type Group = { id: string; name: string; path: string; branch: string; worktrees: string[] }
+
+// Output of `worktree ls`.
+export type Snapshot = {
+  root: string
+  root_kind: 'repo' | 'folder'
+  scanned_at: string
+  repos: Repo[]
+  groups: Group[]
+  worktrees: Worktree[]
+}
+
+export type Branch = {
+  repo: string
+  name: string
+  head: string
+  upstream: string
+  worktree: string
+  subject: string
+  remote: boolean
+  ahead: number
+  behind: number
+  committed_at: string
+}
+
+export type TreeEntry = {
+  name: string
+  path: string
+  kind: 'file' | 'dir' | 'symlink' | 'repo' | 'worktree' | 'submodule'
+  status: string
+  worktree: string
+  changed: number
+  ignored: boolean
+}
+
+// Output of `tree`. worktree is "" for a folder that is not in a checkout.
+export type Tree = { worktree: string; path: string; ref: string; base: string; entries: TreeEntry[] }
+
+// Output of `file read`.
+export type FileText = {
+  worktree: string
+  path: string
+  ref: string
+  revision: string
+  mode: string
+  size: number
+  binary: boolean
+  too_large: boolean
+  read_only: boolean
+  text: string
+}
+
+// Output of `file ls`.
+export type FileList = { worktree: string; ref: string; files: string[]; truncated: boolean }
+
+export type DiffLine = { kind: string; old: number; new: number; text: string }
+
+export type Hunk = {
+  id: string
+  section: string
+  old_start: number
+  old_lines: number
+  new_start: number
+  new_lines: number
+  lines: DiffLine[]
+  no_newline_old: boolean
+  no_newline_new: boolean
+}
+
+export type FileDiff = {
+  path: string
+  old_path: string
+  status: string
+  old_mode: string
+  new_mode: string
+  binary: boolean
+  generated: boolean
+  truncated: boolean
+  additions: number
+  deletions: number
+  hunks: Hunk[]
+}
+
+export type Commit = { sha: string; subject: string; author: string; time: string }
+
+// Output of `diff`.
+export type Diff = {
+  worktree: string
+  ref: string
+  mode: string
+  from: string
+  to: string
+  base: Base
+  head: string
+  files: FileDiff[]
+  stats: { files: number; additions: number; deletions: number }
+  commits: Commit[]
+}
+
+export type BranchList = { branches: Branch[] }
+
+export type RepoList = { root: string; root_kind: 'repo' | 'folder'; repos: Repo[] }
+
+// The output type of each op. Each later ticket adds its entries.
+export interface OpOutputs {
+  ops: Catalog
+  'repo ls': RepoList
+  'worktree ls': Snapshot
+  'branch ls': BranchList
+  tree: Tree
+  'file ls': FileList
+  'file read': FileText
+  diff: Diff
+  status: Status & { worktree: string }
+}
+
+export type OpOutput<N extends OpName> = N extends keyof OpOutputs ? OpOutputs[N] : unknown

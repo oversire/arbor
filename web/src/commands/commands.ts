@@ -1,0 +1,169 @@
+import type { Command, Services } from '../workbench/registry'
+
+type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
+
+const CODES: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight' }
+
+function codeOf(key: string): string | undefined {
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`
+  if (/^[0-9]$/.test(key)) return `Digit${key}`
+  return CODES[key]
+}
+
+// Tests a key event against a spec such as "Mod+K" or "Alt+]". Mod is Meta on a Mac and Ctrl on other systems.
+export function matchKeys(e: KeyEventLike, keys: string, mac: boolean): boolean {
+  const parts = keys.split('+')
+  const key = parts.pop() ?? ''
+  const mods = new Set(parts)
+  const mod = mods.has('Mod')
+  if (e.metaKey !== (mods.has('Meta') || (mod && mac))) return false
+  if (e.ctrlKey !== (mods.has('Ctrl') || (mod && !mac))) return false
+  if (e.altKey !== mods.has('Alt')) return false
+  const plain = /^[a-z0-9]$/i.test(key)
+  if (mods.has('Shift') ? !e.shiftKey : plain && e.shiftKey) return false
+  if (e.key.toLowerCase() === key.toLowerCase()) return true
+  // With Alt, the key of a Mac is another character. Use the physical key.
+  return e.altKey && e.code === codeOf(key)
+}
+
+// Shows a key spec for the platform: "⌘K" on a Mac, "Ctrl+K" on other systems.
+export function formatKeys(keys: string, mac: boolean): string {
+  const names = mac
+    ? { Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃', Meta: '⌘' }
+    : { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Ctrl: 'Ctrl', Meta: 'Meta' }
+  const parts = keys.split('+').map((p) => names[p as keyof typeof names] ?? p.toUpperCase())
+  return parts.join(mac ? '' : '+')
+}
+
+// Ranks by text: a prefix match first, then a word-start match, then a substring match. Order stays stable.
+export function rank<T>(query: string, list: T[], text: (t: T) => string): T[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return list
+  const scored: { item: T; score: number }[] = []
+  for (const item of list) {
+    const t = text(item).toLowerCase()
+    const score = scoreOf(t, q)
+    if (score >= 0) scored.push({ item, score })
+  }
+  return scored.sort((a, b) => a.score - b.score).map((s) => s.item)
+}
+
+function scoreOf(text: string, q: string): number {
+  if (text.startsWith(q)) return 0
+  const base = text.slice(text.lastIndexOf('/') + 1)
+  if (base.startsWith(q)) return 1
+  if (new RegExp(`[\\s/_.-]${escapeRe(q)}`).test(text)) return 2
+  return text.includes(q) ? 3 : -1
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function rankCommands(query: string, list: Command[]): Command[] {
+  return rank(query, list, (c) => c.title)
+}
+
+export function coreCommands(sv: Services): Command[] {
+  const { store, explorer, palette } = sv
+  const scope = (id: 'folder' | 'worktrees' | 'branches', title: string): Command => ({
+    id: `explorer.scope.${id}`,
+    title,
+    run: (s) => {
+      s.setScope(id)
+      s.sideView.value = 'explorer'
+      if (!s.panels.value.side) s.toggle('side')
+    },
+  })
+  const step =
+    (by: number): Command['run'] =>
+    (s) => {
+      const tabs = s.tabs.value
+      const at = tabs.findIndex((t) => t.id === s.active.value)
+      const next = tabs[(at + by + tabs.length) % tabs.length]
+      if (next) s.activate(next.id)
+    }
+  const hasTabs = (s: typeof store) => s.tabs.value.length > 0
+  return [
+    { id: 'palette.open', title: 'Show the commands', keys: 'Mod+K', run: () => palette.toggle('all') },
+    {
+      id: 'file.quickOpen',
+      title: 'Go to file',
+      keys: 'Mod+P',
+      op: 'file ls',
+      run: () => palette.show('files'),
+    },
+    {
+      id: 'scan.refresh',
+      title: 'Rescan the start folder',
+      op: 'worktree ls',
+      run: () => explorer.refresh(true),
+    },
+    {
+      id: 'view.side.toggle',
+      title: 'Show or hide the side bar',
+      keys: 'Mod+B',
+      run: (s) => s.toggle('side'),
+    },
+    {
+      id: 'view.bottom.toggle',
+      title: 'Show or hide the bottom panel',
+      keys: 'Mod+J',
+      run: (s) => s.toggle('bottom'),
+    },
+    {
+      id: 'view.right.toggle',
+      title: 'Show or hide the right panel',
+      keys: 'Mod+Alt+B',
+      run: (s) => s.toggle('right'),
+    },
+    {
+      id: 'tab.close',
+      title: 'Close the tab',
+      keys: 'Alt+W',
+      when: hasTabs,
+      run: (s) => {
+        const id = s.active.value
+        if (id) s.close(id)
+      },
+    },
+    { id: 'tab.next', title: 'Next tab', keys: 'Alt+]', when: hasTabs, run: step(1) },
+    { id: 'tab.prev', title: 'Previous tab', keys: 'Alt+[', when: hasTabs, run: step(-1) },
+    scope('folder', 'Explorer: show the folder'),
+    scope('worktrees', 'Explorer: show the worktrees'),
+    scope('branches', 'Explorer: show the branches'),
+    {
+      id: 'explorer.changedOnly',
+      title: 'Explorer: show changed files only',
+      run: (s) => {
+        s.changedOnly.value = !s.changedOnly.value
+      },
+    },
+    { id: 'help.keys', title: 'Show the keyboard shortcuts', keys: '?', run: () => palette.show('all') },
+  ]
+}
+
+function isEditable(t: EventTarget | null): boolean {
+  return (
+    t instanceof HTMLElement &&
+    t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
+  )
+}
+
+// Runs the command of each key. In an editable field, only a command with Mod runs.
+export function bindKeys(win: Window, sv: Services): () => void {
+  const mac = /Mac|iPhone|iPad/.test(win.navigator.platform)
+  const onKey = (e: KeyboardEvent) => {
+    const editable = isEditable(e.target)
+    for (const c of sv.registry.commands()) {
+      if (!c.keys || (editable && !c.keys.includes('Mod'))) continue
+      if (c.when && !c.when(sv.store)) continue
+      if (!matchKeys(e, c.keys, mac)) continue
+      e.preventDefault()
+      void c.run(sv.store)
+      return
+    }
+  }
+  win.addEventListener('keydown', onKey)
+  return () => win.removeEventListener('keydown', onKey)
+}

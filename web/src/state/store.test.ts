@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import { createStore, type Target } from './store'
+
+function memory(init: Record<string, string> = {}): Storage {
+  const data = new Map(Object.entries(init))
+  return {
+    get length() {
+      return data.size
+    },
+    clear: () => data.clear(),
+    getItem: (k) => data.get(k) ?? null,
+    key: (i) => [...data.keys()][i] ?? null,
+    removeItem: (k) => void data.delete(k),
+    setItem: (k, v) => void data.set(k, v),
+  }
+}
+
+const code = (path: string, worktree = '.', extra: Partial<Target> = {}): Target => ({
+  kind: 'code',
+  worktree,
+  path,
+  ...extra,
+})
+
+describe('Store tabs', () => {
+  it('opens and activates a tab', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    expect(s.tabs.value.map((t) => t.title)).toEqual(['a.go'])
+    expect(s.active.value).toBe(s.tabs.value[0]?.id)
+  })
+
+  it('makes no new tab for the same target', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.open(code('b.go'))
+    s.open(code('a.go'))
+    expect(s.tabs.value).toHaveLength(2)
+    expect(s.activeTab.value?.title).toBe('a.go')
+  })
+
+  it('makes two tabs for the same path in two worktrees', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', 'one'))
+    s.open(code('a.go', 'two'))
+    expect(s.tabs.value).toHaveLength(2)
+  })
+
+  it('makes two tabs for the same path as code and as diff', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.open({ kind: 'diff', worktree: '.', path: 'a.go' })
+    expect(s.tabs.value).toHaveLength(2)
+  })
+
+  it('replaces a preview tab with the next preview', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.open(code('b.go'), { preview: true })
+    s.open(code('c.go'), { preview: true })
+    expect(s.tabs.value.map((t) => t.title)).toEqual(['a.go', 'c.go'])
+  })
+
+  it('keeps a preview tab when it opens again as a full tab', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('b.go'), { preview: true })
+    s.open(code('b.go'))
+    s.open(code('c.go'), { preview: true })
+    expect(s.tabs.value.map((t) => t.title)).toEqual(['b.go', 'c.go'])
+  })
+
+  it('activates the right neighbour on close, else the left one', () => {
+    const s = createStore({ storage: memory() })
+    for (const p of ['a', 'b', 'c']) s.open(code(p))
+    const [a, b, c] = s.tabs.value
+    s.activate(b?.id ?? '')
+    s.close(b?.id ?? '')
+    expect(s.active.value).toBe(c?.id)
+    s.close(c?.id ?? '')
+    expect(s.active.value).toBe(a?.id)
+    s.close(a?.id ?? '')
+    expect(s.active.value).toBeUndefined()
+  })
+
+  it('puts back the cursor of a tab on activate', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.setCursor({ line: 42, col: 3 })
+    s.open(code('b.go'))
+    expect(s.cursor.value).toBeUndefined()
+    s.setCursor({ line: 7, col: 1 })
+    s.activate(s.tabs.value[0]?.id ?? '')
+    expect(s.cursor.value?.line).toBe(42)
+  })
+
+  it('uses the line of the target on open', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', '.', { line: 9 }))
+    expect(s.cursor.value).toEqual({ line: 9, col: 1 })
+  })
+})
+
+describe('Store focus', () => {
+  it('follows the cursor when follow is on and gives the pin when it is off', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', 'w'))
+    s.setCursor({ line: 5, col: 1 })
+    expect(s.focus.value).toEqual({ worktree: 'w', path: 'a.go', line: 5 })
+    s.pinMap({ worktree: 'x', symbol: 'Run' })
+    expect(s.follow.value).toBe(false)
+    expect(s.focus.value).toEqual({ worktree: 'x', symbol: 'Run' })
+    s.setFollow(true)
+    expect(s.focus.value?.worktree).toBe('w')
+  })
+})
+
+describe('Store storage', () => {
+  it('writes the sizes and the panels and reads them back', () => {
+    const storage = memory()
+    const a = createStore({ storage })
+    a.setSize('side', 300)
+    a.toggle('bottom')
+    const b = createStore({ storage })
+    expect(b.sizes.value).toEqual({ side: 300 })
+    expect(b.panels.value).toEqual({ side: true, right: true, bottom: false })
+  })
+
+  it('gives the defaults for bad JSON', () => {
+    const s = createStore({ storage: memory({ 'arbor.sizes': '{nope', 'arbor.panels': '{"side":1}' }) })
+    expect(s.sizes.value).toEqual({})
+    expect(s.panels.value).toEqual({ side: true, right: true, bottom: true })
+  })
+
+  it('gives the defaults for a size that is not a number', () => {
+    const s = createStore({ storage: memory({ 'arbor.sizes': '{"side":"wide"}' }) })
+    expect(s.sizes.value).toEqual({})
+  })
+})
