@@ -113,6 +113,8 @@ func TestEntryPaths(t *testing.T) {
 			[]EntryPath{{IDs: ids("c", "b", "a"), Complete: false}}},
 		{"only test callers", []string{"a", "t"}, []string{"t"}, [][2]string{{"t", "a"}}, "a", 8,
 			[]EntryPath{{IDs: ids("a"), Complete: true}}},
+		{"helper in a test file", []string{"a", "help_test"}, nil, [][2]string{{"help_test", "a"}}, "a", 8,
+			[]EntryPath{{IDs: ids("a"), Complete: true}}},
 		{"three entries at most", []string{"a", "e1", "e2", "e3", "e4"}, nil, [][2]string{{"e1", "a"}, {"e2", "a"}, {"e3", "a"}, {"e4", "a"}}, "a", 8,
 			[]EntryPath{{IDs: ids("e1", "a"), Complete: true}, {IDs: ids("e2", "a"), Complete: true}, {IDs: ids("e3", "a"), Complete: true}}},
 		{"shortest first, a seen entry ends the other chain", []string{"a", "m", "x", "y", "e"}, nil, [][2]string{{"m", "a"}, {"e", "m"}, {"x", "a"}, {"y", "x"}, {"e", "y"}}, "a", 8,
@@ -211,10 +213,15 @@ func ids(names ...string) []string {
 }
 
 // graphIndex makes an index of empty functions with the given call edges. The names in tests are tests.
+// A name with the suffix "_test" is in a test file.
 func graphIndex(names, tests []string, calls [][2]string) *Index {
 	ix := &Index{Schema: SchemaVersion, Kind: "commit", Sections: []Section{{ID: ".", Name: "g"}}}
 	for _, n := range names {
-		ix.Symbols = append(ix.Symbols, Symbol{ID: "p#" + n, Kind: "func", Name: n, File: "p/p.go", Lines: [2]int{1, 2}, Section: ".", Test: slices.Contains(tests, n)})
+		file := "p/p.go"
+		if strings.HasSuffix(n, "_test") {
+			file = "p/p_test.go"
+		}
+		ix.Symbols = append(ix.Symbols, Symbol{ID: "p#" + n, Kind: "func", Name: n, File: file, Lines: [2]int{1, 2}, Section: ".", Test: slices.Contains(tests, n)})
 	}
 	for _, c := range calls {
 		ix.Calls = append(ix.Calls, Call{From: "p#" + c[0], To: "p#" + c[1], Count: 1, Via: "static"})

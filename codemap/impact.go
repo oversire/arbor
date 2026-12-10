@@ -162,13 +162,13 @@ func (imp *Impact) count(head, base *Index) {
 }
 
 // EntryPaths finds up to limit chains of callers from an entry down to the symbol, each with at most depth IDs.
-// Test callers do not count. An entry is a symbol with no caller. A chain that ends at a cycle or at the depth limit
+// Callers in test files do not count. An entry is a symbol with no caller. A chain that ends at a cycle or at the depth limit
 // has Complete false. The search is breadth first, so the chains are the shortest ones. The order is fixed.
 func EntryPaths(ix *Index, id string, limit, depth int) []EntryPath {
 	callers := func(x string) []string {
 		var ids []string
 		for _, c := range ix.Callers(x) {
-			if s, ok := ix.Symbol(c.From); ok && !s.Test {
+			if s, ok := ix.Symbol(c.From); ok && !s.Test && !strings.HasSuffix(s.File, "_test.go") {
 				ids = append(ids, c.From)
 			}
 		}
