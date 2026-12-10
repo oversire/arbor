@@ -30,7 +30,8 @@ internal/home/      the paths of Arbor (~/.config/arbor, ARBOR_HOME)
 internal/<domain>/  one service per object family: scan, git, files, review, clean
 codemap/            its own Go module (github.com/oversire/arbor/codemap): index, schema, layout, indexers
 web/                the UI: Preact, TypeScript, CodeMirror 6, Vite. web/dist is embedded
-scripts/            lint.sh, install.sh, release helpers
+scripts/            lint.sh, install_test.sh
+install.sh          the curl installer (its URL needs the repo root)
 ```
 
 Dependency direction is one way:
