@@ -199,7 +199,7 @@ func (c *CLI) runLocal(ctx context.Context, l Local, args []string) int {
 	default:
 		c.log.Debug("command failed", "command", l.Name, "err", err)
 		fmt.Fprintf(c.io.Err, "arbor: %v\n", err)
-		return 1
+		return exitCode(err)
 	}
 }
 
