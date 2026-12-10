@@ -7,10 +7,14 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 export function TitleBar(): JSX.Element {
   const { store, registry, explorer, palette, ops } = useServices()
   const panels = store.panels.value
-  const toggles = [
-    { place: 'bottom', label: 'Bottom panel', has: registry.views('bottom').length > 0 },
-    { place: 'right', label: 'Right panel', has: registry.views('right').length > 0 },
-  ] as const
+  // Each toggle has the names of its views, for example "Notes" or "Code map".
+  const toggles = (['bottom', 'right'] as const).map((place) => ({
+    place,
+    label: registry
+      .views(place)
+      .map((v) => v.title)
+      .join(' · '),
+  }))
   return (
     <header class="wb-title">
       <b>Arbor</b>
@@ -30,13 +34,14 @@ export function TitleBar(): JSX.Element {
         Rescan
       </button>
       {toggles
-        .filter((t) => t.has)
+        .filter((t) => t.label !== '')
         .map((t) => (
           <button
             key={t.place}
             type="button"
             class="xbtn"
             aria-pressed={panels[t.place]}
+            title={`Show or hide the ${t.place} panel`}
             onClick={() => store.toggle(t.place)}
           >
             {t.label}
