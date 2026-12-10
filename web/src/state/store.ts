@@ -134,7 +134,8 @@ export class Store {
       this.activate(id)
       return
     }
-    const tab: Tab = { id, target: t, title: baseName(t.path), preview }
+    const title = t.kind === 'clean' ? 'Clean up' : baseName(t.path)
+    const tab: Tab = { id, target: t, title, preview }
     const at = preview ? tabs.findIndex((x) => x.preview) : -1
     if (at >= 0) this.tabs.value = tabs.map((x, i) => (i === at ? tab : x))
     else this.tabs.value = [...tabs, tab]
