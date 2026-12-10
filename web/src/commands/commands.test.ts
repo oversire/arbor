@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { OPS } from '../api/ops.gen'
+import { createStore } from '../state/store'
 import type { Command, Services } from '../workbench/registry'
 import { coreCommands, formatKeys, matchKeys, rank, rankCommands } from './commands'
+import { diffCommands, neighbor } from './diffCommands'
 
 const ev = (
   o: Partial<Record<'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', string | boolean>>,
@@ -83,5 +85,52 @@ describe('coreCommands', () => {
     expect(new Set(list.map((c) => c.id)).size).toBe(list.length)
     const keys = list.flatMap((c) => (c.keys ? [c.keys] : []))
     expect(new Set(keys).size).toBe(keys.length)
+  })
+})
+
+describe('diffCommands', () => {
+  const storage = { getItem: () => null, setItem: () => undefined } as unknown as Storage
+  const make = () => {
+    const store = createStore({ storage })
+    const sv = { store } as unknown as Services
+    return { store, list: diffCommands(sv) }
+  }
+  it('flips the layout of the active diff tab', () => {
+    const { store, list } = make()
+    store.open({ kind: 'diff', worktree: '.', path: 'a.go' })
+    const toggle = list.find((c) => c.id === 'diff.layout.toggle')
+    void toggle?.run(store)
+    expect(store.activeTab.value?.target.diff?.layout).toBe('split')
+    void toggle?.run(store)
+    expect(store.activeTab.value?.target.diff?.layout).toBe('unified')
+  })
+  it('opens the diff of a code tab and the code of a diff tab', () => {
+    const { store, list } = make()
+    store.open({ kind: 'code', worktree: '.', path: 'a.go' })
+    void list.find((c) => c.id === 'diff.open')?.run(store)
+    expect(store.activeTab.value?.target.kind).toBe('diff')
+    void list.find((c) => c.id === 'code.open')?.run(store)
+    expect(store.tabs.value).toHaveLength(2)
+    expect(store.activeTab.value?.target.kind).toBe('code')
+  })
+  it('names an op that exists, with unique ids and keys', () => {
+    const { list } = make()
+    const names = new Set<string>(OPS.map((o) => o.name))
+    for (const c of list) if (c.op) expect(names.has(c.op), c.id).toBe(true)
+    expect(new Set(list.map((c) => c.id)).size).toBe(list.length)
+  })
+})
+
+describe('neighbor', () => {
+  const files = [{ path: 'a' }, { path: 'b' }, { path: 'c' }]
+  it('wraps at both ends', () => {
+    expect(neighbor(files, 'b', 1)).toBe('c')
+    expect(neighbor(files, 'c', 1)).toBe('a')
+    expect(neighbor(files, 'a', -1)).toBe('c')
+  })
+  it('starts at an end for an unknown path', () => {
+    expect(neighbor(files, 'x', 1)).toBe('a')
+    expect(neighbor(files, 'x', -1)).toBe('c')
+    expect(neighbor([], 'x', 1)).toBeUndefined()
   })
 })

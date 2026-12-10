@@ -3,6 +3,7 @@ import { useContext } from 'preact/hooks'
 import type { ApiClient } from '../api/client'
 import type { OpName } from '../api/ops.gen'
 import type { Catalog } from '../api/types'
+import type { ActiveEditor } from '../editors/activeEditor'
 import type { EditorExtension } from '../editors/extensions'
 import type { Store, Target } from '../state/store'
 import type { ExplorerModel } from '../views/explorerModel'
@@ -99,6 +100,7 @@ export type Services = {
   ops: Catalog
   explorer: ExplorerModel
   palette: PaletteModel
+  active: ActiveEditor
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)

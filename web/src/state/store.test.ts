@@ -136,3 +136,27 @@ describe('Store storage', () => {
     expect(s.sizes.value).toEqual({})
   })
 })
+
+describe('Store diff tabs', () => {
+  it('opens the same path as code and as diff in two tabs', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.open({ ...code('a.go'), kind: 'diff' })
+    expect(s.tabs.value).toHaveLength(2)
+  })
+  it('changes the diff settings of the active diff tab and keeps its id', () => {
+    const s = createStore({ storage: memory() })
+    s.open({ ...code('a.go'), kind: 'diff' })
+    const id = s.active.value
+    s.setDiff({ layout: 'split' })
+    s.setDiff({ mode: 'uncommitted' })
+    expect(s.active.value).toBe(id)
+    expect(s.activeTab.value?.target.diff).toEqual({ mode: 'uncommitted', layout: 'split' })
+  })
+  it('ignores setDiff on a code tab', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.setDiff({ layout: 'split' })
+    expect(s.activeTab.value?.target.diff).toBeUndefined()
+  })
+})

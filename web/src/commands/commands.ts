@@ -1,4 +1,5 @@
 import type { Command, Services } from '../workbench/registry'
+import { diffCommands } from './diffCommands'
 
 type KeyEventLike = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
@@ -139,13 +140,16 @@ export function coreCommands(sv: Services): Command[] {
         s.changedOnly.value = !s.changedOnly.value
       },
     },
+    ...diffCommands(sv),
     { id: 'help.keys', title: 'Show the keyboard shortcuts', keys: '?', run: () => palette.show('all') },
   ]
 }
 
+// A read-only editor takes no text, so the shortcuts work in it.
 function isEditable(t: EventTarget | null): boolean {
   return (
     t instanceof HTMLElement &&
+    t.closest('[aria-readonly="true"]') === null &&
     t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null
   )
 }

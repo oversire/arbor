@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import type { Tab } from '../state/store'
-import { Breadcrumb } from './Breadcrumb'
+import { EditorBar } from './EditorBar'
 import { useServices } from './registry'
 import { tabListKeys } from './roving'
 
@@ -49,7 +49,7 @@ export function EditorArea(): JSX.Element {
           )
         })}
       </div>
-      <Breadcrumb />
+      <EditorBar />
       <div class="xbody">
         {!active && (
           <p class="welcome">

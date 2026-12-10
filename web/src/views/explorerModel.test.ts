@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { ApiClient } from '../api/client'
 import type { Branch, Group, Repo, Snapshot, Tree, TreeEntry, Worktree } from '../api/types'
-import { type ExNode, entryNode, flatten, moveKey, type Row, rootsFor } from './explorerModel'
+import { createStore } from '../state/store'
+import { type ExNode, ExplorerModel, entryNode, flatten, moveKey, type Row, rootsFor } from './explorerModel'
 
 const entry = (
   path: string,
@@ -288,5 +290,16 @@ describe('moveKey', () => {
     ['other key', 1, 'x', { index: 1 }],
   ])('%s', (_name, index, key, want) => {
     expect(moveKey(rows, index, key)).toEqual(want)
+  })
+})
+
+describe('targetFor', () => {
+  const storage = { getItem: () => null, setItem: () => undefined } as unknown as Storage
+  const model = new ExplorerModel({} as ApiClient, createStore({ storage }))
+  const file = (status: string): ExNode =>
+    entryNode(entry('a.go', 'file', { status }), { base: 'root', worktree: 'w' })
+  it('opens a changed file as a diff and another file as code', () => {
+    expect(model.targetFor(file('M'))?.kind).toBe('diff')
+    expect(model.targetFor(file(''))?.kind).toBe('code')
   })
 })

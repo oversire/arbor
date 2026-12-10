@@ -40,6 +40,8 @@ export type Loadable<T> =
   | { state: 'ready'; value: T }
   | { state: 'error'; error: ApiError }
 
+export const DEFAULT_DIFF: DiffSpec = { mode: 'all', layout: 'unified' }
+
 const SIZES_KEY = 'arbor.sizes'
 const PANELS_KEY = 'arbor.panels'
 const DEFAULT_PANELS: Panels = { side: true, right: true, bottom: true }
@@ -162,6 +164,18 @@ export class Store {
     if (prev !== id) this.symbol.value = undefined
     this.active.value = id
     this.cursor.value = lineCursor(tab)
+  }
+
+  // Changes the diff settings of the active diff tab. The tab keeps its id.
+  setDiff(patch: Partial<DiffSpec>): void {
+    const id = this.active.peek()
+    this.tabs.value = this.tabs
+      .peek()
+      .map((t) =>
+        t.id === id && t.target.kind === 'diff'
+          ? { ...t, target: { ...t.target, diff: { ...DEFAULT_DIFF, ...t.target.diff, ...patch } } }
+          : t,
+      )
   }
 
   setCursor(c: Cursor): void {

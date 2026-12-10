@@ -268,6 +268,8 @@ export class ExplorerModel {
   readonly expanded = signal<ReadonlySet<string>>(new Set())
   readonly loaded = signal<ReadonlyMap<string, ExNode[]>>(new Map())
   readonly focused = signal<string | undefined>(undefined)
+  // Counts the change events. worktree is "" when the change can touch each worktree.
+  readonly changes = signal({ worktree: '', n: 0 })
   readonly error = signal('')
   readonly roots: ReadonlySignal<ExNode[]>
   readonly rows: ReadonlySignal<Row[]>
@@ -447,9 +449,18 @@ export class ExplorerModel {
     await this.reloadOpen((n) => n?.worktree === id && !n.ref)
   }
 
+  private noteChange(worktree: string): void {
+    this.changes.value = { worktree, n: this.changes.peek().n + 1 }
+  }
+
   private async onEvent(ev: ArborEvent): Promise<void> {
-    if (ev.kind === 'worktree.changed' && ev.worktree) await this.refreshWorktree(ev.worktree)
-    else if (ev.kind === 'scan.changed' || ev.kind === 'resync') await this.refresh()
+    if (ev.kind === 'worktree.changed' && ev.worktree) {
+      this.noteChange(ev.worktree)
+      await this.refreshWorktree(ev.worktree)
+    } else if (ev.kind === 'scan.changed' || ev.kind === 'resync') {
+      this.noteChange('')
+      await this.refresh()
+    }
   }
 
   // Opens the nodes from the top to the file, and focuses the file. dir tells that the path is a folder.
@@ -508,7 +519,7 @@ export class ExplorerModel {
   // The target that a file node opens.
   targetFor(n: ExNode): Target | undefined {
     if (n.kind !== 'file' || !n.worktree) return undefined
-    const t: Target = { kind: 'code', worktree: n.worktree, path: n.path }
+    const t: Target = { kind: n.status ? 'diff' : 'code', worktree: n.worktree, path: n.path }
     if (n.ref) t.ref = n.ref
     return t
   }

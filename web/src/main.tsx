@@ -1,6 +1,9 @@
 import { render } from 'preact'
 import { ApiClient } from './api/client'
 import { bindKeys, coreCommands } from './commands/commands'
+import { ActiveEditor } from './editors/activeEditor'
+import { codeKind } from './editors/CodeEditor'
+import { diffKind } from './editors/DiffEditor'
 import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
 import { Explorer } from './views/Explorer'
@@ -21,7 +24,8 @@ async function start(host: HTMLElement): Promise<void> {
   const registry = new Registry()
   const explorer = new ExplorerModel(api, store)
   const palette = new PaletteModel(api, store, registry, ops)
-  const services: Services = { api, store, registry, ops, explorer, palette }
+  const active = new ActiveEditor()
+  const services: Services = { api, store, registry, ops, explorer, palette, active }
 
   registry.addView({
     id: 'explorer',
@@ -31,6 +35,8 @@ async function start(host: HTMLElement): Promise<void> {
     order: 10,
     component: Explorer,
   })
+  registry.addEditor(codeKind)
+  registry.addEditor(diffKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   applyUrl(store, window)
