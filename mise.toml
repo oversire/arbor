@@ -3,3 +3,4 @@ GOTOOLCHAIN = "go1.26.5"
 
 [tools]
 node = "22.19.0"
+goreleaser = "2.13.2"
