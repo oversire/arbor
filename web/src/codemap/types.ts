@@ -1,0 +1,366 @@
+// Types and decoders of the codemap schema 1 (codemap/schema/*.json). No component and no fetch here.
+
+export type IndexerInfo = { lang: string; version: number }
+
+export type Fact = { kind: string; value: string; detail?: string; line: number; src: string }
+
+export type CodeSymbol = {
+  id: string
+  kind: string
+  name: string
+  recv?: string
+  file: string
+  lines: [number, number]
+  signature: string
+  purpose?: string
+  section: string
+  exported: boolean
+  test?: boolean
+  abstract?: boolean
+  interface?: boolean
+  methods?: string[]
+  hash: string
+  test_count?: number
+  tests?: string[]
+  facts?: Fact[]
+}
+
+export type Call = {
+  from: string
+  to: string
+  line: number
+  count: number
+  via: 'static' | 'interface' | 'impl'
+}
+
+export type FileEntry = {
+  path: string
+  lang: string
+  lines: number
+  bytes: number
+  hash: string
+  section: string
+  generated?: boolean
+}
+
+export type Section = {
+  id: string
+  parent: string
+  name: string
+  kind?: string
+  files: number
+  lines: number
+  symbols: number
+}
+
+export type ShowSection = Section & { changed: number }
+
+export type SymbolChange = { kind: 'added' | 'modified' | 'removed'; added: number; removed: number }
+
+// Output of `map show`.
+export type Show = {
+  schema: 1
+  worktree: string
+  kind: 'commit' | 'worktree'
+  commit: string
+  base: string
+  dirty: boolean
+  lens: 'folder' | 'area'
+  indexers: IndexerInfo[]
+  sections: ShowSection[]
+  symbols?: CodeSymbol[]
+}
+
+export type Focus = { kind: 'symbol' | 'file' | 'section'; id: string }
+
+export type OutlineRow = {
+  id: string
+  depth: number
+  name: string
+  kind: string
+  file: string
+  line: number
+  purpose?: string
+  section: string
+  test: boolean
+  test_count: number
+  facts?: Fact[]
+  children: number
+  outside: boolean
+  cycle: boolean
+  via?: 'static' | 'interface' | 'impl'
+  change?: SymbolChange
+}
+
+// Output of `map outline`.
+export type Outline = {
+  schema: 1
+  worktree?: string
+  focus: Focus
+  title: string
+  symbol?: CodeSymbol
+  symbol_change?: SymbolChange
+  called_by?: OutlineRow[]
+  rows: OutlineRow[]
+}
+
+export type EntryPath = { ids: string[]; complete: boolean }
+
+export type ImpactSymbol = {
+  id: string
+  name: string
+  kind: string
+  file: string
+  line: number
+  section: string
+  change: SymbolChange['kind']
+  added: number
+  removed: number
+  test_count: number
+  untested: boolean
+  entry_paths?: EntryPath[]
+}
+
+export type ImpactFile = { path: string; status: 'A' | 'M' | 'D'; section: string; symbols: number }
+
+export type ImpactSection = { id: string; name: string; symbols: number; files: number }
+
+// Output of `map impact`.
+export type Impact = {
+  schema: 1
+  worktree?: string
+  commit: string
+  base: string
+  dirty: boolean
+  summary: { symbols: number; files: number; sections: number; untested: number }
+  symbols: ImpactSymbol[]
+  files: ImpactFile[]
+  sections: ImpactSection[]
+}
+
+// Output of `map index`.
+export type IndexResult = {
+  worktree: string
+  kind: string
+  commit: string
+  base: string
+  path: string
+  built: boolean
+  files: number
+  symbols: number
+  calls: number
+  errors: number
+  took_ms: number
+}
+
+export type LayoutItem = { id: string; value: number }
+export type LayoutInput = { aspect: number; items: LayoutItem[] }
+// A normalized rectangle: x and w are fractions of the width, y and h of the height.
+export type LayoutRect = { id: string; x: number; y: number; w: number; h: number }
+
+export class DecodeError extends Error {
+  readonly path: string
+
+  constructor(path: string, problem: string) {
+    super(`${path}: ${problem}`)
+    this.name = 'DecodeError'
+    this.path = path
+  }
+}
+
+type Obj = Record<string, unknown>
+
+// Checks the fields of one JSON object. Each check throws a DecodeError with the JSON path.
+class Fields {
+  private constructor(
+    private readonly o: Obj,
+    private readonly path: string,
+  ) {}
+
+  static of(v: unknown, path: string): Fields {
+    if (typeof v !== 'object' || v === null || Array.isArray(v))
+      throw new DecodeError(path, 'must be an object')
+    return new Fields(v as Obj, path)
+  }
+
+  private at(key: string): string {
+    return `${this.path}.${key}`
+  }
+
+  private check(key: string, type: 'string' | 'number' | 'boolean', required: boolean): void {
+    const v = this.o[key]
+    if (v === undefined) {
+      if (required) throw new DecodeError(this.at(key), 'is required')
+      return
+    }
+    if (typeof v !== type || (type === 'number' && !Number.isFinite(v))) {
+      throw new DecodeError(this.at(key), `must be a ${type}`)
+    }
+  }
+
+  str(...keys: string[]): this {
+    for (const k of keys) this.check(k, 'string', true)
+    return this
+  }
+
+  num(...keys: string[]): this {
+    for (const k of keys) this.check(k, 'number', true)
+    return this
+  }
+
+  bool(...keys: string[]): this {
+    for (const k of keys) this.check(k, 'boolean', true)
+    return this
+  }
+
+  opt(type: 'string' | 'number' | 'boolean', ...keys: string[]): this {
+    for (const k of keys) this.check(k, type, false)
+    return this
+  }
+
+  schema(): this {
+    if (this.o.schema !== 1)
+      throw new DecodeError(this.at('schema'), `must be 1, not ${String(this.o.schema)}`)
+    return this
+  }
+
+  oneOf(key: string, values: readonly string[]): this {
+    const v = this.o[key]
+    if (typeof v !== 'string' || !values.includes(v)) {
+      throw new DecodeError(this.at(key), `must be one of ${values.join(', ')}`)
+    }
+    return this
+  }
+
+  list(key: string, each?: (v: unknown, path: string) => void, required = true): this {
+    const v = this.o[key]
+    if (v === undefined && !required) return this
+    if (!Array.isArray(v)) throw new DecodeError(this.at(key), 'must be an array')
+    if (each) for (const [i, x] of v.entries()) each(x, `${this.at(key)}[${i}]`)
+    return this
+  }
+
+  object(key: string, each: (v: unknown, path: string) => void, required = true): this {
+    const v = this.o[key]
+    if (v === undefined && !required) return this
+    each(v, this.at(key))
+    return this
+  }
+
+  pair(key: string): this {
+    const v = this.o[key]
+    if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number')) {
+      throw new DecodeError(this.at(key), 'must be two numbers')
+    }
+    return this
+  }
+}
+
+const CHANGE_KINDS = ['added', 'modified', 'removed'] as const
+
+function fact(v: unknown, path: string): void {
+  Fields.of(v, path).str('kind', 'value', 'src').num('line').opt('string', 'detail')
+}
+
+function symbol(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'kind', 'name', 'file', 'signature', 'section', 'hash')
+    .pair('lines')
+    .bool('exported')
+    .opt('string', 'recv', 'purpose')
+    .opt('boolean', 'test', 'abstract', 'interface')
+    .opt('number', 'test_count')
+    .list('methods', undefined, false)
+    .list('tests', undefined, false)
+    .list('facts', fact, false)
+}
+
+function symbolChange(v: unknown, path: string): void {
+  Fields.of(v, path).oneOf('kind', CHANGE_KINDS).num('added', 'removed')
+}
+
+function showSection(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'parent', 'name')
+    .num('files', 'lines', 'symbols', 'changed')
+    .opt('string', 'kind')
+}
+
+function row(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'name', 'kind', 'file', 'section')
+    .num('depth', 'line', 'test_count', 'children')
+    .bool('test', 'outside', 'cycle')
+    .opt('string', 'purpose', 'via')
+    .list('facts', fact, false)
+    .object('change', symbolChange, false)
+}
+
+function entryPath(v: unknown, path: string): void {
+  Fields.of(v, path).list('ids').bool('complete')
+}
+
+function impactSymbol(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'name', 'kind', 'file', 'section')
+    .num('line', 'added', 'removed', 'test_count')
+    .bool('untested')
+    .oneOf('change', CHANGE_KINDS)
+    .list('entry_paths', entryPath, false)
+}
+
+function impactFile(v: unknown, path: string): void {
+  Fields.of(v, path).str('path', 'section').num('symbols').oneOf('status', ['A', 'M', 'D'])
+}
+
+function impactSection(v: unknown, path: string): void {
+  Fields.of(v, path).str('id', 'name').num('symbols', 'files')
+}
+
+function focus(v: unknown, path: string): void {
+  Fields.of(v, path).str('id').oneOf('kind', ['symbol', 'file', 'section'])
+}
+
+function indexer(v: unknown, path: string): void {
+  Fields.of(v, path).str('lang').num('version')
+}
+
+// The decoders check schema 1 and the required fields. They accept unknown fields.
+export function decodeShow(x: unknown): Show {
+  Fields.of(x, '$')
+    .schema()
+    .str('worktree', 'commit', 'base')
+    .bool('dirty')
+    .oneOf('kind', ['commit', 'worktree'])
+    .oneOf('lens', ['folder', 'area'])
+    .list('indexers', indexer)
+    .list('sections', showSection)
+    .list('symbols', symbol, false)
+  return x as Show
+}
+
+export function decodeOutline(x: unknown): Outline {
+  Fields.of(x, '$')
+    .schema()
+    .str('title')
+    .object('focus', focus)
+    .object('symbol', symbol, false)
+    .object('symbol_change', symbolChange, false)
+    .list('called_by', row, false)
+    .list('rows', row)
+  return x as Outline
+}
+
+export function decodeImpact(x: unknown): Impact {
+  Fields.of(x, '$')
+    .schema()
+    .str('commit', 'base')
+    .bool('dirty')
+    .object('summary', (v, p) => {
+      Fields.of(v, p).num('symbols', 'files', 'sections', 'untested')
+    })
+    .list('symbols', impactSymbol)
+    .list('files', impactFile)
+    .list('sections', impactSection)
+  return x as Impact
+}
