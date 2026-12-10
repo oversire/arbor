@@ -4,10 +4,15 @@ import { bindKeys, coreCommands } from './commands/commands'
 import { ActiveEditor } from './editors/activeEditor'
 import { codeKind } from './editors/CodeEditor'
 import { diffKind } from './editors/DiffEditor'
+import { notesExtension } from './editors/notes'
 import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
 import { Explorer } from './views/Explorer'
 import { ExplorerModel } from './views/explorerModel'
+import { NotesPanel } from './views/NotesPanel'
+import { NotesStatus } from './views/NotesStatus'
+import { NotesModel } from './views/notes'
+import { PromptPanel } from './views/PromptPanel'
 import { PaletteModel } from './workbench/paletteModel'
 import { Registry, type Services, WorkbenchContext } from './workbench/registry'
 import { Workbench } from './workbench/Workbench'
@@ -25,7 +30,8 @@ async function start(host: HTMLElement): Promise<void> {
   const explorer = new ExplorerModel(api, store)
   const palette = new PaletteModel(api, store, registry, ops)
   const active = new ActiveEditor()
-  const services: Services = { api, store, registry, ops, explorer, palette, active }
+  const notes = new NotesModel(api, store, explorer)
+  const services: Services = { api, store, registry, ops, explorer, palette, active, notes }
 
   registry.addView({
     id: 'explorer',
@@ -35,6 +41,10 @@ async function start(host: HTMLElement): Promise<void> {
     order: 10,
     component: Explorer,
   })
+  registry.addView({ id: 'notes', place: 'bottom', title: 'Notes', order: 10, component: NotesPanel })
+  registry.addView({ id: 'prompt', place: 'bottom', title: 'Prompt', order: 20, component: PromptPanel })
+  registry.addStatus({ id: 'notes', align: 'right', order: 10, component: NotesStatus })
+  registry.addEditorExtension(notesExtension((ctx) => notes.bridgeFor(ctx)))
   registry.addEditor(codeKind)
   registry.addEditor(diffKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
@@ -43,6 +53,7 @@ async function start(host: HTMLElement): Promise<void> {
   syncUrl(store, window)
   bindKeys(window, services)
   explorer.start()
+  notes.start()
   render(
     <WorkbenchContext.Provider value={services}>
       <Workbench />

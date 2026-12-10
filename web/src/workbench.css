@@ -816,3 +816,236 @@ kbd {
 .cm-mergeView {
   min-width: 100%;
 }
+
+/* buttons */
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 2px 10px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.btn.sm {
+  min-height: 26px;
+  font-size: 12.5px;
+}
+.btn.pri {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.btn:disabled {
+  color: var(--mute);
+  background: var(--soft);
+  border-color: var(--line);
+  cursor: default;
+}
+
+/* notes: the kind chips use Okabe-Ito colors and a shape */
+.chip {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  font-size: 12.5px;
+  border-radius: 99px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.chip .shape {
+  font-weight: 700;
+}
+.k-must {
+  --kind: light-dark(#b84a00, #e8782a);
+}
+.k-should {
+  --kind: light-dark(#8a5d00, #e69f00);
+}
+.k-question {
+  --kind: light-dark(#005f8f, #56b4e9);
+}
+.k-nit {
+  --kind: var(--mute);
+}
+.chip.k-must,
+.chip.k-should,
+.chip.k-question,
+.chip.k-nit {
+  color: var(--kind);
+}
+.chip.k-outdated {
+  color: var(--mute);
+  border-style: dashed;
+}
+
+/* notes: the bottom panel */
+.notes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.notes-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.notes-bar .sp {
+  flex: 1;
+}
+.notes-count {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.notes-msg {
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.notes .empty {
+  overflow: auto;
+}
+.nl2 {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  flex: 1;
+  overflow: auto;
+}
+.nl2 li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--soft);
+}
+.nl2 .nt {
+  flex: 1 1 16em;
+  white-space: pre-wrap;
+}
+.nloc {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: 12.5px var(--mono);
+  color: var(--blu);
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.nloc:disabled {
+  color: var(--mute);
+  text-decoration: none;
+  cursor: default;
+}
+.xi {
+  border: 0;
+  background: none;
+  padding: 0 6px;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--mute);
+}
+.xi:hover {
+  color: var(--ink);
+}
+.note-edit form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+.note-edit textarea {
+  flex: 1 1 100%;
+}
+.pv {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  background: var(--soft);
+  font: 12.5px var(--mono);
+  white-space: pre-wrap;
+}
+.status-btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+}
+
+/* notes: the editor */
+.cm-notes-gutter {
+  width: 22px;
+}
+.cm-note-plus {
+  border: 0;
+  background: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: transparent;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: 4px;
+}
+.cm-note-plus:hover,
+.cm-notes-gutter .cm-gutterElement:hover .cm-note-plus {
+  color: #fff;
+  background: var(--mag);
+}
+.cm-note-line {
+  box-shadow: inset 3px 0 var(--mag);
+}
+.cm-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  margin: 3px 12px 3px 40px;
+  padding: 5px 8px;
+  max-width: min(720px, calc(100% - 60px));
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--kind, var(--mag));
+  border-radius: 6px;
+  font: 13px var(--sans);
+  white-space: normal;
+}
+.cm-note-text {
+  flex: 1 1 14em;
+  white-space: pre-wrap;
+}
+.cm-note-btn {
+  border: 0;
+  background: none;
+  padding: 0 6px;
+  color: var(--blu);
+  font-size: 12.5px;
+}
+.cm-note-form {
+  border-left-color: var(--mag);
+}
+.cm-note-input {
+  flex: 1 1 100%;
+  font: 13px var(--sans);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+.cm-note-hint {
+  color: var(--mute);
+  font-size: 12px;
+}

@@ -177,6 +177,46 @@ export type BranchList = { branches: Branch[] }
 
 export type RepoList = { root: string; root_kind: 'repo' | 'folder'; repos: Repo[] }
 
+export type NoteKind = 'must' | 'should' | 'question' | 'nit'
+export type NoteTarget = 'line' | 'file' | 'symbol' | 'change'
+
+// One review note. current_line, current_end_line and outdated come from the read.
+export type Note = {
+  id: string
+  kind: NoteKind
+  text: string
+  target: NoteTarget
+  path: string
+  side: 'new' | 'old' | ''
+  line: number
+  end_line: number
+  code: string
+  hash: string
+  symbol: string
+  commit: string
+  created_at: string
+  updated_at: string
+  current_line: number
+  current_end_line: number
+  outdated: boolean
+}
+
+export type NoteRound = { round: number; closed_at: string; notes: Note[] }
+
+// Output of `note ls`.
+export type NoteBook = {
+  worktree: string
+  worktree_path: string
+  branch: string
+  revision: string
+  round: number
+  notes: Note[]
+  rounds?: NoteRound[]
+}
+
+// Output of `prompt`.
+export type Prompt = { scope: 'worktree' | 'group'; worktrees: string[]; notes: number; text: string }
+
 // The output type of each op. Each later ticket adds its entries.
 export interface OpOutputs {
   ops: Catalog
@@ -188,6 +228,12 @@ export interface OpOutputs {
   'file read': FileText
   diff: Diff
   status: Status & { worktree: string }
+  'note ls': NoteBook
+  'note add': { revision: string; note: Note }
+  'note edit': { revision: string; note: Note }
+  'note rm': { revision: string; removed: string }
+  'note close': { revision: string; round: number; archived: number }
+  prompt: Prompt
 }
 
 export type OpOutput<N extends OpName> = N extends keyof OpOutputs ? OpOutputs[N] : unknown

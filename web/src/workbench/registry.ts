@@ -7,6 +7,7 @@ import type { ActiveEditor } from '../editors/activeEditor'
 import type { EditorExtension } from '../editors/extensions'
 import type { Store, Target } from '../state/store'
 import type { ExplorerModel } from '../views/explorerModel'
+import type { NotesModel } from '../views/notes'
 import type { PaletteModel } from './paletteModel'
 
 export interface View {
@@ -101,6 +102,7 @@ export type Services = {
   explorer: ExplorerModel
   palette: PaletteModel
   active: ActiveEditor
+  notes: NotesModel
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)

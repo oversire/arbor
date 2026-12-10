@@ -1,3 +1,4 @@
+import type { Store } from '../state/store'
 import type { Command, Services } from '../workbench/registry'
 import { diffCommands } from './diffCommands'
 
@@ -9,6 +10,11 @@ function codeOf(key: string): string | undefined {
   if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`
   if (/^[0-9]$/.test(key)) return `Digit${key}`
   return CODES[key]
+}
+
+// A command can have more than one key spec, split by a space: "c Mod+Alt+N".
+export function keySpecs(keys: string): string[] {
+  return keys.split(' ').filter(Boolean)
 }
 
 // Tests a key event against a spec such as "Mod+K" or "Alt+]". Mod is Meta on a Mac and Ctrl on other systems.
@@ -29,6 +35,8 @@ export function matchKeys(e: KeyEventLike, keys: string, mac: boolean): boolean 
 
 // Shows a key spec for the platform: "⌘K" on a Mac, "Ctrl+K" on other systems.
 export function formatKeys(keys: string, mac: boolean): string {
+  const specs = keySpecs(keys)
+  if (specs.length > 1) return specs.map((k) => formatKeys(k, mac)).join(' or ')
   const names = mac
     ? { Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃', Meta: '⌘' }
     : { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Ctrl: 'Ctrl', Meta: 'Meta' }
@@ -141,7 +149,45 @@ export function coreCommands(sv: Services): Command[] {
       },
     },
     ...diffCommands(sv),
+    ...noteCommands(sv),
     { id: 'help.keys', title: 'Show the keyboard shortcuts', keys: '?', run: () => palette.show('all') },
+  ]
+}
+
+// The commands of the review notes. The key c needs a read-only editor, so it never types in a field.
+function noteCommands(sv: Services): Command[] {
+  const { notes } = sv
+  const inEditor = (s: Store) => ['code', 'diff'].includes(s.activeTab.value?.target.kind ?? '')
+  return [
+    {
+      id: 'note.add',
+      title: 'Add a note on this line',
+      keys: 'c Mod+Alt+N',
+      op: 'note add',
+      when: inEditor,
+      run: () => notes.composeAtCursor(),
+    },
+    {
+      id: 'note.copyPrompt',
+      title: 'Copy the notes as a prompt',
+      keys: 'y',
+      op: 'prompt',
+      run: () => notes.copyPrompt(),
+    },
+    {
+      id: 'note.closeRound',
+      title: 'Close the review round',
+      op: 'note close',
+      run: () => notes.closeShown(),
+    },
+    {
+      id: 'view.notes',
+      title: 'Show the notes',
+      run: (s) => {
+        s.bottomView.value = 'notes'
+        if (!s.panels.value.bottom) s.toggle('bottom')
+      },
+    },
   ]
 }
 
@@ -160,9 +206,9 @@ export function bindKeys(win: Window, sv: Services): () => void {
   const onKey = (e: KeyboardEvent) => {
     const editable = isEditable(e.target)
     for (const c of sv.registry.commands()) {
-      if (!c.keys || (editable && !c.keys.includes('Mod'))) continue
-      if (c.when && !c.when(sv.store)) continue
-      if (!matchKeys(e, c.keys, mac)) continue
+      if (!c.keys || (c.when && !c.when(sv.store))) continue
+      const hit = keySpecs(c.keys).some((k) => (!editable || k.includes('Mod')) && matchKeys(e, k, mac))
+      if (!hit) continue
       e.preventDefault()
       void c.run(sv.store)
       return

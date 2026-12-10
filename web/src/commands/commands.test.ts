@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OPS } from '../api/ops.gen'
 import { createStore } from '../state/store'
 import type { Command, Services } from '../workbench/registry'
-import { coreCommands, formatKeys, matchKeys, rank, rankCommands } from './commands'
+import { coreCommands, formatKeys, keySpecs, matchKeys, rank, rankCommands } from './commands'
 import { diffCommands, neighbor } from './diffCommands'
 
 const ev = (
@@ -85,6 +85,36 @@ describe('coreCommands', () => {
     expect(new Set(list.map((c) => c.id)).size).toBe(list.length)
     const keys = list.flatMap((c) => (c.keys ? [c.keys] : []))
     expect(new Set(keys).size).toBe(keys.length)
+  })
+})
+
+describe('note commands', () => {
+  const store = createStore({
+    storage: { getItem: () => null, setItem: () => undefined } as unknown as Storage,
+  })
+  const list = coreCommands({ store } as unknown as Services).filter(
+    (c) => c.id.startsWith('note.') || c.id === 'view.notes',
+  )
+  it('has the four commands, and each op exists', () => {
+    expect(list.map((c) => c.id).sort()).toEqual([
+      'note.add',
+      'note.closeRound',
+      'note.copyPrompt',
+      'view.notes',
+    ])
+    const names = new Set<string>(OPS.map((o) => o.name))
+    for (const c of list) if (c.op) expect(names.has(c.op), c.id).toBe(true)
+  })
+  it('adds a note only when an editor is open', () => {
+    const add = list.find((c) => c.id === 'note.add')
+    expect(add?.when?.(store)).toBe(false)
+    store.open({ kind: 'code', worktree: '.', path: 'a.go' })
+    expect(add?.when?.(store)).toBe(true)
+  })
+  it('has two key specs for the note form', () => {
+    const add = list.find((c) => c.id === 'note.add')
+    expect(keySpecs(add?.keys ?? '')).toEqual(['c', 'Mod+Alt+N'])
+    expect(formatKeys('c Mod+Alt+N', true)).toBe('C or ⌘⌥N')
   })
 })
 

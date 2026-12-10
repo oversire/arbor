@@ -304,6 +304,17 @@ export class ExplorerModel {
     return snap.state === 'ready' ? snap.value.worktrees.find((w) => w.id === id) : undefined
   }
 
+  // The ids of the worktrees in the group of id, with id first. A worktree that is gone is left out.
+  groupOf(id: string): string[] {
+    const snap = this.snapshot.value
+    if (snap.state !== 'ready') return [id]
+    const { worktrees, groups } = snap.value
+    const group = groups.find((g) => g.id === worktrees.find((w) => w.id === id)?.group)
+    if (!group) return [id]
+    const live = new Set(worktrees.filter((w) => !w.gone).map((w) => w.id))
+    return [id, ...group.worktrees.filter((w) => w !== id && live.has(w))]
+  }
+
   // Loads the data and watches the worktrees that the view shows. It gives a stop function.
   start(): () => void {
     const watched = computed(() => {
