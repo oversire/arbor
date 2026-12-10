@@ -1,0 +1,186 @@
+# CLAUDE.md
+
+Instructions for humans and coding agents in this repository.
+
+Prefer types that own behavior. Prefer fewer, denser files. Prefer explicit wiring over package-level state. Do not make `util` packages, one-function files, or interfaces with only one implementation.
+
+Write all prose in ASD-STE100 Simplified Technical English: docs, comments, commit messages, UI text. Use short sentences, active voice and present tense.
+
+## What Arbor is
+
+Arbor is a local code viewer for git worktrees. One Go binary (`arbor`) serves a web UI on `127.0.0.1:7691` and is also the CLI. Arbor:
+
+- finds the repos and the nested worktrees under a start folder,
+- shows files and diffs with strong syntax highlighting,
+- keeps review notes and turns them into a prompt for an agent,
+- does light file edits,
+- cleans up old worktrees,
+- shows a code map: the areas of a repo, the calls of a function, and the effect of a change.
+
+The `codemap` module is a library of its own. The OverSire daemon imports it and reads the same index files. The design is the proposal artifact: https://claude.ai/artifact/2Qgk5aTBNGDJoVY8j1Sev8
+
+## Repository structure
+
+```text
+cmd/arbor/          thin main: wiring, version
+internal/ops/       the operation registry. Each op makes one HTTP route and one CLI command
+internal/api/       HTTP server: listener, token, Host check, the routes from ops, the embedded UI
+internal/cli/       the command tree, made from ops
+internal/home/      the paths of Arbor (~/.config/arbor, ARBOR_HOME)
+internal/<domain>/  one service per object family: scan, git, files, review, clean
+codemap/            its own Go module (github.com/oversire/arbor/codemap): index, schema, layout, indexers
+web/                the UI: Preact, TypeScript, CodeMirror 6, Vite. web/dist is embedded
+scripts/            lint.sh, install.sh, release helpers
+```
+
+Dependency direction is one way:
+
+```text
+cmd/arbor ──▶ cli ──▶ ops ──▶ <domain services> ──▶ codemap
+cmd/arbor ──▶ api ──▶ ops
+api ──▶ web (embed)
+```
+
+- `ops` is the only place that names an operation. `api` and `cli` are peers. Neither imports the other.
+- Domain services never import `ops`, `api` or `cli`.
+- `codemap` imports nothing from this repo. It has no dependency on the root module and keeps its dependencies few. The OverSire daemon imports it.
+- `home` owns each Arbor path. Do not build `~/.config/arbor` paths in other places.
+
+## The parity rule
+
+Each operation of the API is also a CLI command. This is a hard rule.
+
+- An operation is one `ops.Op`: name, summary, method, path, typed input, typed output, and a `Run` function. The HTTP route and the CLI command both come from it. Do not write a route or a command by hand.
+- The CLI runs the op in process. It does not need a running server.
+- `arbor <op> --json` prints the same JSON as the API.
+- An op that deletes or changes data outside Arbor (for example `worktree remove`) has `Destroy: true`. The CLI asks for `--yes`, and the API asks for `"confirm": true`.
+- CLI exit codes: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict.
+- `arbor ops --json` lists all operations. The UI command palette reads the same list.
+- `TestOpsParity` fails when a route has no command, or a command has no route.
+- The UI is a client of the API only. Each UI command that changes data names its op.
+
+## Go rules
+
+### Types, methods, functions
+
+- If several functions have the same first argument of type `T` or `*T`, make them methods of `T`.
+- Put related state on a struct. Inject the dependencies in `NewT(...)`.
+- Fields are unexported by default.
+- All receivers of a type are pointers, or all are values.
+- Package-level functions are OK for `NewT` and `MustT` constructors, pure conversions, and work across two or more types.
+- Do not extract a one-off function unless it is used again or it names a real concept.
+
+### Files
+
+- One file for each type or topic, not one file for each function.
+- Do not make `helpers.go`, `utils.go`, `misc.go`, or files with the name of one function.
+- HTTP: the server and `Listen` are in `server.go`. The routes come from `ops`. Middleware is in `middleware.go`.
+- Tests: `foo_test.go` next to `foo.go`.
+- If a new file has less than about 80 lines and is not a test, generated output or a new type, put the code in the file of its topic.
+
+### Interfaces
+
+- Accept interfaces, return concrete structs.
+- Keep interfaces small. The consumer defines them.
+- Do not add an interface only for a mock. Add a seam only when a test or a second implementation needs it.
+
+### Wiring and state
+
+- `cmd/arbor` owns the process wiring.
+- No package-level mutable state. Allowed: sentinel errors, `regexp.MustCompile`, `//go:embed` contents, `version`. Each other global needs `//nolint:gochecknoglobals // <reason>`.
+- No `init()`.
+- Config is a struct. Load it one time at the start and inject it.
+
+### Context, errors, concurrency
+
+- `context.Context` is the first argument of each function that does I/O or waits.
+- Do not keep a request context on a struct.
+- Wrap errors: `fmt.Errorf("read %s: %w", path, err)`.
+- Use sentinel errors and `errors.Is` / `errors.As`. Do not compare error strings.
+- Do not panic in library code.
+- Do not ignore an error with `_ =` unless the reason is on that line.
+- Each goroutine has a stop condition (cancel, `WaitGroup` or `errgroup`).
+
+### Git
+
+- Run the `git` binary through one runner type with an injected `exec`. Tests use a real temporary repo, not a mock of git output.
+- Read-only git commands use `--no-optional-locks`.
+- Arbor never runs `git push`, `git reset --hard` or `git clean`.
+
+### Logging
+
+- Each service sets `log` in `New` with `slog.Default().With("source", "<service>")`.
+- No `log.Printf`, no package-level logger, no `fmt.Println` for operations.
+- Libraries return errors. Log at the edge (handler, CLI action).
+
+### API
+
+- `internal/api` is thin: decode, call the op, write JSON.
+- The listener binds to `127.0.0.1` only. A request with a `Host` header that is not the listen address gets 403.
+- Each request that changes data needs the token header (`X-Arbor-Token`). The server makes the token at the start and gives it to the UI in the page.
+- Each error is `{"error":{"code","message"}}`. The codes are `not_found`, `conflict`, `validation`, `confirm_required`, `internal`.
+- A file write takes the revision that the client read (`If-Match`). A stale revision gives 409 `conflict`.
+- Keys are snake_case. Times are RFC3339 UTC.
+
+## The codemap module
+
+- It is its own Go module in `codemap/`, with its own tags (`codemap/vX.Y.Z`).
+- The index file is `<git common dir>/codemap/<commit>.json`. A file lock protects each write. An index of a commit never changes after it is written.
+- The JSON Schema is in `codemap/schema/`. Each schema has `"x-codemap-schema": N`. A new optional field keeps N. A removed field, a renamed field, a new required field or a changed type increases N.
+- `codemap/testdata/fixtures/` has the fixtures. Go, TypeScript and Swift (in OverSire) decode the same fixtures.
+- The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
+- Each language has one indexer file. An indexer returns symbols and calls. It does not write files.
+
+## Web rules
+
+The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, Vite and Biome. Do not add a UI framework, a CSS framework or a state library. Ask the user before you add a runtime dependency.
+
+- `src/workbench/`: the shell (title bar, activity bar, side bar, editor area, panels, status bar), the resizable splits, the command palette.
+- `src/state/`: one store of signals. The URL keeps the state that a link must open again. Each view reads the store. Derived values are `computed`.
+- `src/views/`: side bar and panel views (explorer, changes, search, clean up, code map, notes). Each view implements `View`.
+- `src/editors/`: each way to open a file implements `EditorKind` (code, diff, map). CodeMirror is only in `src/editors/`.
+- `src/commands/`: each `Command` has an id, a title, keys, and the `op` that it calls when it changes data.
+- `src/api/`: the only code that calls `fetch`. Its types come from the op list.
+- Each panel size and each split is resizable by mouse and by keyboard. The sizes stay in local storage.
+- Color is never the only signal. Use the Okabe-Ito palette plus shape and text. Each control works with the keyboard.
+- One component for each file. Named exports only.
+
+## Tests
+
+- Table-driven Go tests next to the code.
+- Use `t.Parallel()` when the test has no shared mutable state.
+- A test never touches the real home or the real repos of the user. Use `t.TempDir()` and set `ARBOR_HOME`.
+- Web: Vitest for the state, the commands and the layout. Keep DOM tests few.
+- Run the tests of the packages that you changed while you work. Run all tests one time before the handoff.
+
+## Lint and format
+
+New code must pass:
+
+```bash
+scripts/lint.sh          # each Go module (golangci-lint) and web/ (biome, tsc)
+scripts/lint.sh --new    # on a branch: only the code that is new against main
+```
+
+- See `.golangci.yaml` and `web/biome.json`.
+- Format Go with `gofmt` and `goimports`. Format the web code with `npm run fmt` in `web/`.
+- Do not add `//nolint` or `biome-ignore` without a reason on the same line.
+- `go.mod` pins Go with its `toolchain` line. `mise.toml` sets `GOTOOLCHAIN` to the same version and pins Node. Run `mise trust` one time in each new clone or worktree.
+
+## Build
+
+```bash
+cd web && npm ci && npm run build && cd ..   # makes web/dist
+go build ./cmd/arbor
+```
+
+A Go build without `web/dist` gives a binary with an empty UI. The release build always builds the UI first.
+
+## What not to do
+
+- Do not add a route or a command that is not an op.
+- Do not write to the store or a repo from the UI by a path that is not an op.
+- Do not import the root module from `codemap`.
+- Do not add a package-level helper for logic that is used one time and belongs on a type.
+- Do not add `handlers/`, `models/` or `services/` folders that only sort file types.
+- Do not add a global client, a global logger or a global config.
