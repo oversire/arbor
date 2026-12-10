@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "area",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [{ "lang": "go", "version": 1 }],
+  "files": [
+    { "path": "events/retention.go", "lang": "go", "lines": 120, "bytes": 3412, "hash": "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "section": "Events" },
+    { "path": "events/retention_test.go", "lang": "go", "lines": 60, "bytes": 1530, "hash": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "section": "Events" },
+    { "path": "store/broken.go", "lang": "go", "lines": 5, "bytes": 61, "hash": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "section": "Store" },
+    { "path": "store/store.go", "lang": "go", "lines": 40, "bytes": 1022, "hash": "d670460b4b4aece5915caf5c68d12f560a9fe3e4", "section": "Store" }
+  ],
+  "sections": [
+    { "id": ".", "parent": "", "name": "sample", "files": 4, "lines": 225, "symbols": 6 },
+    { "id": "Events", "parent": ".", "name": "Events", "kind": "core", "files": 2, "lines": 180, "symbols": 3 },
+    { "id": "Store", "parent": ".", "name": "Store", "files": 2, "lines": 45, "symbols": 3 }
+  ],
+  "symbols": [
+    {
+      "id": "events#NewRetention", "kind": "func", "name": "NewRetention", "file": "events/retention.go", "lines": [20, 26],
+      "signature": "func NewRetention(a store.Appender, keep time.Duration) *Retention",
+      "purpose": "NewRetention makes a Retention that keeps rows for the keep window.",
+      "section": "Events", "exported": true, "hash": "1122334455667788"
+    },
+    {
+      "id": "events#Retention.Run", "kind": "method", "name": "Run", "recv": "Retention", "file": "events/retention.go", "lines": [37, 49],
+      "signature": "func (r *Retention) Run(ctx context.Context) error",
+      "purpose": "Run deletes events older than the keep window.",
+      "section": "Events", "exported": true, "hash": "3b9a0c1d2e4f5a6b",
+      "test_count": 1, "tests": ["events#TestRetentionKeepsNew"],
+      "facts": [
+        { "kind": "db", "value": "DELETE events", "detail": "DELETE FROM events WHERE at < ?", "line": 41, "src": "static" },
+        { "kind": "loop", "value": "store#Appender.Append", "line": 44, "src": "static" }
+      ]
+    },
+    {
+      "id": "events#TestRetentionKeepsNew", "kind": "func", "name": "TestRetentionKeepsNew", "file": "events/retention_test.go", "lines": [46, 51],
+      "signature": "func TestRetentionKeepsNew(t *testing.T)", "section": "Events", "exported": true, "test": true, "hash": "0011223344556677"
+    },
+    {
+      "id": "store#Appender", "kind": "type", "name": "Appender", "file": "store/store.go", "lines": [8, 10],
+      "signature": "type Appender interface", "purpose": "Appender adds one row.", "section": "Store",
+      "exported": true, "interface": true, "methods": ["Append"], "hash": "aa01bb02cc03dd04"
+    },
+    {
+      "id": "store#Appender.Append", "kind": "method", "name": "Append", "recv": "Appender", "file": "store/store.go", "lines": [9, 9],
+      "signature": "Append(ctx context.Context, e Event) error", "section": "Store", "exported": true, "abstract": true,
+      "hash": "ee05ff06aa07bb08", "test_count": 1, "tests": ["events#TestRetentionKeepsNew"]
+    },
+    {
+      "id": "store#SQLStore.Append", "kind": "method", "name": "Append", "recv": "SQLStore", "file": "store/store.go", "lines": [20, 38],
+      "signature": "func (s *SQLStore) Append(ctx context.Context, e Event) error", "section": "Store", "exported": true,
+      "hash": "99aabbccddeeff00", "test_count": 1, "tests": ["events#TestRetentionKeepsNew"],
+      "facts": [
+        { "kind": "net", "value": "http.Post", "line": 24, "src": "static" },
+        { "kind": "proc", "value": "exec.Command", "line": 29, "src": "static" },
+        { "kind": "disk", "value": "os.WriteFile", "line": 34, "src": "static" }
+      ]
+    }
+  ],
+  "calls": [
+    { "from": "events#Retention.Run", "to": "store#Appender.Append", "line": 44, "count": 1, "via": "interface" },
+    { "from": "events#TestRetentionKeepsNew", "to": "events#Retention.Run", "line": 48, "count": 1, "via": "static" },
+    { "from": "store#Appender.Append", "to": "store#SQLStore.Append", "line": 0, "count": 1, "via": "impl" }
+  ],
+  "errors": [{ "file": "store/broken.go", "line": 3, "message": "expected ';', found 'EOF'" }]
+}

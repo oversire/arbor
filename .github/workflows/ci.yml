@@ -23,6 +23,8 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
+      - run: go -C codemap vet ./...
+      - run: go -C codemap test ./...
 
   lint:
     runs-on: ubuntu-latest
@@ -38,6 +40,11 @@ jobs:
         with:
           version: v2.14.0
           only-new-issues: true
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+          only-new-issues: true
+          working-directory: codemap
 
   web:
     runs-on: ubuntu-latest

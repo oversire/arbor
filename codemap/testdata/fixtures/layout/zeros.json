@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "name": "zero values get no rectangle",
+  "input": {
+    "aspect": 2,
+    "items": [
+      {"id":"a","value":0},
+      {"id":"b","value":3},
+      {"id":"c","value":0},
+      {"id":"d","value":1}
+    ]
+  },
+  "want": {
+    "rects": [
+      {"id":"b","x":0,"y":0,"w":0.75,"h":1},
+      {"id":"d","x":0.75,"y":0,"w":0.25,"h":1}
+    ]
+  }
+}

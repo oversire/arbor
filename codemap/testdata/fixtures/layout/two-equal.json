@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "two equal items split the width",
+  "input": {
+    "aspect": 1,
+    "items": [
+      {"id":"a","value":1},
+      {"id":"b","value":1}
+    ]
+  },
+  "want": {
+    "rects": [
+      {"id":"a","x":0,"y":0,"w":1,"h":0.5},
+      {"id":"b","x":0,"y":0.5,"w":1,"h":0.5}
+    ]
+  }
+}

@@ -10,6 +10,6 @@ while IFS= read -r mod; do
   dir=$(dirname "$mod")
   echo "golangci-lint: ${dir#"$root"/}"
   (cd "$dir" && golangci-lint run ${args[@]+"${args[@]}"} ./...)
-done < <(find "$root" -name go.mod -not -path '*/node_modules/*' | sort)
+done < <(find "$root" -name go.mod -not -path '*/node_modules/*' -not -path '*/testdata/*' | sort)
 echo "web: biome and tsc"
 (cd "$root/web" && npm run -s lint)

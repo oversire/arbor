@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/index.json",
+  "title": "Code map index",
+  "x-codemap-schema": 1,
+  "$ref": "#/$defs/Index",
+  "$defs": {
+    "SymbolID": {
+      "type": "string",
+      "pattern": "^[^#\\s]+#(?:init@[^\\s]+|(?:_test:)?(?:[^\\s#.:@]+\\.)?[^\\s#.:@]+)$",
+      "description": "dir#qual. dir is the package directory ('.' for the root). qual is [_test:][Recv.]Name or init@file[.n]."
+    },
+    "Index": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "kind", "commit", "lens", "created_at", "indexers", "files", "sections", "symbols", "calls"],
+      "properties": {
+        "schema": { "const": 1 },
+        "kind": { "enum": ["commit", "worktree"] },
+        "commit": { "type": "string", "minLength": 1 },
+        "base": { "type": "string", "description": "Worktree index only: the commit of the base index." },
+        "lens": { "enum": ["folder", "area"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "indexers": { "type": "array", "items": { "$ref": "#/$defs/IndexerInfo" } },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/File" }, "description": "Sorted by path." },
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/Section" }, "description": "Sorted by id." },
+        "symbols": { "type": "array", "items": { "$ref": "#/$defs/Symbol" }, "description": "Sorted by id." },
+        "calls": { "type": "array", "items": { "$ref": "#/$defs/Call" }, "description": "Sorted by from, then to." },
+        "errors": { "type": "array", "items": { "$ref": "#/$defs/IndexError" } }
+      }
+    },
+    "IndexerInfo": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["lang", "version"],
+      "properties": {
+        "lang": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "File": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["path", "lang", "lines", "bytes", "hash", "section"],
+      "properties": {
+        "path": { "type": "string" },
+        "lang": { "enum": ["go", "ts", "js", "swift", "py", "md", "json", "yaml", "sql", "sh", "other"] },
+        "lines": { "type": "integer", "minimum": 0, "description": "0 for a binary file or a file of more than 1 MiB." },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "hash": { "type": "string", "description": "Git blob SHA-1." },
+        "section": { "type": "string" },
+        "generated": { "type": "boolean" }
+      }
+    },
+    "Section": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "parent", "name", "files", "lines", "symbols"],
+      "properties": {
+        "id": { "type": "string" },
+        "parent": { "type": "string", "description": "Empty for the root section ('.')." },
+        "name": { "type": "string" },
+        "kind": { "type": "string", "description": "The area kind: core or feature." },
+        "files": { "type": "integer", "minimum": 0 },
+        "lines": { "type": "integer", "minimum": 0 },
+        "symbols": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Symbol": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "kind", "name", "file", "lines", "signature", "section", "exported", "hash"],
+      "properties": {
+        "id": { "$ref": "#/$defs/SymbolID" },
+        "kind": { "enum": ["func", "method", "type"] },
+        "name": { "type": "string" },
+        "recv": { "type": "string" },
+        "file": { "type": "string" },
+        "lines": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[start, end], both included."
+        },
+        "signature": { "type": "string", "maxLength": 300 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "section": { "type": "string" },
+        "exported": { "type": "boolean" },
+        "test": { "type": "boolean" },
+        "abstract": { "type": "boolean" },
+        "interface": { "type": "boolean" },
+        "methods": { "type": "array", "items": { "type": "string" } },
+        "hash": { "type": "string", "description": "The first 16 hex characters of the SHA-256 of the declaration." },
+        "test_count": { "type": "integer", "minimum": 0 },
+        "tests": { "type": "array", "items": { "$ref": "#/$defs/SymbolID" }, "maxItems": 20 },
+        "facts": { "type": "array", "items": { "$ref": "#/$defs/Fact" } }
+      }
+    },
+    "Call": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["from", "to", "line", "count", "via"],
+      "properties": {
+        "from": { "$ref": "#/$defs/SymbolID" },
+        "to": { "$ref": "#/$defs/SymbolID" },
+        "line": { "type": "integer", "minimum": 0, "description": "The first call line. 0 for an impl edge." },
+        "count": { "type": "integer", "minimum": 1 },
+        "via": { "enum": ["static", "interface", "impl"] }
+      }
+    },
+    "Fact": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "value", "line", "src"],
+      "properties": {
+        "kind": { "type": "string", "description": "db, net, proc, disk or loop. A later kind keeps schema 1." },
+        "value": { "type": "string" },
+        "detail": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "src": { "type": "string", "description": "static now. A later source (ai, runtime) keeps schema 1." }
+      }
+    },
+    "IndexError": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["file", "line", "message"],
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "message": { "type": "string" }
+      }
+    }
+  }
+}

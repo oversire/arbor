@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/layout.json",
+  "title": "Treemap layout fixture",
+  "x-codemap-schema": 1,
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["schema", "name", "input", "want"],
+  "properties": {
+    "schema": { "const": 1 },
+    "name": { "type": "string" },
+    "input": { "$ref": "#/$defs/LayoutInput" },
+    "want": { "$ref": "#/$defs/LayoutOutput" }
+  },
+  "$defs": {
+    "LayoutInput": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["aspect", "items"],
+      "properties": {
+        "aspect": { "type": "number", "exclusiveMinimum": 0, "description": "Width divided by height." },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/LayoutItem" } }
+      }
+    },
+    "LayoutItem": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "value"],
+      "properties": {
+        "id": { "type": "string" },
+        "value": { "type": "number", "minimum": 0 }
+      }
+    },
+    "LayoutOutput": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["rects"],
+      "properties": {
+        "rects": { "type": "array", "items": { "$ref": "#/$defs/Rect" } }
+      }
+    },
+    "Rect": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "x", "y", "w", "h"],
+      "description": "Normalized: x and w are fractions of the width, y and h of the height.",
+      "properties": {
+        "id": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "w": { "type": "number" },
+        "h": { "type": "number" }
+      }
+    }
+  }
+}

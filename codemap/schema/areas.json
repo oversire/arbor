@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/areas.json",
+  "title": ".atlas/areas.yaml",
+  "x-codemap-schema": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "areas"],
+  "properties": {
+    "version": { "const": 1 },
+    "areas": {
+      "type": "array",
+      "description": "The first area with a matching glob gets the file.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "paths"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "description": "A \"/\" makes a child section: Events/Retention is a child of Events." },
+          "kind": { "enum": ["core", "feature"] },
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Globs. * matches inside one path segment, ** matches zero or more segments, ? matches one character."
+          }
+        }
+      }
+    }
+  }
+}

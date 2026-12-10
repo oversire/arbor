@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "one item fills the area",
+  "input": {
+    "aspect": 2.5,
+    "items": [
+      {"id":"only","value":10}
+    ]
+  },
+  "want": {
+    "rects": [
+      {"id":"only","x":0,"y":0,"w":1,"h":1}
+    ]
+  }
+}

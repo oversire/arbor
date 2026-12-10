@@ -1,0 +1,378 @@
+// Package codemap indexes a git repo: symbols, calls, tests, sections, outline, impact and the treemap layout.
+package codemap
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Index is the code map of one commit or one worktree.
+// Decode and the builder call link, which fills the lookup maps.
+type Index struct {
+	Schema    int           `json:"schema"`
+	Kind      string        `json:"kind"`
+	Commit    string        `json:"commit"`
+	Base      string        `json:"base,omitempty"`
+	Lens      string        `json:"lens"`
+	CreatedAt time.Time     `json:"created_at"`
+	Indexers  []IndexerInfo `json:"indexers"`
+	Files     []File        `json:"files"`
+	Sections  []Section     `json:"sections"`
+	Symbols   []Symbol      `json:"symbols"`
+	Calls     []Call        `json:"calls"`
+	Errors    []IndexError  `json:"errors,omitempty"`
+
+	byID      map[string]int
+	bySection map[string]int
+	byFile    map[string][]int
+	callers   map[string][]int
+	callees   map[string][]int
+}
+
+type IndexerInfo struct {
+	Lang    string `json:"lang"`
+	Version int    `json:"version"`
+}
+
+type File struct {
+	Path      string `json:"path"`
+	Lang      string `json:"lang"`
+	Lines     int    `json:"lines"`
+	Bytes     int    `json:"bytes"`
+	Hash      string `json:"hash"`
+	Section   string `json:"section"`
+	Generated bool   `json:"generated,omitempty"`
+}
+
+type Section struct {
+	ID      string `json:"id"`
+	Parent  string `json:"parent"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind,omitempty"`
+	Files   int    `json:"files"`
+	Lines   int    `json:"lines"`
+	Symbols int    `json:"symbols"`
+}
+
+type Symbol struct {
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name"`
+	Recv      string   `json:"recv,omitempty"`
+	File      string   `json:"file"`
+	Lines     [2]int   `json:"lines"`
+	Signature string   `json:"signature"`
+	Purpose   string   `json:"purpose,omitempty"`
+	Section   string   `json:"section"`
+	Exported  bool     `json:"exported"`
+	Test      bool     `json:"test,omitempty"`
+	Abstract  bool     `json:"abstract,omitempty"`
+	Interface bool     `json:"interface,omitempty"`
+	Methods   []string `json:"methods,omitempty"`
+	Hash      string   `json:"hash"`
+	TestCount int      `json:"test_count,omitempty"`
+	Tests     []string `json:"tests,omitempty"`
+	Facts     []Fact   `json:"facts,omitempty"`
+}
+
+type Call struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Line  int    `json:"line"`
+	Count int    `json:"count"`
+	Via   string `json:"via"`
+}
+
+type Fact struct {
+	Kind   string `json:"kind"`
+	Value  string `json:"value"`
+	Detail string `json:"detail,omitempty"`
+	Line   int    `json:"line"`
+	Src    string `json:"src"`
+}
+
+type IndexError struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
+const SchemaVersion = 1
+
+var (
+	ErrSchema   = errors.New("codemap: newer schema")
+	ErrInvalid  = errors.New("codemap: invalid data")
+	ErrNotFound = errors.New("codemap: not found")
+)
+
+// Decode reads an index. A newer schema gives ErrSchema. Bad JSON or a failed Validate gives ErrInvalid.
+func Decode(r io.Reader) (*Index, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("codemap: read index: %w", err)
+	}
+	var head struct {
+		Schema int `json:"schema"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if head.Schema > SchemaVersion {
+		return nil, fmt.Errorf("%w: schema %d, this build reads %d", ErrSchema, head.Schema, SchemaVersion)
+	}
+	var ix Index
+	if err := json.Unmarshal(b, &ix); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := ix.Validate(); err != nil {
+		return nil, err
+	}
+	ix.link()
+	return &ix, nil
+}
+
+// Encode sorts the arrays and writes compact JSON. The same index gives the same bytes.
+func (ix *Index) Encode(w io.Writer) error {
+	ix.sort()
+	out := *ix
+	out.CreatedAt = out.CreatedAt.UTC()
+	out.Indexers = orEmpty(out.Indexers)
+	out.Files = orEmpty(out.Files)
+	out.Sections = orEmpty(out.Sections)
+	out.Symbols = orEmpty(out.Symbols)
+	out.Calls = orEmpty(out.Calls)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(&out)
+}
+
+// Validate checks the links between the arrays and their sort order. It returns ErrInvalid with the first fault.
+func (ix *Index) Validate() error {
+	if ix.Schema != SchemaVersion {
+		return invalidf("schema is %d, want %d", ix.Schema, SchemaVersion)
+	}
+	sections, err := ix.checkSections()
+	if err != nil {
+		return err
+	}
+	if err := ix.checkFiles(sections); err != nil {
+		return err
+	}
+	symbols, err := ix.checkSymbols(sections)
+	if err != nil {
+		return err
+	}
+	return ix.checkCalls(symbols)
+}
+
+func (ix *Index) Symbol(id string) (Symbol, bool) {
+	i, ok := ix.byID[id]
+	if !ok {
+		return Symbol{}, false
+	}
+	return ix.Symbols[i], true
+}
+
+// SymbolsIn returns the symbols of a file, ordered by start line.
+func (ix *Index) SymbolsIn(path string) []Symbol {
+	idx := ix.byFile[path]
+	out := make([]Symbol, len(idx))
+	for k, i := range idx {
+		out[k] = ix.Symbols[i]
+	}
+	return out
+}
+
+// SymbolAt returns the symbol of a file whose range holds the line. For a tie, the smallest range wins.
+func (ix *Index) SymbolAt(path string, line int) (Symbol, bool) {
+	best, found := -1, false
+	for _, i := range ix.byFile[path] {
+		l := ix.Symbols[i].Lines
+		if line < l[0] || line > l[1] {
+			continue
+		}
+		if !found || l[1]-l[0] < ix.Symbols[best].Lines[1]-ix.Symbols[best].Lines[0] {
+			best, found = i, true
+		}
+	}
+	if !found {
+		return Symbol{}, false
+	}
+	return ix.Symbols[best], true
+}
+
+// Callers returns the edges that end at the symbol, ordered by caller ID.
+func (ix *Index) Callers(id string) []Call {
+	return ix.pick(ix.callers[id])
+}
+
+// Callees returns the edges that start at the symbol, ordered by callee ID.
+func (ix *Index) Callees(id string) []Call {
+	return ix.pick(ix.callees[id])
+}
+
+func (ix *Index) Section(id string) (Section, bool) {
+	i, ok := ix.bySection[id]
+	if !ok {
+		return Section{}, false
+	}
+	return ix.Sections[i], true
+}
+
+// Clone returns a deep copy. An overlay changes the copy and leaves the base index as it is.
+func (ix *Index) Clone() *Index {
+	c := *ix
+	c.Indexers = slices.Clone(ix.Indexers)
+	c.Files = slices.Clone(ix.Files)
+	c.Sections = slices.Clone(ix.Sections)
+	c.Calls = slices.Clone(ix.Calls)
+	c.Errors = slices.Clone(ix.Errors)
+	c.Symbols = make([]Symbol, len(ix.Symbols))
+	for i, s := range ix.Symbols {
+		s.Methods = slices.Clone(s.Methods)
+		s.Tests = slices.Clone(s.Tests)
+		s.Facts = slices.Clone(s.Facts)
+		c.Symbols[i] = s
+	}
+	c.link()
+	return &c
+}
+
+func (ix *Index) pick(idx []int) []Call {
+	out := make([]Call, len(idx))
+	for k, i := range idx {
+		out[k] = ix.Calls[i]
+	}
+	return out
+}
+
+// link builds the lookup maps. Call it after each change of the arrays.
+func (ix *Index) link() {
+	ix.byID = make(map[string]int, len(ix.Symbols))
+	ix.byFile = make(map[string][]int)
+	for i, s := range ix.Symbols {
+		ix.byID[s.ID] = i
+		ix.byFile[s.File] = append(ix.byFile[s.File], i)
+	}
+	for _, idx := range ix.byFile {
+		slices.SortFunc(idx, func(a, b int) int {
+			return cmp.Or(
+				cmp.Compare(ix.Symbols[a].Lines[0], ix.Symbols[b].Lines[0]),
+				strings.Compare(ix.Symbols[a].ID, ix.Symbols[b].ID),
+			)
+		})
+	}
+	ix.bySection = make(map[string]int, len(ix.Sections))
+	for i, s := range ix.Sections {
+		ix.bySection[s.ID] = i
+	}
+	ix.callers = make(map[string][]int)
+	ix.callees = make(map[string][]int)
+	for i, c := range ix.Calls {
+		ix.callers[c.To] = append(ix.callers[c.To], i)
+		ix.callees[c.From] = append(ix.callees[c.From], i)
+	}
+	for _, idx := range ix.callees {
+		slices.SortFunc(idx, func(a, b int) int { return strings.Compare(ix.Calls[a].To, ix.Calls[b].To) })
+	}
+}
+
+// sort orders the arrays and links again. It does nothing when the order is right.
+func (ix *Index) sort() {
+	changed := sortBy(ix.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	changed = sortBy(ix.Sections, func(a, b Section) int { return strings.Compare(a.ID, b.ID) }) || changed
+	changed = sortBy(ix.Symbols, func(a, b Symbol) int { return strings.Compare(a.ID, b.ID) }) || changed
+	changed = sortBy(ix.Calls, cmpCall) || changed
+	if changed {
+		ix.link()
+	}
+}
+
+func (ix *Index) checkSections() (map[string]bool, error) {
+	ids := make(map[string]bool, len(ix.Sections))
+	for i, s := range ix.Sections {
+		if i > 0 && s.ID <= ix.Sections[i-1].ID {
+			return nil, invalidf("sections are not sorted by id at %q", s.ID)
+		}
+		ids[s.ID] = true
+	}
+	for _, s := range ix.Sections {
+		if s.Parent != "" && !ids[s.Parent] {
+			return nil, invalidf("section %q has unknown parent %q", s.ID, s.Parent)
+		}
+	}
+	return ids, nil
+}
+
+func (ix *Index) checkFiles(sections map[string]bool) error {
+	for i, f := range ix.Files {
+		if i > 0 && f.Path <= ix.Files[i-1].Path {
+			return invalidf("files are not sorted by path at %q", f.Path)
+		}
+		if !sections[f.Section] {
+			return invalidf("file %q has unknown section %q", f.Path, f.Section)
+		}
+	}
+	return nil
+}
+
+func (ix *Index) checkSymbols(sections map[string]bool) (map[string]bool, error) {
+	ids := make(map[string]bool, len(ix.Symbols))
+	for i, s := range ix.Symbols {
+		if i > 0 {
+			switch c := strings.Compare(ix.Symbols[i-1].ID, s.ID); {
+			case c == 0:
+				return nil, invalidf("duplicate symbol id %q", s.ID)
+			case c > 0:
+				return nil, invalidf("symbols are not sorted by id at %q", s.ID)
+			}
+		}
+		if !sections[s.Section] {
+			return nil, invalidf("symbol %q has unknown section %q", s.ID, s.Section)
+		}
+		ids[s.ID] = true
+	}
+	return ids, nil
+}
+
+func (ix *Index) checkCalls(symbols map[string]bool) error {
+	for i, c := range ix.Calls {
+		if !symbols[c.From] || !symbols[c.To] {
+			return invalidf("call %q to %q names an unknown symbol", c.From, c.To)
+		}
+		if i > 0 && cmpCall(ix.Calls[i-1], c) >= 0 {
+			return invalidf("calls are not sorted or not unique at %q to %q", c.From, c.To)
+		}
+	}
+	return nil
+}
+
+func cmpCall(a, b Call) int {
+	return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
+}
+
+// sortBy sorts s in place when needed and reports whether it moved an element.
+func sortBy[T any](s []T, cmpFn func(a, b T) int) bool {
+	if slices.IsSortedFunc(s, cmpFn) {
+		return false
+	}
+	slices.SortStableFunc(s, cmpFn)
+	return true
+}
+
+func orEmpty[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func invalidf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+}
