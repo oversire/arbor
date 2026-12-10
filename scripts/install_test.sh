@@ -105,13 +105,14 @@ start_server() {
   local port_file
   port_file=$(mktemp "$work/port.XXXXXX")
   rm -f "$port_file"
-  python3 -I "$work/server.py" "$1" "$port_file" "$2" &
+  python3 -I "$work/server.py" "$1" "$port_file" "$2" 2>"$port_file.log" &
   server_pids+=("$!")
-  for _ in $(seq 50); do
+  # The first start of python3 on a new CI machine can take many seconds.
+  for _ in $(seq 300); do
     [[ -s $port_file ]] && break
     sleep 0.1
   done
-  [[ -s $port_file ]] || { echo "FAIL server: no port after 5 s" >&2; exit 1; }
+  [[ -s $port_file ]] || { echo "FAIL server: no port after 30 s" >&2; cat "$port_file.log" >&2; exit 1; }
   url=http://127.0.0.1:$(cat "$port_file")/releases
 }
 
@@ -238,7 +239,7 @@ run_wget() {
   local sh_bin=$1 tag=$2 tool path
   if ! command -v wget >/dev/null; then echo "skip wget$tag: wget is missing"; return; fi
   new_case; mkdir -p "$home/tools"
-  for tool in uname tar mktemp chmod mkdir mv cp rm awk grep tr id wget sysctl sha256sum shasum openssl; do
+  for tool in uname tar gzip mktemp chmod mkdir mv cp rm awk grep tr id wget sysctl sha256sum shasum openssl; do
     if path=$(command -v "$tool"); then ln -s "$path" "$home/tools/$tool"; fi
   done
   inst "$sh_bin" PATH="$home/tools"
