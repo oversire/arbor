@@ -73,6 +73,123 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 	return ix, nil
 }
 
+// Overlay makes the index of a tree from the index of an earlier tree and the changed paths.
+// It indexes again each Go package folder that holds a changed Go file. It runs the lens again on all files.
+// A changed go.mod makes it index all Go packages again. The result equals Full on the same tree.
+func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Change) (*Index, error) {
+	all, err := t.Files(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list files: %w", err)
+	}
+	ix := base.Clone()
+	paths := make(map[string]bool, len(changes))
+	for _, c := range changes {
+		paths[c.Path] = true
+	}
+	root := "."
+	if sec, ok := base.Section("."); ok {
+		root = sec.Name
+	}
+	if err := b.overlayFiles(ctx, ix, t, all, paths); err != nil {
+		return nil, err
+	}
+	dirs := b.changedDirs(ix, all, paths)
+	if err := b.overlayGo(ctx, ix, t, all, dirs); err != nil {
+		return nil, err
+	}
+	lens, err := LensFor(ctx, t, root)
+	if err != nil {
+		return nil, err
+	}
+	ix.Lens, ix.CreatedAt = lens.Name(), b.now().UTC()
+	ix.Sections, ix.Files = lens.Assign(ix.Files)
+	b.finish(ix)
+	if err := ix.Validate(); err != nil {
+		return nil, fmt.Errorf("built index: %w", err)
+	}
+	return ix, nil
+}
+
+// overlayFiles replaces the entries of the changed files. A path that the tree no longer lists is gone.
+func (b *Builder) overlayFiles(ctx context.Context, ix *Index, t Tree, all []TreeFile, paths map[string]bool) error {
+	ix.Files = slices.DeleteFunc(ix.Files, func(f File) bool { return paths[f.Path] })
+	var fresh []TreeFile
+	for _, f := range all {
+		if paths[f.Path] {
+			fresh = append(fresh, f)
+		}
+	}
+	described, err := b.describe(ctx, t, fresh)
+	if err != nil {
+		return err
+	}
+	ix.Files = append(ix.Files, described...)
+	slices.SortFunc(ix.Files, func(a, c File) int { return strings.Compare(a.Path, c.Path) })
+	return nil
+}
+
+// changedDirs lists the Go package folders to index again. A changed go.mod gives all folders of the tree and of the index.
+func (b *Builder) changedDirs(ix *Index, all []TreeFile, paths map[string]bool) map[string]bool {
+	dirs := map[string]bool{}
+	everything := false
+	for p := range paths {
+		if path.Base(p) == "go.mod" {
+			everything = true
+		}
+		if b.gox.IsGoFile(p) {
+			dirs[path.Dir(p)] = true
+		}
+	}
+	if everything {
+		for _, d := range b.gox.Dirs(all) {
+			dirs[d] = true
+		}
+		for _, s := range ix.Symbols {
+			dirs[path.Dir(s.File)] = true
+		}
+	}
+	return dirs
+}
+
+// overlayGo drops the symbols of the folders and indexes the folders that still hold Go files.
+func (b *Builder) overlayGo(ctx context.Context, ix *Index, t Tree, all []TreeFile, dirs map[string]bool) error {
+	gone := map[string]bool{}
+	ix.Symbols = slices.DeleteFunc(ix.Symbols, func(s Symbol) bool {
+		if dirs[path.Dir(s.File)] {
+			gone[s.ID] = true
+			return true
+		}
+		return false
+	})
+	ix.Calls = slices.DeleteFunc(ix.Calls, func(c Call) bool { return gone[c.From] })
+	ix.Errors = slices.DeleteFunc(ix.Errors, func(e IndexError) bool { return dirs[path.Dir(e.File)] })
+	present := map[string]bool{}
+	for _, d := range b.gox.Dirs(all) {
+		present[d] = true
+	}
+	var todo []string
+	for d := range dirs {
+		if present[d] {
+			todo = append(todo, d)
+		}
+	}
+	slices.Sort(todo)
+	if len(todo) > 0 {
+		part, err := b.gox.Index(ctx, t, all, todo)
+		if err != nil {
+			return fmt.Errorf("index go: %w", err)
+		}
+		ix.Symbols = append(ix.Symbols, part.Symbols...)
+		ix.Calls = append(ix.Calls, part.Calls...)
+		ix.Errors = append(ix.Errors, part.Errors...)
+	}
+	ix.Indexers = []IndexerInfo{}
+	if len(present) > 0 {
+		ix.Indexers = append(ix.Indexers, IndexerInfo{Lang: "go", Version: GoIndexerVersion})
+	}
+	return nil
+}
+
 func (m *memoTree) Read(ctx context.Context, p string) ([]byte, error) {
 	keep := strings.HasSuffix(p, ".go") || path.Base(p) == "go.mod"
 	if keep {
