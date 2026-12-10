@@ -198,7 +198,13 @@ kbd {
   background: var(--soft);
   border-bottom: 1px solid var(--line);
 }
+.wb-title > * {
+  flex: none;
+}
+/* Only the root path gets smaller when the bar is narrow. */
 .wb-title .root {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 12.5px;
   color: var(--mute);
   white-space: nowrap;
