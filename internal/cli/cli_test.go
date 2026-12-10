@@ -1,0 +1,206 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/oversire/arbor/internal/ops"
+)
+
+type texty struct{ N int }
+
+func (t texty) Text() string { return fmt.Sprintf("n is %d", t.N) }
+
+func TestCLIRun(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		args     []string
+		stdin    string
+		code     int
+		out      []string
+		errOut   []string
+		notInOut []string
+	}{
+		{name: "longest prefix", args: []string{"file", "read", "wt", "a.go"}, out: []string{`"path": "a.go"`, `"worktree": "wt"`}},
+		{name: "shorter name", args: []string{"file"}, out: []string{`"file"`}},
+		{name: "flags mixed", args: []string{"file", "read", "--end-line", "7", "wt", "--ref=a", "a.go"}, out: []string{`"end_line": 7`, `"ref": "a"`, `"path": "a.go"`}},
+		{name: "flag as positional", args: []string{"file", "read", "--path", "p.go", "wt"}, out: []string{`"path": "p.go"`}},
+		{name: "after dashes", args: []string{"file", "read", "wt", "--", "--odd"}, out: []string{`"path": "--odd"`}},
+		{name: "list positional", args: []string{"file", "many", "a", "b", "c"}, out: []string{`"a"`, `"c"`}},
+		{name: "worktree dot", args: []string{"file", "read", ".", "p"}, out: []string{strings.ReplaceAll(cwd, `\`, `\\`)}},
+		{name: "worktree id", args: []string{"file", "read", ".wt/x/cli", "p"}, out: []string{`".wt/x/cli"`}},
+		{name: "worktree relative", args: []string{"file", "read", "../x", "p"}, out: []string{filepath.Dir(cwd)}},
+		{name: "text stdin", args: []string{"note", "text", "--text", "-"}, stdin: "from stdin\n", out: []string{"from stdin"}},
+		{name: "text value", args: []string{"note", "text", "--text", "hello"}, out: []string{`"text": "hello"`}},
+		{name: "text method", args: []string{"note", "show"}, out: []string{"n is 3"}},
+		{name: "text json", args: []string{"note", "show", "--json"}, out: []string{`"N": 3`}},
+		{name: "missing arg", args: []string{"file", "read", "wt"}, code: 1, errOut: []string{"path is required", "Usage: arbor file read"}},
+		{name: "bad enum", args: []string{"file", "read", "wt", "p", "--ref", "z"}, code: 1, errOut: []string{"must be one of"}},
+		{name: "unknown flag", args: []string{"file", "read", "--nope", "x"}, code: 1, errOut: []string{"not defined"}},
+		{name: "extra word", args: []string{"thing", "remove", "a", "b"}, code: 1, errOut: []string{"unexpected argument"}},
+		{name: "needs confirm", args: []string{"thing", "remove", "a"}, code: 2, out: []string{"remove a"}, errOut: []string{"confirmation required", "--yes"}},
+		{name: "confirmed", args: []string{"thing", "remove", "a", "--yes"}, out: []string{`"done": "a"`}},
+		{name: "not found", args: []string{"fail", "missing"}, code: 3, errOut: []string{"it failed"}},
+		{name: "conflict", args: []string{"fail", "clash"}, code: 4, errOut: []string{"conflict"}},
+		{name: "validation", args: []string{"fail", "bad"}, code: 1},
+		{name: "internal", args: []string{"fail", "boom"}, code: 1, errOut: []string{"arbor: it failed: boom"}},
+		{name: "json error", args: []string{"fail", "missing", "--json"}, code: 3, out: []string{`"code": "not_found"`}},
+		{name: "json confirm", args: []string{"thing", "remove", "a", "--json"}, code: 2, out: []string{`"confirm_required"`, `"plan": "remove a"`}},
+		{name: "stream", args: []string{"tick"}, out: []string{"{\"n\":1}\n{\"n\":2}\n"}},
+		{name: "group", args: []string{"note"}, code: 1, errOut: []string{"note show", "note text"}, notInOut: []string{"file read"}},
+		{name: "unknown", args: []string{"nope"}, code: 1, errOut: []string{"unknown command"}},
+		{name: "no args", args: nil, code: 1, errOut: []string{"file read"}},
+		{name: "help", args: []string{"help"}, out: []string{"file read", "Read a file"}},
+		{name: "help flag", args: []string{"--help"}, out: []string{"Commands:"}},
+		{name: "op help", args: []string{"file", "read", "--help"}, out: []string{"Usage: arbor file read WORKTREE PATH", "--end-line", "one of a, b", "the worktree"}},
+		{name: "help op", args: []string{"help", "thing", "remove"}, out: []string{"--yes"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			c := New(testRegistry(t), nil, IO{In: strings.NewReader(tc.stdin), Out: &out, Err: &errOut})
+			if got := c.Run(context.Background(), tc.args); got != tc.code {
+				t.Errorf("exit = %d, want %d\nout: %s\nerr: %s", got, tc.code, &out, &errOut)
+			}
+			for _, want := range tc.out {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("stdout misses %q:\n%s", want, &out)
+				}
+			}
+			for _, want := range tc.errOut {
+				if !strings.Contains(errOut.String(), want) {
+					t.Errorf("stderr misses %q:\n%s", want, &errOut)
+				}
+			}
+			for _, bad := range tc.notInOut {
+				if strings.Contains(errOut.String(), bad) {
+					t.Errorf("stderr has %q:\n%s", bad, &errOut)
+				}
+			}
+		})
+	}
+}
+
+func TestCLIJSONSameAsEncode(t *testing.T) {
+	var out bytes.Buffer
+	c := New(testRegistry(t), nil, IO{Out: &out, Err: &bytes.Buffer{}})
+	if code := c.Run(context.Background(), []string{"file", "read", "wt", "a.go", "--json"}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var want bytes.Buffer
+	if err := ops.Encode(&want, map[string]any{
+		"worktree": "wt", "path": "a.go", "end_line": 0, "ref": "", "paths": []string(nil), "text": "",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want.String() {
+		t.Errorf("--json = %q, want %q", out.String(), want.String())
+	}
+}
+
+func TestCLILocal(t *testing.T) {
+	var out, errOut bytes.Buffer
+	var got []string
+	local := []Local{
+		{Name: "serve", Summary: "Serve it", Usage: "arbor serve [--port N]", Run: func(_ context.Context, args []string) error {
+			got = args
+			return nil
+		}},
+		{Name: "fail", Run: func(context.Context, []string) error { return errors.New("no luck") }},
+		{Name: "helpme", Run: func(context.Context, []string) error { return flag.ErrHelp }},
+	}
+	c := New(testRegistry(t), local, IO{Out: &out, Err: &errOut})
+	ctx := context.Background()
+	if code := c.Run(ctx, []string{"serve", "--port", "1"}); code != 0 || strings.Join(got, " ") != "--port 1" {
+		t.Errorf("serve: code %d, args %v", code, got)
+	}
+	if code := c.Run(ctx, []string{"fail"}); code != 1 || !strings.Contains(errOut.String(), "arbor: no luck") {
+		t.Errorf("fail: code %d, err %q", code, &errOut)
+	}
+	if code := c.Run(ctx, []string{"helpme"}); code != 0 {
+		t.Errorf("helpme: code %d", code)
+	}
+	c.Run(ctx, []string{"help", "serve"})
+	if !strings.Contains(out.String(), "Usage: arbor serve [--port N]") {
+		t.Errorf("help serve: %q", &out)
+	}
+	cmds := strings.Join(c.Commands(), ",")
+	if !strings.Contains(cmds, "serve") || !strings.HasPrefix(cmds, "fail,fail bad") {
+		t.Errorf("Commands = %q", cmds)
+	}
+}
+
+func TestCLIStreamStopsOnCancel(t *testing.T) {
+	reg := ops.NewRegistry()
+	reg.Add(ops.Op{Name: "wait", Kind: ops.Read, Method: "GET", Path: "/v1/wait", Run: func(context.Context, ops.Input) (any, error) {
+		return ops.Stream{C: make(chan any)}, nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := New(reg, nil, IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	if code := c.Run(ctx, []string{"wait"}); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+}
+
+func testRegistry(t *testing.T) *ops.Registry {
+	t.Helper()
+	reg := ops.NewRegistry()
+	echo := func(_ context.Context, in ops.Input) (any, error) {
+		return map[string]any{
+			"worktree": in.String("worktree"), "path": in.String("path"), "end_line": in.Int("end_line"),
+			"ref": in.String("ref"), "paths": in.List("paths"), "text": in.String("text"),
+		}, nil
+	}
+	reg.Add(ops.Op{Name: "file", Summary: "File group op", Kind: ops.Read, Method: "GET", Path: "/v1/file",
+		Run: func(context.Context, ops.Input) (any, error) { return "file", nil }})
+	reg.Add(ops.Op{Name: "file read", Summary: "Read a file", Kind: ops.Read, Method: "GET", Path: "/v1/files", Run: echo, Args: []ops.Arg{
+		{Name: "worktree", Type: ops.TypeWorktree, Required: true, Positional: true, Help: "the worktree"},
+		{Name: "path", Required: true, Positional: true},
+		{Name: "end_line", Type: ops.TypeInt},
+		{Name: "ref", Enum: []string{"a", "b"}},
+	}})
+	reg.Add(ops.Op{Name: "file many", Kind: ops.Read, Method: "GET", Path: "/v1/many", Run: echo, Args: []ops.Arg{
+		{Name: "paths", Type: ops.TypeList, Positional: true},
+	}})
+	reg.Add(ops.Op{Name: "note text", Kind: ops.Write, Method: "POST", Path: "/v1/notes/text", Run: echo, Args: []ops.Arg{
+		{Name: "text", Type: ops.TypeText, Required: true},
+	}})
+	reg.Add(ops.Op{Name: "note show", Summary: "Show a note", Kind: ops.Read, Method: "GET", Path: "/v1/notes", Run: func(context.Context, ops.Input) (any, error) {
+		return texty{N: 3}, nil
+	}})
+	reg.Add(ops.Op{Name: "thing remove", Kind: ops.Destroy, Method: "POST", Path: "/v1/things/remove", Args: []ops.Arg{
+		{Name: "id", Required: true, Positional: true},
+	}, Run: func(_ context.Context, in ops.Input) (any, error) {
+		if !in.Confirmed() {
+			return map[string]string{"plan": "remove " + in.String("id")}, ops.ErrConfirmRequired
+		}
+		return map[string]string{"done": in.String("id")}, nil
+	}})
+	for name, err := range map[string]error{"missing": ops.ErrNotFound, "clash": ops.ErrConflict, "bad": ops.ErrValidation, "boom": errors.New("boom")} {
+		reg.Add(ops.Op{Name: "fail " + name, Kind: ops.Read, Method: "GET", Path: "/v1/fail/" + name,
+			Run: func(context.Context, ops.Input) (any, error) { return nil, fmt.Errorf("it failed: %w", err) }})
+	}
+	reg.Add(ops.Op{Name: "tick", Kind: ops.Read, Method: "GET", Path: "/v1/tick", Run: func(context.Context, ops.Input) (any, error) {
+		ch := make(chan any, 2)
+		ch <- map[string]int{"n": 1}
+		ch <- map[string]int{"n": 2}
+		close(ch)
+		return ops.Stream{C: ch}, nil
+	}})
+	if err := reg.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return reg
+}
