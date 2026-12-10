@@ -175,6 +175,10 @@ func TestTokenTrust(t *testing.T) {
 		t.Errorf("cookie = %+v", c)
 	}
 
+	if rec := send(http.MethodGet, "//evil.test/x?token="+testToken, lan, remote); rec.Header().Get("Location") != "/evil.test/x" {
+		t.Errorf("query token with a // path: Location %q", rec.Header().Get("Location"))
+	}
+
 	rec = send(http.MethodGet, "/", lan, remote, "Cookie", c.String())
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<meta name="arbor-token"`) {
 		t.Errorf("cookie: %d %s", rec.Code, rec.Body)

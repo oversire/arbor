@@ -285,7 +285,7 @@ func TestRemoveGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	prunes := 0
-	for _, c := range e.exec.calls {
+	for _, c := range e.exec.all() {
 		if len(c) >= 2 && c[0] == "worktree" && c[1] == "prune" {
 			prunes++
 		}
@@ -326,7 +326,7 @@ func TestRemoveNoForbiddenGit(t *testing.T) {
 	if _, err := e.planner().Remove(context.Background(), []string{dirty.Dir, local.Dir, gone.Dir}, RemoveOptions{Force: true}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range e.exec.calls {
+	for _, c := range e.exec.all() {
 		line := strings.Join(c, " ")
 		for _, bad := range []string{"push", "reset --hard", " clean", "branch -D", "rm -rf"} {
 			if strings.Contains(" "+line, bad) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,12 +35,22 @@ type env struct {
 // recordExec wraps the git exec and keeps each call.
 type recordExec struct {
 	inner git.Exec
+	mu    sync.Mutex
 	calls [][]string
 }
 
 func (r *recordExec) run(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, []byte, error) {
+	r.mu.Lock()
 	r.calls = append(r.calls, append([]string{}, args...))
+	r.mu.Unlock()
 	return r.inner(ctx, dir, stdin, args...)
+}
+
+// all gives a copy of the calls.
+func (r *recordExec) all() [][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
 }
 
 // add makes a worktree .wt/<name>/r on a new branch of the same name.

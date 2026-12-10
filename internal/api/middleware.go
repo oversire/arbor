@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,8 +84,8 @@ func (s *Server) tokenGate(next http.Handler) http.Handler {
 		if t := q.Get("token"); t != "" && s.goodToken(t) {
 			http.SetCookie(w, &http.Cookie{Name: tokenCookie, Value: s.opts.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			q.Del("token")
-			u := *r.URL
-			u.RawQuery = q.Encode()
+			// A path with a leading "//" is a host to the browser. Keep the redirect on this host.
+			u := url.URL{Path: "/" + strings.TrimLeft(r.URL.Path, "/"), RawQuery: q.Encode()}
 			http.Redirect(w, r, u.RequestURI(), http.StatusFound)
 			return
 		}
