@@ -1,0 +1,27 @@
+Review notes for branch g1.
+- solo @ g1 (base main)
+- other @ main (base main)
+
+Fix each note below. Do not change other code. Run the tests when you are done. If a note is a question, answer it before you change code.
+
+## The whole change (solo)
+- Note [should]: Split this change in two.
+
+## solo/a.txt
+- Lines 2 to 3 [must]: Check the value.
+  It can be empty.
+  `two three`
+- Line 4 [nit]: Rename this name.
+  `four`
+
+## solo/c.txt
+- Note [question]: Why is this file here?
+
+## solo/sub/b.txt
+- Function a#Run (line 2) [should]: Add a test.
+  `b2`
+
+## other/x.go
+- Line 3 [must]: Handle the error.
+  `func X() {}`
+

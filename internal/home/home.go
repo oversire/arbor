@@ -39,3 +39,8 @@ func (h Home) Ensure() error {
 	}
 	return nil
 }
+
+// PromptTemplate gives the path of the template of the review prompt. The file may be absent.
+func (h Home) PromptTemplate() string {
+	return filepath.Join(h.dir, "prompt.md")
+}

@@ -49,12 +49,42 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor map index` | `POST /v1/map/index` | write | Build the code map index of a worktree or a commit |
 | `arbor map outline` | `GET /v1/map/outline` | read | Show the call tree of a symbol, a file or a section |
 | `arbor map show` | `GET /v1/map` | read | Show the sections of a worktree with the change counts |
+| `arbor note add` | `POST /v1/notes/add` | write | Add a review note |
+| `arbor note close` | `POST /v1/notes/close` | write | Close the review round and archive its notes |
+| `arbor note edit` | `POST /v1/notes/edit` | write | Change the kind or the text of a note |
+| `arbor note ls` | `GET /v1/notes` | read | List the review notes of a worktree |
+| `arbor note rm` | `POST /v1/notes/rm` | write | Remove a note |
 | `arbor ops` | `GET /v1/ops` | read | List all operations |
+| `arbor prompt` | `GET /v1/prompt` | read | Make the prompt for an agent from the notes |
 | `arbor repo ls` | `GET /v1/repos` | read | List the repos under the root |
 | `arbor status` | `GET /v1/status` | read | Show the branch, the counts and the base of a worktree |
 | `arbor tree` | `GET /v1/tree` | read | List one folder, with the change marks |
 | `arbor worktree ls` | `GET /v1/worktrees` | read | List the worktrees and groups under the root |
 <!-- ops:end -->
+
+## Review notes and the prompt
+
+Add a note on a line, a file, a function or the whole change. Each note has a kind: `must`, `should`, `question` or `nit`. Arbor keeps the notes in `<git common dir>/arbor/notes/`. Git does not track this folder. After an edit, Arbor finds the lines of a note again. If it cannot, it marks the note "outdated" and keeps it.
+
+```sh
+arbor note add .wt/task/arbor --path internal/x.go --line 46 --end-line 48 --kind should --text "Run VACUUM on a schedule"
+arbor note ls .wt/task/arbor
+arbor prompt .wt/task/arbor | claude -p
+arbor note close .wt/task/arbor    # archive the notes, start the next round
+```
+
+`arbor prompt --scope group` joins the notes of all worktrees of the group. `--kind must` keeps only one kind.
+
+The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/prompt.md`). Without the file, Arbor uses a built-in template. Arbor reads the file on each call. The template is a Go `text/template`. These keys are a contract:
+
+| Key | Meaning |
+| --- | --- |
+| `.Scope`, `.Branch` | `worktree` or `group`, and the branch of the first worktree |
+| `.Worktrees` | the worktrees that have notes |
+| `.ID`, `.Repo`, `.Path`, `.Label`, `.Branch`, `.Base` | of a worktree |
+| `.Files` | the files of a worktree. `.Label` has the `repo/` prefix in the group scope. `.Path` is `""` for the whole change |
+| `.Notes` | the notes of a file, sorted by line, then kind |
+| `.Kind`, `.Text`, `.Code`, `.Symbol`, `.Line`, `.EndLine`, `.Outdated` | of a note. `.Code` is one line. `.Line` is 0 for a file or a change note |
 
 ## Develop
 

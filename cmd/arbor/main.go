@@ -21,6 +21,7 @@ import (
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/ops"
+	"github.com/oversire/arbor/internal/review"
 	"github.com/oversire/arbor/internal/scan"
 )
 
@@ -157,7 +158,12 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.MapOps(cm, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
 	}
+	notes := review.NewNoteStore(a.git, a.files, a.hub, ops.NewCheckoutResolver(a.scan), time.Now)
+	for _, op := range ops.ReviewOps(a.scan, notes, a.home) {
+		a.reg.Add(op)
+	}
 	a.hub.AddSource(a.scan)
+	a.hub.AddSource(notes)
 	a.hub.AddSource(a.files.Source(func(ctx context.Context, id string) (string, error) {
 		wt, err := a.scan.Resolve(ctx, id)
 		return wt.Path, err
