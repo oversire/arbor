@@ -70,6 +70,12 @@ export function EditorBar(): JSX.Element | null {
   const tab = store.activeTab.value
   if (!tab) return null
   const { target } = tab
+  if (target.kind === 'clean')
+    return (
+      <div class="xbar">
+        <span class="crumb">Clean up</span>
+      </div>
+    )
   const diff = target.kind === 'diff'
   const spec = { ...DEFAULT_DIFF, ...target.diff }
   const run = (id: string) =>

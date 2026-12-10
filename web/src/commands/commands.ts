@@ -1,5 +1,6 @@
 import type { Store } from '../state/store'
 import type { Command, Services } from '../workbench/registry'
+import { cleanCommands } from './clean'
 import { diffCommands } from './diffCommands'
 import { editCommands } from './edit'
 import { mapCommands } from './map'
@@ -151,6 +152,7 @@ export function coreCommands(sv: Services): Command[] {
       },
     },
     ...diffCommands(sv),
+    ...cleanCommands(sv),
     ...editCommands(sv),
     ...noteCommands(sv),
     ...mapCommands(sv),

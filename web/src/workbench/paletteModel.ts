@@ -74,7 +74,7 @@ export class PaletteModel {
   // The worktree that the quick open lists: the one of the active tab, else the root of a repo.
   private worktree(): string | undefined {
     const tab = this.store.activeTab.peek()
-    if (tab) return tab.target.worktree
+    if (tab && tab.target.kind !== 'clean') return tab.target.worktree
     return this.store.root.peek()?.kind === 'repo' ? '.' : undefined
   }
 

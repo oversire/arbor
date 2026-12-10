@@ -41,6 +41,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | Command | Route | Kind | Summary |
 | --- | --- | --- | --- |
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
+| `arbor clean plan` | `GET /v1/clean/plan` | read | List the worktrees that are safe to remove, as a dry run |
 | `arbor config get` | `GET /v1/config` | read | Show the settings of Arbor |
 | `arbor config set` | `POST /v1/config/set` | write | Change one setting of Arbor |
 | `arbor diff` | `GET /v1/diff` | read | Show the diff of a worktree against its base |
@@ -63,6 +64,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor status` | `GET /v1/status` | read | Show the branch, the counts and the base of a worktree |
 | `arbor tree` | `GET /v1/tree` | read | List one folder, with the change marks |
 | `arbor worktree ls` | `GET /v1/worktrees` | read | List the worktrees and groups under the root |
+| `arbor worktree remove` | `POST /v1/worktrees/remove` | destroy | Remove worktrees with git worktree remove, and delete their merged branches |
 <!-- ops:end -->
 
 ## Review notes and the prompt

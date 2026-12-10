@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/files"
@@ -159,6 +160,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.EditOps(a.scan, a.files, a.home, a.config) {
+		a.reg.Add(op)
+	}
+	planner := clean.NewPlanner(a.scan, a.git, clean.NewGuard(a.git, time.Now), a.hub, time.Now)
+	for _, op := range ops.CleanOps(planner) {
 		a.reg.Add(op)
 	}
 	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.NewGoIndexer(), time.Now))

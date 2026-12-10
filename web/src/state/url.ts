@@ -35,7 +35,7 @@ export function fromUrl(search: string, hash: string): Partial<State> & { target
   const wt = q.get('wt')
   if (wt === null) return out
   const target: Target = {
-    kind: q.get('kind') === 'diff' ? 'diff' : 'code',
+    kind: kindOf(q.get('kind')),
     worktree: wt,
     path: q.get('f') ?? '',
   }
@@ -47,6 +47,10 @@ export function fromUrl(search: string, hash: string): Partial<State> & { target
   if (diff) target.diff = diff
   out.target = target
   return out
+}
+
+function kindOf(kind: string | null): string {
+  return kind === 'diff' || kind === 'clean' ? kind : 'code'
 }
 
 function diffOf(q: URLSearchParams, kind: string): DiffSpec | undefined {

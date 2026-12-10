@@ -230,6 +230,41 @@ export type FileWritten = {
 // Output of `config get` and `config set`.
 export type Settings = { edit_main: boolean; file: string }
 
+export type CleanSignal = 'main' | 'locked' | 'gone' | 'merged' | 'no_commits' | 'idle' | 'dirty' | 'unpushed'
+
+// One worktree of the clean-up plan. selected is the default choice of the server.
+export type Candidate = {
+  worktree: Worktree
+  signals: CleanSignal[]
+  blocked: boolean
+  needs_force: boolean
+  reasons: string[]
+  ahead: number
+  unpushed: number
+  dirty_files: number
+  last_change: string
+  base: string
+  selected: boolean
+  commands: string[]
+}
+
+// Output of `clean plan`.
+export type CleanPlan = { generated_at: string; idle_days: number; items: Candidate[] }
+
+export type Removed = {
+  path: string
+  branch: string
+  branch_deleted: boolean
+  trash: string
+  warnings: string[]
+}
+
+// Output of `worktree remove` with a confirm.
+export type Removal = { removed: Removed[]; pruned: string[]; group_dirs_removed: string[] }
+
+// Output of `worktree remove` with no confirm: the dry run.
+export type RemovePlan = { worktrees: string[]; commands: string[]; trash: string[] }
+
 // The output type of each op. Each later ticket adds its entries.
 export interface OpOutputs {
   ops: Catalog
@@ -242,6 +277,8 @@ export interface OpOutputs {
   'file write': FileWritten
   'config get': Settings
   'config set': Settings
+  'clean plan': CleanPlan
+  'worktree remove': Removal
   diff: Diff
   status: Status & { worktree: string }
   'note ls': NoteBook

@@ -322,7 +322,7 @@ export class ExplorerModel {
       for (const r of this.rows.value)
         if (r.expanded && r.node.worktree && !r.node.ref) ids.add(r.node.worktree)
       const tab = this.store.activeTab.value
-      if (tab) ids.add(tab.target.worktree)
+      if (tab && tab.target.kind !== 'clean') ids.add(tab.target.worktree)
       return [...ids].sort()
     })
     const stops = [

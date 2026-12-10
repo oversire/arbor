@@ -245,7 +245,7 @@ export function createStore(deps: { storage: Storage }): Store {
 
 export function fromCursor(s: Store): MapFocus | undefined {
   const tab = s.activeTab.value
-  if (!tab) return undefined
+  if (!tab || tab.target.kind === 'clean') return undefined
   const focus: MapFocus = { worktree: tab.target.worktree, path: tab.target.path }
   const line = s.cursor.value?.line ?? tab.target.line
   if (line !== undefined) focus.line = line

@@ -108,7 +108,10 @@ export class NotesModel {
     private readonly store: Store,
     private readonly explorer: Pick<ExplorerModel, 'groupOf'>,
   ) {
-    this.worktree = computed(() => this.store.activeTab.value?.target.worktree)
+    this.worktree = computed(() => {
+      const t = this.store.activeTab.value?.target
+      return t?.kind === 'clean' ? undefined : t?.worktree
+    })
     this.grouped = computed(() => {
       const w = this.worktree.value
       return w !== undefined && this.explorer.groupOf(w).length > 1

@@ -2,12 +2,15 @@ import { render } from 'preact'
 import { ApiClient } from './api/client'
 import { bindKeys, coreCommands } from './commands/commands'
 import { ActiveEditor } from './editors/activeEditor'
+import { cleanPlanKind } from './editors/CleanPlanEditor'
 import { codeKind } from './editors/CodeEditor'
 import { diffKind } from './editors/DiffEditor'
 import { notesExtension } from './editors/notes'
+import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
 import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
+import { CleanView } from './views/CleanView'
 import { codeMapView } from './views/codemap/CodeMapPanel'
 import { MapStatus } from './views/codemap/MapStatus'
 import { MapModel } from './views/codemap/model'
@@ -24,6 +27,7 @@ import { Workbench } from './workbench/Workbench'
 import './workbench.css'
 
 const FILE_ICON = 'M5 3h9l5 5v13H5z M14 3v5h5'
+const CLEAN_ICON = 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5'
 
 async function start(host: HTMLElement): Promise<void> {
   const token = document.querySelector('meta[name="arbor-token"]')?.getAttribute('content') ?? ''
@@ -38,7 +42,8 @@ async function start(host: HTMLElement): Promise<void> {
   const notes = new NotesModel(api, store, explorer)
   const map = new MapModel(api, store, explorer, { storage: localStorage })
   const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
-  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map, edit }
+  const clean = new CleanModel({ api, store })
+  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map, edit, clean }
 
   registry.addView({
     id: 'explorer',
@@ -47,6 +52,14 @@ async function start(host: HTMLElement): Promise<void> {
     icon: FILE_ICON,
     order: 10,
     component: Explorer,
+  })
+  registry.addView({
+    id: 'clean',
+    place: 'side',
+    title: 'Clean up',
+    icon: CLEAN_ICON,
+    order: 20,
+    component: CleanView,
   })
   registry.addView({ id: 'notes', place: 'bottom', title: 'Notes', order: 10, component: NotesPanel })
   registry.addView({ id: 'prompt', place: 'bottom', title: 'Prompt', order: 20, component: PromptPanel })
@@ -57,6 +70,7 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditorExtension(notesExtension((ctx) => notes.bridgeFor(ctx)))
   registry.addEditor(codeKind)
   registry.addEditor(diffKind)
+  registry.addEditor(cleanPlanKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   applyUrl(store, window)

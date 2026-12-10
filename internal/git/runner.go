@@ -169,7 +169,7 @@ func (e *Error) Is(target error) bool {
 	return target == ErrNotRepo && e.Code == 128 && strings.Contains(e.Stderr, "not a git repository")
 }
 
-// check refuses the commands that Arbor never runs: push, clean and reset --hard.
+// check refuses the commands that Arbor never runs: push, clean, reset --hard and branch -D.
 func (c Cmd) check() error {
 	args := c.Args
 	for i := 0; i < len(args); i++ {
@@ -180,7 +180,7 @@ func (c Cmd) check() error {
 		case strings.HasPrefix(a, "-"):
 		default:
 			rest := args[i+1:]
-			if a == "push" || a == "clean" || (a == "reset" && slices.Contains(rest, "--hard")) {
+			if a == "push" || a == "clean" || (a == "reset" && slices.Contains(rest, "--hard")) || (a == "branch" && slices.Contains(rest, "-D")) {
 				return fmt.Errorf("%w: git %s", ErrForbidden, strings.Join(args, " "))
 			}
 			return nil

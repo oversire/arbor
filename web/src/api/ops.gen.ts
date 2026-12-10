@@ -2,6 +2,7 @@
 
 export const OPS = [
   { name: 'branch ls', kind: 'read', method: 'GET', path: '/v1/branches', args: [{ name: 'repo', type: 'worktree', required: false, positional: true }, { name: 'remote', type: 'bool', required: false, positional: false }] },
+  { name: 'clean plan', kind: 'read', method: 'GET', path: '/v1/clean/plan', args: [{ name: 'repo', type: 'string', required: false, positional: false }, { name: 'idle_days', type: 'int', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'config get', kind: 'read', method: 'GET', path: '/v1/config', args: [] },
   { name: 'config set', kind: 'write', method: 'POST', path: '/v1/config/set', args: [{ name: 'key', type: 'string', required: true, positional: true }, { name: 'value', type: 'string', required: true, positional: true }] },
   { name: 'diff', kind: 'read', method: 'GET', path: '/v1/diff', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'mode', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'context', type: 'int', required: false, positional: false }, { name: 'ignore_whitespace', type: 'bool', required: false, positional: false }, { name: 'stat', type: 'bool', required: false, positional: false }] },
@@ -24,12 +25,14 @@ export const OPS = [
   { name: 'status', kind: 'read', method: 'GET', path: '/v1/status', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'tree', kind: 'read', method: 'GET', path: '/v1/tree', args: [{ name: 'worktree', type: 'worktree', required: false, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'changed_only', type: 'bool', required: false, positional: false }] },
   { name: 'worktree ls', kind: 'read', method: 'GET', path: '/v1/worktrees', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }, { name: 'status', type: 'bool', required: false, positional: false }, { name: 'repo', type: 'string', required: false, positional: false }] },
+  { name: 'worktree remove', kind: 'destroy', method: 'POST', path: '/v1/worktrees/remove', args: [{ name: 'worktree', type: 'worktree_list', required: true, positional: true }, { name: 'force', type: 'bool', required: false, positional: false }, { name: 'keep_branch', type: 'bool', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
 ] as const
 
 export type OpName = (typeof OPS)[number]['name']
 
 export interface OpInputs {
   'branch ls': { repo?: string; remote?: boolean }
+  'clean plan': { repo?: string; idle_days?: number; base?: string }
   'config get': Record<string, never>
   'config set': { key: 'edit_main'; value: string }
   'diff': { worktree: string; path?: string; base?: string; mode?: 'all' | 'commits' | 'uncommitted' | 'commit'; commit?: string; ref?: string; context?: number; ignore_whitespace?: boolean; stat?: boolean }
@@ -52,4 +55,5 @@ export interface OpInputs {
   'status': { worktree: string; base?: string }
   'tree': { worktree?: string; path?: string; ref?: string; base?: string; changed_only?: boolean }
   'worktree ls': { fresh?: boolean; status?: boolean; repo?: string }
+  'worktree remove': { worktree: string[]; force?: boolean; keep_branch?: boolean; base?: string }
 }

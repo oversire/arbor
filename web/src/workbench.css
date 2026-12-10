@@ -1339,3 +1339,114 @@ kbd {
   padding: 8px 12px;
   border-top: 1px solid var(--line);
 }
+
+/* clean up */
+.clean {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 16px;
+}
+.clean-bar {
+  margin: 0 0 10px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.ctable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ctable th,
+.ctable td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ctable th {
+  color: var(--mute);
+  font-weight: 600;
+}
+.ctable tr.blocked {
+  color: var(--mute);
+}
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.chip.grn {
+  color: var(--add);
+}
+.chip.org {
+  color: var(--mod);
+}
+.chip.ver {
+  color: var(--ver);
+}
+.chip.sky {
+  color: var(--blu);
+}
+.chip.pur {
+  color: var(--pur);
+}
+.chip.blu {
+  color: var(--blu);
+}
+.chip.mute {
+  color: var(--mute);
+}
+.why {
+  color: var(--mute);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.typed {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.typed-in {
+  display: block;
+  margin-top: 2px;
+  width: 100%;
+  max-width: 320px;
+  font: 13px var(--mono);
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.clean-h {
+  margin: 16px 0 6px;
+  font-size: 13px;
+}
+.clean-pre {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 12.5px / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.clean-act {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cleanv {
+  padding: 8px 12px;
+  font-size: 13px;
+}
