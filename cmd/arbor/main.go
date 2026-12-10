@@ -16,6 +16,7 @@ import (
 
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
+	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/ops"
@@ -39,6 +40,7 @@ type app struct {
 	home   home.Home
 	git    *git.Runner
 	scan   *scan.Service
+	files  *files.Service
 	cfg    config
 	getenv func(string) string
 	browse func(ctx context.Context, url string) error
@@ -138,6 +140,7 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		home:   h,
 		git:    g,
 		scan:   scan.NewService(cfg.root, cfg.depth, g),
+		files:  files.NewService(g, files.DefaultLimits()),
 		cfg:    cfg,
 		getenv: getenv,
 		browse: openBrowser,
@@ -146,9 +149,13 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
 		a.reg.Add(op)
 	}
-	for _, op := range ops.FindOps(a.scan) {
+	for _, op := range ops.FindOps(a.scan, a.files) {
 		a.reg.Add(op)
 	}
 	a.hub.AddSource(a.scan)
+	a.hub.AddSource(a.files.Source(func(ctx context.Context, id string) (string, error) {
+		wt, err := a.scan.Resolve(ctx, id)
+		return wt.Path, err
+	}))
 	return a, nil
 }

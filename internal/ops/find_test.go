@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/git/gittest"
 	"github.com/oversire/arbor/internal/scan"
@@ -26,6 +27,19 @@ func TestFindOps(t *testing.T) {
 		{"worktree ls", map[string]any{"repo": "solo"}, []string{`"worktrees"`, `".wt/g1/solo"`}},
 		{"branch ls", map[string]any{"repo": "solo", "remote": true}, []string{`"branches"`, `"committed_at"`, `"free"`}},
 		{"branch ls", nil, []string{`"ahead"`, `"upstream"`}},
+		{"worktree ls", map[string]any{"status": true, "repo": "solo"}, []string{`"status":{`, `"staged":1`, `"ahead_of_base"`}},
+		{"tree", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"entries"`, `"base":"main"`, `"status":"M"`, `"changed"`}},
+		{"tree", map[string]any{"worktree": ".wt/g1/solo", "changed_only": true}, []string{`"name":"a.txt"`, `"name":"sub"`}},
+		{"tree", map[string]any{"worktree": ".wt/g1/solo", "path": "sub", "ref": "HEAD"}, []string{`"path":"sub/b.txt"`, `"ref":"HEAD"`}},
+		{"tree", nil, []string{`"worktree":""`, `"kind":"repo"`, `"worktree":"solo"`}},
+		{"file ls", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"files":["a.txt"`, `"truncated":false`}},
+		{"file ls", map[string]any{"worktree": ".wt/g1/solo", "ref": "main"}, []string{`"ref":"main"`}},
+		{"file read", map[string]any{"worktree": ".wt/g1/solo", "path": "a.txt"}, []string{`"revision":"sha256:`, `"read_only":false`, `"text":"a changed`}},
+		{"file read", map[string]any{"worktree": "solo", "path": "a.txt"}, []string{`"read_only":true`}},
+		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"merge_base"`, `"hunks":[{`, `"stats"`, `"commits":[{`, `"status":"untracked"`, `"no_newline_old"`}},
+		{"diff", map[string]any{"worktree": ".wt/g1/solo", "mode": "commits", "context": 0}, []string{`"mode":"commits"`, `"path":"c.txt"`}},
+		{"diff", map[string]any{"worktree": ".wt/g1/solo", "stat": true, "ignore_whitespace": true, "base": "main"}, []string{`"files":[`}},
+		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"worktree":".wt/g1/solo"`, `"branch":"g1"`, `"ahead_of_base":1`, `"base":{"ref":"main"`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +81,19 @@ func TestFindOpsErrors(t *testing.T) {
 	}{
 		{"branch ls", map[string]any{"repo": "nope"}},
 		{"worktree ls", map[string]any{"repo": "nope"}},
+		{"tree", map[string]any{"worktree": "nope"}},
+		{"tree", map[string]any{"worktree": "g1-gone"}},
+		{"tree", map[string]any{"worktree": "solo", "path": "nope"}},
+		{"tree", map[string]any{"worktree": "solo", "base": "nope"}},
+		{"file ls", map[string]any{"worktree": "nope"}},
+		{"file ls", map[string]any{"worktree": "solo", "ref": "nope"}},
+		{"file read", map[string]any{"worktree": "nope", "path": "a.txt"}},
+		{"file read", map[string]any{"worktree": "solo", "path": "nope.txt"}},
+		{"file read", map[string]any{"worktree": "solo", "path": "a.txt", "ref": "nope"}},
+		{"diff", map[string]any{"worktree": "nope"}},
+		{"diff", map[string]any{"worktree": "solo", "base": "nope"}},
+		{"status", map[string]any{"worktree": "nope"}},
+		{"status", map[string]any{"worktree": "solo", "base": "nope"}},
 	}
 	for _, tc := range tests {
 		op := byName[tc.name]
@@ -80,14 +107,116 @@ func TestFindOpsErrors(t *testing.T) {
 	}
 }
 
+func TestFindOpsValidation(t *testing.T) {
+	t.Parallel()
+	byName := findOps(t)
+	tests := []struct {
+		name string
+		args map[string]any
+	}{
+		{"file read", map[string]any{"worktree": "solo", "path": "../x"}},
+		{"file read", map[string]any{"worktree": "solo", "path": "/etc/hosts"}},
+		{"file read", map[string]any{"worktree": "solo", "path": "a.txt", "ref": "main", "extra": 1}},
+		{"file read", map[string]any{"worktree": "solo"}},
+		{"file read", map[string]any{"path": "a.txt"}},
+		{"tree", map[string]any{"worktree": "solo", "path": "../x"}},
+		{"tree", map[string]any{"ref": "main"}},
+		{"tree", map[string]any{"path": "../.."}},
+		{"diff", map[string]any{"worktree": "solo", "path": "../x"}},
+		{"diff", map[string]any{"worktree": "solo", "mode": "weird"}},
+		{"diff", map[string]any{"worktree": "solo", "mode": "commit"}},
+		{"diff", map[string]any{"worktree": "solo", "ref": "main", "mode": "commits"}},
+		{"diff", map[string]any{"worktree": "solo", "context": "x"}},
+	}
+	for _, tc := range tests {
+		op := byName[tc.name]
+		in, err := op.Input(tc.args, false)
+		if err == nil {
+			_, err = op.Run(context.Background(), in)
+		}
+		if !errors.Is(err, ErrValidation) || Code(err) != "validation" {
+			t.Errorf("%s %v: err = %v, want validation", tc.name, tc.args, err)
+		}
+	}
+}
+
+func TestFindOpsText(t *testing.T) {
+	t.Parallel()
+	byName := findOps(t)
+	run := func(name string, args map[string]any) string {
+		t.Helper()
+		op := byName[name]
+		in, err := op.Input(args, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := op.Run(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(interface{ Text() string }).Text()
+	}
+	tests := []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"file read", map[string]any{"worktree": ".wt/g1/solo", "path": "a.txt"}, []string{"a changed\n"}},
+		{"file ls", map[string]any{"worktree": ".wt/g1/solo"}, []string{"a.txt\n", "c.txt"}},
+		{"tree", map[string]any{"worktree": ".wt/g1/solo"}, []string{"~1", "sub/", "M  ", "a.txt"}},
+		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{"modified a.txt", "-a\n", "+a changed", "untracked d.txt", "added c.txt"}},
+		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{"g1: 1 ahead of base", "1 staged", "base main ("}},
+		{"worktree ls", map[string]any{"status": true, "repo": "solo"}, []string{"g1: 1 ahead of base"}},
+	}
+	for _, tc := range tests {
+		got := run(tc.name, tc.args)
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s text has no %q:\n%s", tc.name, w, got)
+			}
+		}
+	}
+}
+
+func TestWorktreeStatusIsNotCached(t *testing.T) {
+	t.Parallel()
+	byName := findOps(t)
+	op := byName["worktree ls"]
+	for i, args := range []map[string]any{{"status": true}, {}} {
+		in, err := op.Input(args, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := op.Run(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasStatus := false
+		for _, wt := range out.(WorktreeList).Worktrees {
+			hasStatus = hasStatus || wt.Status != nil
+			if wt.Gone && wt.Status != nil {
+				t.Errorf("gone worktree %s has a status", wt.ID)
+			}
+		}
+		if hasStatus != (i == 0) {
+			t.Errorf("run %d: has status = %v", i, hasStatus)
+		}
+	}
+}
+
 func TestFindErr(t *testing.T) {
 	t.Parallel()
 	other := errors.New("other")
 	if err := findErr(other); !errors.Is(err, other) || errors.Is(err, ErrNotFound) {
 		t.Errorf("other error: %v", err)
 	}
-	for _, in := range []error{scan.ErrNotFound, git.ErrUnknownRev} {
+	for _, in := range []error{scan.ErrNotFound, git.ErrUnknownRev, files.ErrNotFound} {
 		if err := findErr(in); !errors.Is(err, ErrNotFound) || !errors.Is(err, in) {
+			t.Errorf("findErr(%v) = %v", in, err)
+		}
+	}
+	for _, in := range []error{files.ErrBadPath, files.ErrBadQuery} {
+		if err := findErr(in); !errors.Is(err, ErrValidation) || !errors.Is(err, in) {
 			t.Errorf("findErr(%v) = %v", in, err)
 		}
 	}
@@ -102,12 +231,22 @@ func findOps(t *testing.T) map[string]Op {
 	root := filepath.Join(real, "ws")
 	repo := gittest.New(t, filepath.Join(root, "solo"))
 	repo.Write("a.txt", "a\n")
+	repo.Write("sub/b.txt", "b\n")
 	repo.Commit("first")
-	repo.Worktree(filepath.Join(root, ".wt", "g1", "solo"), "g1")
+	g1 := repo.Worktree(filepath.Join(root, ".wt", "g1", "solo"), "g1")
 	repo.Git("branch", "free")
-	sc := scan.NewService(root, 4, gittest.Runner(t))
+	repo.Worktree(filepath.Join(root, "g1-gone"), "g1-gone")
+	repo.Remove(filepath.Join(root, "g1-gone"))
+	g1.Write("c.txt", "c\n")
+	g1.Commit("add c")
+	g1.Write("a.txt", "a changed\n")
+	g1.Git("add", "a.txt")
+	g1.Write("sub/b.txt", "b changed\n")
+	g1.Write("d.txt", "d\n")
+	g := gittest.Runner(t)
+	sc := scan.NewService(root, 4, g)
 	out := map[string]Op{}
-	for _, op := range FindOps(sc) {
+	for _, op := range FindOps(sc, files.NewService(g, files.DefaultLimits())) {
 		out[op.Name] = op
 	}
 	return out

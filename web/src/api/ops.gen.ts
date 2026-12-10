@@ -2,18 +2,28 @@
 
 export const OPS = [
   { name: 'branch ls', kind: 'read', method: 'GET', path: '/v1/branches', args: [{ name: 'repo', type: 'worktree', required: false, positional: true }, { name: 'remote', type: 'bool', required: false, positional: false }] },
+  { name: 'diff', kind: 'read', method: 'GET', path: '/v1/diff', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'mode', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'context', type: 'int', required: false, positional: false }, { name: 'ignore_whitespace', type: 'bool', required: false, positional: false }, { name: 'stat', type: 'bool', required: false, positional: false }] },
   { name: 'events watch', kind: 'read', method: 'GET', path: '/v1/events', args: [{ name: 'worktree', type: 'worktree_list', required: false, positional: false }] },
+  { name: 'file ls', kind: 'read', method: 'GET', path: '/v1/files', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
+  { name: 'file read', kind: 'read', method: 'GET', path: '/v1/file', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
   { name: 'ops', kind: 'read', method: 'GET', path: '/v1/ops', args: [] },
   { name: 'repo ls', kind: 'read', method: 'GET', path: '/v1/repos', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }] },
-  { name: 'worktree ls', kind: 'read', method: 'GET', path: '/v1/worktrees', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }, { name: 'repo', type: 'string', required: false, positional: false }] },
+  { name: 'status', kind: 'read', method: 'GET', path: '/v1/status', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
+  { name: 'tree', kind: 'read', method: 'GET', path: '/v1/tree', args: [{ name: 'worktree', type: 'worktree', required: false, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'changed_only', type: 'bool', required: false, positional: false }] },
+  { name: 'worktree ls', kind: 'read', method: 'GET', path: '/v1/worktrees', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }, { name: 'status', type: 'bool', required: false, positional: false }, { name: 'repo', type: 'string', required: false, positional: false }] },
 ] as const
 
 export type OpName = (typeof OPS)[number]['name']
 
 export interface OpInputs {
   'branch ls': { repo?: string; remote?: boolean }
+  'diff': { worktree: string; path?: string; base?: string; mode?: 'all' | 'commits' | 'uncommitted' | 'commit'; commit?: string; ref?: string; context?: number; ignore_whitespace?: boolean; stat?: boolean }
   'events watch': { worktree?: string[] }
+  'file ls': { worktree: string; ref?: string }
+  'file read': { worktree: string; path: string; ref?: string }
   'ops': Record<string, never>
   'repo ls': { fresh?: boolean }
-  'worktree ls': { fresh?: boolean; repo?: string }
+  'status': { worktree: string; base?: string }
+  'tree': { worktree?: string; path?: string; ref?: string; base?: string; changed_only?: boolean }
+  'worktree ls': { fresh?: boolean; status?: boolean; repo?: string }
 }

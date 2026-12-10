@@ -1,14 +1,20 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
+	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/scan"
 )
@@ -35,10 +41,55 @@ type BranchList struct {
 	Branches []scan.Branch `json:"branches"`
 }
 
-// FindOps gives the ops that find repos, worktrees and branches.
-func FindOps(sc *scan.Service) []Op {
+// TreeResult is the output of `tree`. Worktree is "" for a folder that is not in a checkout.
+type TreeResult struct {
+	Worktree string `json:"worktree"`
+	files.Tree
+}
+
+// FileListResult is the output of `file ls`.
+type FileListResult struct {
+	Worktree string `json:"worktree"`
+	files.FileList
+}
+
+// FileResult is the output of `file read`.
+type FileResult struct {
+	Worktree string `json:"worktree"`
+	files.File
+}
+
+// DiffResult is the output of `diff`.
+type DiffResult struct {
+	Worktree string `json:"worktree"`
+	files.Diff
+}
+
+// StatusResult is the output of `status`.
+type StatusResult struct {
+	Worktree string `json:"worktree"`
+	files.Status
+}
+
+// finder runs the ops that find and read repos, worktrees and files.
+type finder struct {
+	sc  *scan.Service
+	fs  *files.Service
+	log *slog.Logger
+}
+
+// target is a worktree resolved for a read: the checkout, and the base of its repo.
+type target struct {
+	wt       scan.Worktree
+	checkout files.Checkout
+	base     string
+}
+
+// FindOps gives the ops that find repos, worktrees and branches, and read trees, files, diffs and status.
+func FindOps(sc *scan.Service, fs *files.Service) []Op {
+	f := &finder{sc: sc, fs: fs, log: slog.Default().With("source", "ops")}
 	fresh := Arg{Name: "fresh", Type: TypeBool, Help: "scan again, do not use the cache"}
-	return []Op{
+	ops := []Op{
 		{
 			Name: "repo ls", Summary: "List the repos under the root", Kind: Read, Method: http.MethodGet, Path: "/v1/repos",
 			Args: []Arg{fresh},
@@ -52,13 +103,17 @@ func FindOps(sc *scan.Service) []Op {
 		},
 		{
 			Name: "worktree ls", Summary: "List the worktrees and groups under the root", Kind: Read, Method: http.MethodGet, Path: "/v1/worktrees",
-			Args: []Arg{fresh, {Name: "repo", Type: TypeString, Help: "only the worktrees of this repo id"}},
+			Args: []Arg{fresh, {Name: "status", Type: TypeBool, Help: "add the status of each worktree"}, {Name: "repo", Type: TypeString, Help: "only the worktrees of this repo id"}},
 			Run: func(ctx context.Context, in Input) (any, error) {
 				snap, err := sc.Snapshot(ctx, in.Bool("fresh"))
 				if err != nil {
 					return nil, findErr(err)
 				}
-				return worktreeList(snap, in.String("repo"))
+				list, err := worktreeList(snap, in.String("repo"))
+				if err == nil && in.Bool("status") {
+					f.addStatus(ctx, &list)
+				}
+				return list, err
 			},
 		},
 		{
@@ -76,6 +131,198 @@ func FindOps(sc *scan.Service) []Op {
 			},
 		},
 	}
+	return append(ops, f.readOps()...)
+}
+
+// readOps gives the ops that read the trees, the files, the diffs and the status of a worktree.
+func (f *finder) readOps() []Op {
+	worktree := Arg{Name: "worktree", Type: TypeWorktree, Positional: true, Required: true, Help: "worktree id or path"}
+	ref := Arg{Name: "ref", Type: TypeString, Help: "read this ref, not the working tree"}
+	base := Arg{Name: "base", Type: TypeString, Help: "base ref, default the base of the repo"}
+	return []Op{
+		{
+			Name: "tree", Summary: "List one folder, with the change marks", Kind: Read, Method: http.MethodGet, Path: "/v1/tree",
+			Args: []Arg{
+				{Name: "worktree", Type: TypeWorktree, Positional: true, Help: "worktree id or path, default the root folder"},
+				{Name: "path", Type: TypeString, Help: "folder below the worktree, default the top"},
+				ref, base,
+				{Name: "changed_only", Type: TypeBool, Help: "keep only the changed entries"},
+			},
+			Run: f.tree,
+		},
+		{
+			Name: "file ls", Summary: "List the files of a worktree", Kind: Read, Method: http.MethodGet, Path: "/v1/files",
+			Args: []Arg{worktree, ref},
+			Run:  f.fileList,
+		},
+		{
+			Name: "file read", Summary: "Read one file of a worktree", Kind: Read, Method: http.MethodGet, Path: "/v1/file",
+			Args: []Arg{worktree, {Name: "path", Type: TypeString, Positional: true, Required: true, Help: "file path below the worktree"}, ref},
+			Run:  f.fileRead,
+		},
+		{
+			Name: "diff", Summary: "Show the diff of a worktree against its base", Kind: Read, Method: http.MethodGet, Path: "/v1/diff",
+			Args: []Arg{
+				worktree,
+				{Name: "path", Type: TypeString, Help: "only this file or folder"},
+				base,
+				{Name: "mode", Type: TypeString, Default: files.ModeAll, Enum: []string{files.ModeAll, files.ModeCommits, files.ModeUncommitted, files.ModeCommit}, Help: "what to compare"},
+				{Name: "commit", Type: TypeString, Help: "the commit for the mode commit"},
+				{Name: "ref", Type: TypeString, Help: "compare the base with this ref, not the working tree (mode all)"},
+				{Name: "context", Type: TypeInt, Default: "3", Help: "context lines around a change"},
+				{Name: "ignore_whitespace", Type: TypeBool, Help: "ignore changes of white space"},
+				{Name: "stat", Type: TypeBool, Help: "give the files and the counts, no hunks"},
+			},
+			Run: f.diff,
+		},
+		{
+			Name: "status", Summary: "Show the branch, the counts and the base of a worktree", Kind: Read, Method: http.MethodGet, Path: "/v1/status",
+			Args: []Arg{worktree, base},
+			Run:  f.status,
+		},
+	}
+}
+
+// target resolves a worktree id or path. A worktree with no folder cannot be read.
+func (f *finder) target(ctx context.Context, id, ref string) (target, error) {
+	wt, err := f.sc.Resolve(ctx, id)
+	if err != nil {
+		return target{}, findErr(err)
+	}
+	if wt.Gone {
+		return target{}, fmt.Errorf("%w: the folder of worktree %s is gone", ErrNotFound, wt.ID)
+	}
+	snap, err := f.sc.Snapshot(ctx, false)
+	if err != nil {
+		return target{}, findErr(err)
+	}
+	t := target{wt: wt, checkout: files.Checkout{Dir: wt.Path, Ref: ref, Main: wt.Main}}
+	for _, r := range snap.Repos {
+		if r.ID == wt.Repo {
+			t.base = r.Base
+		}
+	}
+	return t, nil
+}
+
+func (f *finder) tree(ctx context.Context, in Input) (any, error) {
+	q := files.TreeQuery{Path: in.String("path"), Base: in.String("base"), ChangedOnly: in.Bool("changed_only")}
+	if !in.Has("worktree") {
+		return f.plainTree(ctx, in, q)
+	}
+	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
+	if err != nil {
+		return nil, err
+	}
+	q.Base = cmp.Or(q.Base, t.base)
+	tree, err := f.fs.Tree(ctx, t.checkout, q)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return TreeResult{Worktree: t.wt.ID, Tree: tree}, nil
+}
+
+// plainTree lists a folder of the root. A repo or a worktree entry gets its worktree id.
+func (f *finder) plainTree(ctx context.Context, in Input, q files.TreeQuery) (any, error) {
+	if in.String("ref") != "" || in.String("base") != "" {
+		return nil, fmt.Errorf("%w: ref and base need a worktree", ErrValidation)
+	}
+	snap, err := f.sc.Snapshot(ctx, false)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	q.Plain = true
+	tree, err := f.fs.Tree(ctx, files.Checkout{Dir: snap.Root}, q)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	ids := make(map[string]string, len(snap.Worktrees))
+	for _, wt := range snap.Worktrees {
+		ids[wt.Path] = wt.ID
+	}
+	for i, e := range tree.Entries {
+		if e.Kind == files.KindRepo || e.Kind == files.KindWorktree {
+			tree.Entries[i].Worktree = ids[filepath.Join(snap.Root, filepath.FromSlash(e.Path))]
+		}
+	}
+	return TreeResult{Tree: tree}, nil
+}
+
+func (f *finder) fileList(ctx context.Context, in Input) (any, error) {
+	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
+	if err != nil {
+		return nil, err
+	}
+	list, err := f.fs.List(ctx, t.checkout)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return FileListResult{Worktree: t.wt.ID, FileList: list}, nil
+}
+
+func (f *finder) fileRead(ctx context.Context, in Input) (any, error) {
+	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
+	if err != nil {
+		return nil, err
+	}
+	file, err := f.fs.Read(ctx, t.checkout, in.String("path"))
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return FileResult{Worktree: t.wt.ID, File: file}, nil
+}
+
+func (f *finder) diff(ctx context.Context, in Input) (any, error) {
+	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
+	if err != nil {
+		return nil, err
+	}
+	q := files.DiffQuery{
+		Base: in.String("base"), Mode: in.String("mode"), Commit: in.String("commit"), Path: in.String("path"),
+		Context: in.Int("context"), IgnoreWhitespace: in.Bool("ignore_whitespace"), Stat: in.Bool("stat"),
+	}
+	d, err := f.fs.Diff(ctx, t.checkout, q, t.base)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return DiffResult{Worktree: t.wt.ID, Diff: d}, nil
+}
+
+func (f *finder) status(ctx context.Context, in Input) (any, error) {
+	t, err := f.target(ctx, in.String("worktree"), "")
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.fs.Status(ctx, t.checkout, in.String("base"), t.base)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return StatusResult{Worktree: t.wt.ID, Status: st}, nil
+}
+
+// addStatus fills the status of each worktree that is not gone. A worktree that fails keeps no status.
+func (f *finder) addStatus(ctx context.Context, list *WorktreeList) {
+	bases := make(map[string]string, len(list.Repos))
+	for _, r := range list.Repos {
+		bases[r.ID] = r.Base
+	}
+	list.Worktrees = slices.Clone(list.Worktrees) // the snapshot is shared
+	var wg sync.WaitGroup
+	for i := range list.Worktrees {
+		wt := &list.Worktrees[i]
+		if wt.Gone {
+			continue
+		}
+		wg.Go(func() {
+			st, err := f.fs.Status(ctx, files.Checkout{Dir: wt.Path, Main: wt.Main}, "", bases[wt.Repo])
+			if err != nil {
+				f.log.Warn("status failed", "worktree", wt.ID, "err", err)
+				return
+			}
+			wt.Status = &st
+		})
+	}
+	wg.Wait()
 }
 
 // worktreeList makes the output of `worktree ls`. repo "" keeps all repos.
@@ -115,10 +362,13 @@ func worktreeList(snap *scan.Snapshot, repo string) (WorktreeList, error) {
 	return out, nil
 }
 
-// findErr maps the errors of the find services to the errors of ops.
+// findErr maps the errors of the find and file services to the errors of ops.
 func findErr(err error) error {
-	if errors.Is(err, scan.ErrNotFound) || errors.Is(err, git.ErrUnknownRev) {
+	switch {
+	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)
+	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery):
+		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return err
 }
@@ -156,8 +406,90 @@ func (l WorktreeList) Text() string {
 				flags = append(flags, f.name)
 			}
 		}
-		return []string{wt.ID, branch, strings.Join(flags, ",")}
+		row := []string{wt.ID, branch, strings.Join(flags, ",")}
+		if st := wt.Status; st != nil {
+			row = append(row, st.Text())
+		}
+		return row
 	})
+}
+
+// Text prints one line for each entry: the mark, the path and the flags.
+func (r TreeResult) Text() string {
+	return table(len(r.Entries), func(i int) []string {
+		e := r.Entries[i]
+		mark, name, flags := e.Status, e.Path, []string{}
+		if e.Changed > 0 {
+			mark = fmt.Sprintf("~%d", e.Changed)
+		}
+		switch e.Kind {
+		case files.KindFile:
+		case files.KindSymlink:
+			flags = append(flags, e.Kind)
+		case files.KindDir:
+			name += "/"
+		default:
+			name += "/"
+			flags = append(flags, e.Kind)
+		}
+		if e.Ignored {
+			flags = append(flags, "ignored")
+		}
+		return []string{mark, name, strings.Join(flags, ",")}
+	})
+}
+
+// Text prints one path for each line.
+func (r FileListResult) Text() string {
+	text := strings.Join(r.Files, "\n")
+	if r.Truncated {
+		text += "\n(the list is cut)"
+	}
+	return text
+}
+
+// Text prints the content of the file. A binary or a large file gives one line about it.
+func (r FileResult) Text() string {
+	switch {
+	case r.Binary:
+		return fmt.Sprintf("(binary file, %d bytes)", r.Size)
+	case r.TooLarge:
+		return fmt.Sprintf("(file too large, %d bytes)", r.Size)
+	}
+	return r.File.Text
+}
+
+// Text prints the diff in the unified form, with a summary line first.
+func (r DiffResult) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s..%s, %d files, +%d -%d\n", r.Mode, short(r.From), short(r.To), r.Stats.Files, r.Stats.Additions, r.Stats.Deletions)
+	for _, f := range r.Files {
+		fmt.Fprintf(&b, "\n%s %s +%d -%d", f.Status, f.Path, f.Additions, f.Deletions)
+		if f.OldPath != "" {
+			fmt.Fprintf(&b, " (from %s)", f.OldPath)
+		}
+		switch {
+		case f.Binary:
+			b.WriteString(" (binary)")
+		case f.Truncated:
+			b.WriteString(" (cut: too many lines)")
+		case f.Generated:
+			b.WriteString(" (generated)")
+		}
+		b.WriteString("\n")
+		for _, h := range f.Hunks {
+			fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@ %s\n", h.OldStart, h.OldLines, h.NewStart, h.NewLines, h.Section)
+			for _, l := range h.Lines {
+				b.WriteString(map[string]string{"add": "+", "del": "-", "context": " "}[l.Kind] + l.Text + "\n")
+			}
+		}
+	}
+	return b.String()
+}
+
+// Text prints the status in one block of lines.
+func (r StatusResult) Text() string {
+	return r.Status.Text() + "\nbase " + r.Base.Ref + " (" + short(r.Base.MergeBase) + ")"
 }
 
 // Text prints one line for each branch.
@@ -168,12 +500,17 @@ func (l BranchList) Text() string {
 	})
 }
 
+// short cuts a sha to 8 characters.
+func short(sha string) string {
+	return sha[:min(len(sha), 8)]
+}
+
 // table prints n rows as aligned columns.
 func table(n int, row func(i int) []string) string {
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	for i := range n {
-		fmt.Fprintln(w, strings.Join(row(i), "\t"))
+		fmt.Fprintln(w, strings.TrimRight(strings.Join(row(i), "\t"), "\t "))
 	}
 	w.Flush() //nolint:errcheck // a strings.Builder never fails
 	return b.String()

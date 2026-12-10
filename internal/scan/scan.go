@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 )
 
@@ -47,6 +48,8 @@ type Worktree struct {
 	Prunable   bool   `json:"prunable"`
 	Gone       bool   `json:"gone"`
 	Inside     bool   `json:"inside"`
+
+	Status *files.Status `json:"status,omitempty"`
 }
 
 // Group is a folder `.wt/<group>/` with worktrees. Branch is "" when the branches differ.
