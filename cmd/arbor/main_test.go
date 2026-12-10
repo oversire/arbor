@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,7 +23,12 @@ import (
 
 var update = flag.Bool("update", false, "rewrite web/src/api/ops.gen.ts")
 
-const genPath = "../../web/src/api/ops.gen.ts"
+const (
+	genPath    = "../../web/src/api/ops.gen.ts"
+	readmePath = "../../README.md"
+	opsStart   = "<!-- ops:start -->"
+	opsEnd     = "<!-- ops:end -->"
+)
 
 // syncBuffer is a bytes.Buffer that a test and a goroutine can use at the same time.
 type syncBuffer struct {
@@ -123,6 +129,32 @@ func TestOpsGenTS(t *testing.T) {
 	}
 	if string(want) != got {
 		t.Error("web/src/api/ops.gen.ts is stale. Run: go test ./cmd/arbor -run TestOpsGenTS -update")
+	}
+}
+
+func TestReadmeOps(t *testing.T) {
+	a := testApp(t)
+	want := opsTable(a)
+	readme, err := os.ReadFile(readmePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(readme)
+	start := strings.Index(text, opsStart)
+	end := strings.Index(text, opsEnd)
+	if start < 0 || end < start {
+		t.Fatalf("README.md needs %s and %s around the command table", opsStart, opsEnd)
+	}
+	from := start + len(opsStart) + 1
+	if *update {
+		text = text[:from] + "\n" + want + text[end:]
+		if err := os.WriteFile(readmePath, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if got := strings.TrimPrefix(text[from:end], "\n"); got != want {
+		t.Errorf("the command table in README.md is stale. Run: go test ./cmd/arbor -run TestReadmeOps -update\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -252,6 +284,16 @@ func TestServe(t *testing.T) {
 			t.Fatal("serve does not stop")
 		}
 	}
+}
+
+// opsTable renders one row for each op: command, route, kind and summary.
+func opsTable(a *app) string {
+	var b strings.Builder
+	b.WriteString("| Command | Route | Kind | Summary |\n| --- | --- | --- | --- |\n")
+	for _, op := range a.reg.All() {
+		fmt.Fprintf(&b, "| `arbor %s` | `%s %s` | %s | %s |\n", op.Name, op.Method, op.Path, op.Kind, op.Summary)
+	}
+	return b.String()
 }
 
 func testEnv(t *testing.T) (root string, getenv func(string) string) {
