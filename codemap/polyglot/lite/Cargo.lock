@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "polyglot-lite"
-version = "0.14.5"
+version = "0.14.5+lite.1"
 dependencies = [
  "polyglot-sql",
  "serde_json",

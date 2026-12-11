@@ -1,6 +1,6 @@
 [package]
 name = "polyglot-lite"
-version = "0.14.5"
+version = "0.14.5+lite.1"
 edition = "2021"
 publish = false
 
@@ -24,7 +24,7 @@ polyglot-sql = { version = "=0.14.5", default-features = false, features = [
 serde_json = "1"
 
 [profile.release]
-opt-level = "z"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "unwind"

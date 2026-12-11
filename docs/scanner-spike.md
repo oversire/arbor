@@ -112,7 +112,7 @@ Result: **Go**. The fallback (a small lexer) is not needed.
 | Slim crate, opt-level `z` (all 8 dialects) | 5.6 MB | 6.4 MB | 9.3 MB | 3.2 MB |
 | Slim crate, opt-level 3 | 17 MB | not built | not built | 5.5 MB |
 
-The slim crate is `codemap/internal/spike/polyglot-lite/`. It pins `polyglot-sql =0.14.5` with `default-features = false`, the features `semantic`, `generate` and `stacker`, and 8 dialects. It exports the four symbols with the `polyglot_result_t` layout of upstream.
+The slim crate was `codemap/internal/spike/polyglot-lite/`. It is now `codemap/polyglot/lite/`. It pins `polyglot-sql =0.14.5` with `default-features = false`, the features `semantic`, `generate` and `stacker`, and 8 dialects. It exports the four symbols with the `polyglot_result_t` layout of upstream.
 
 The output of the slim crate equals the output of the upstream library. `scanspike explain -raw` gave a byte-equal result for all 22 example queries, for opt-level `z` and 3.
 
@@ -316,4 +316,4 @@ CGO_ENABLED=0 go build -o scanspike ./cmd/scanspike
 ./scanspike corpus -lang ts -files 2000 <dir>            # generated corpus
 ```
 
-The slim crate builds with `cargo build --release` in `codemap/internal/spike/polyglot-lite`. Set `CARGO_TARGET_DIR` to a cache folder. Set `CARGO_PROFILE_RELEASE_OPT_LEVEL=3` for opt-level 3.
+The slim crate is in `codemap/polyglot/lite`. Build it with `scripts/polyglot.sh build GOOS/GOARCH`. Opt-level 3 is now the default of the crate.
