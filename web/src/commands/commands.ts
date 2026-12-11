@@ -43,7 +43,8 @@ export function formatKeys(keys: string, mac: boolean): string {
   const names = mac
     ? { Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃', Meta: '⌘' }
     : { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Ctrl: 'Ctrl', Meta: 'Meta' }
-  const parts = keys.split('+').map((p) => names[p as keyof typeof names] ?? p.toUpperCase())
+  const all: Record<string, string> = { ...names, ArrowLeft: '←', ArrowRight: '→' }
+  const parts = keys.split('+').map((p) => all[p] ?? p.toUpperCase())
   return parts.join(mac ? '' : '+')
 }
 
@@ -206,14 +207,26 @@ function isEditable(t: EventTarget | null): boolean {
   )
 }
 
-// Runs the command of each key. In an editable field, only a command with Mod runs.
+// Tells if a key spec of a command can run at the target. In an editable field, only a key with Mod runs.
+export function keyAllowed(
+  spec: string,
+  c: Pick<Command, 'outsideEditor'>,
+  at: { editable: boolean; editor: boolean },
+): boolean {
+  if (at.editable && !spec.includes('Mod')) return false
+  if (c.outsideEditor && at.editor) return false
+  return true
+}
+
+// Runs the command of each key.
 export function bindKeys(win: Window, sv: Services): () => void {
   const mac = /Mac|iPhone|iPad/.test(win.navigator.platform)
   const onKey = (e: KeyboardEvent) => {
     const editable = isEditable(e.target)
+    const editor = e.target instanceof Element && e.target.closest('.cm-editor') !== null
     for (const c of sv.registry.commands()) {
       if (!c.keys || (c.when && !c.when(sv.store))) continue
-      const hit = keySpecs(c.keys).some((k) => (!editable || k.includes('Mod')) && matchKeys(e, k, mac))
+      const hit = keySpecs(c.keys).some((k) => keyAllowed(k, c, { editable, editor }) && matchKeys(e, k, mac))
       if (!hit) continue
       e.preventDefault()
       void c.run(sv.store)

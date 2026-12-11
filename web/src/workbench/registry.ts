@@ -40,6 +40,8 @@ export interface Command {
   title: string
   keys?: string
   op?: OpName
+  // The keys do not run in a code editor, where the editor uses the same keys.
+  outsideEditor?: boolean
   when?(s: Store): boolean
   run(s: Store): void | Promise<void>
 }

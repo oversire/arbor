@@ -1,12 +1,14 @@
 import type { JSX } from 'preact'
 import { useServices } from '../../workbench/registry'
 import { FollowButton } from './FollowButton'
+import { HistoryButtons } from './HistoryButtons'
 
-// The controls in the head of the panel: open in a tab, Follow or Pinned, and hide.
+// The controls in the head of the panel: back and forward, open in a tab, Follow or Pinned, and hide.
 export function CodeMapActions(): JSX.Element {
   const { map, store } = useServices()
   return (
     <>
+      <HistoryButtons />
       <button
         type="button"
         class="xi"

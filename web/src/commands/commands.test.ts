@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { OPS } from '../api/ops.gen'
 import { createStore } from '../state/store'
+import { MapHistory } from '../views/codemap/history'
 import type { Command, Services } from '../workbench/registry'
-import { coreCommands, formatKeys, keySpecs, matchKeys, rank, rankCommands } from './commands'
+import { coreCommands, formatKeys, keyAllowed, keySpecs, matchKeys, rank, rankCommands } from './commands'
 import { diffCommands, neighbor } from './diffCommands'
+import { BACK_KEYS, FORWARD_KEYS, mapCommands } from './map'
 
 const ev = (
   o: Partial<Record<'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', string | boolean>>,
@@ -38,6 +40,10 @@ describe('matchKeys', () => {
     expect(matchKeys(ev({ key: '‘', code: 'BracketRight', altKey: true }), 'Alt+]', true)).toBe(true)
     expect(matchKeys(ev({ key: 'Σ', code: 'KeyW', altKey: true }), 'Alt+W', true)).toBe(true)
   })
+  it('matches Alt and an arrow key', () => {
+    expect(matchKeys(ev({ key: 'ArrowLeft', altKey: true }), 'Alt+ArrowLeft', true)).toBe(true)
+    expect(matchKeys(ev({ key: 'ArrowLeft' }), 'Alt+ArrowLeft', true)).toBe(false)
+  })
 })
 
 describe('formatKeys', () => {
@@ -45,6 +51,26 @@ describe('formatKeys', () => {
     expect(formatKeys('Mod+Alt+B', true)).toBe('⌘⌥B')
     expect(formatKeys('Mod+K', false)).toBe('Ctrl+K')
     expect(formatKeys('?', false)).toBe('?')
+  })
+  it('writes the arrow keys as arrows', () => {
+    expect(formatKeys('Alt+ArrowLeft', true)).toBe('⌥←')
+    expect(formatKeys('Alt+ArrowLeft', false)).toBe('Alt+←')
+    expect(formatKeys('Alt+ArrowRight', false)).toBe('Alt+→')
+  })
+})
+
+describe('keyAllowed', () => {
+  const plain = {}
+  const outside = { outsideEditor: true }
+  it('keeps a command with outsideEditor out of a code editor', () => {
+    expect(keyAllowed('Alt+ArrowLeft', outside, { editable: false, editor: true })).toBe(false)
+    expect(keyAllowed('Alt+ArrowLeft', outside, { editable: false, editor: false })).toBe(true)
+    expect(keyAllowed('Alt+]', plain, { editable: false, editor: true })).toBe(true)
+  })
+  it('runs only a key with Mod in an editable field', () => {
+    expect(keyAllowed('c', plain, { editable: true, editor: false })).toBe(false)
+    expect(keyAllowed('Mod+K', plain, { editable: true, editor: true })).toBe(true)
+    expect(keyAllowed('Mod+K', outside, { editable: true, editor: true })).toBe(false)
   })
 })
 
@@ -85,6 +111,31 @@ describe('coreCommands', () => {
     expect(new Set(list.map((c) => c.id)).size).toBe(list.length)
     const keys = list.flatMap((c) => (c.keys ? [c.keys] : []))
     expect(new Set(keys).size).toBe(keys.length)
+  })
+})
+
+describe('map history commands', () => {
+  const history = new MapHistory<string>((a, b) => a === b)
+  const list = mapCommands({ map: { history } } as unknown as Services)
+  const store = createStore({
+    storage: { getItem: () => null, setItem: () => undefined } as unknown as Storage,
+  })
+  it('has map.back and map.forward on Alt+Left and Alt+Right', () => {
+    const back = list.find((c) => c.id === 'map.back')
+    const forward = list.find((c) => c.id === 'map.forward')
+    expect(back?.keys).toBe(BACK_KEYS)
+    expect(forward?.keys).toBe(FORWARD_KEYS)
+    expect(BACK_KEYS).toBe('Alt+ArrowLeft')
+    expect(FORWARD_KEYS).toBe('Alt+ArrowRight')
+    expect(back?.outsideEditor && forward?.outsideEditor).toBe(true)
+    expect(back?.op).toBeUndefined()
+    expect(back?.when?.(store)).toBe(false)
+    expect(forward?.when?.(store)).toBe(false)
+    history.push('a')
+    history.push('b')
+    expect(back?.when?.(store)).toBe(true)
+    history.back()
+    expect(forward?.when?.(store)).toBe(true)
   })
 })
 

@@ -17,6 +17,9 @@ const PRESETS: { preset: PresetName; title: string }[] = [
   { preset: 'none', title: 'Code map: show no mark kind' },
 ]
 
+export const BACK_KEYS = 'Alt+ArrowLeft'
+export const FORWARD_KEYS = 'Alt+ArrowRight'
+
 // The commands of the code map. Each one that reads or writes data names its op.
 export function mapCommands(sv: Services): Command[] {
   const { map, store, api } = sv
@@ -28,6 +31,22 @@ export function mapCommands(sv: Services): Command[] {
   return [
     { id: 'map.toggle', title: 'Show or hide the code map', run: (s) => s.toggle('right') },
     { id: 'map.follow', title: 'Follow the editor or pin the map', run: () => map.toggleFollow() },
+    {
+      id: 'map.back',
+      title: 'Code map: go back',
+      keys: BACK_KEYS,
+      outsideEditor: true,
+      when: () => map.history.canBack.value,
+      run: () => map.back(),
+    },
+    {
+      id: 'map.forward',
+      title: 'Code map: go forward',
+      keys: FORWARD_KEYS,
+      outsideEditor: true,
+      when: () => map.history.canForward.value,
+      run: () => map.forward(),
+    },
     ...SCOPES.map<Command>(({ scope, title }) => ({
       id: `map.scope.${scope}`,
       title,
