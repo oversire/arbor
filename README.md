@@ -166,6 +166,7 @@ mise trust && mise install
 cd web && npm ci && npm run build && cd ..
 go build ./cmd/arbor
 scripts/lint.sh
+scripts/bench-compare.sh main HEAD   # compare the codemap benchmarks of two commits
 ```
 
 Read `CLAUDE.md` for the code rules.
