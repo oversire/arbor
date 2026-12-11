@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,39 @@ func TestHomeNew(t *testing.T) {
 			}
 			if h.Dir() != tc.want {
 				t.Errorf("Dir = %q, want %q", h.Dir(), tc.want)
+			}
+		})
+	}
+}
+
+func TestHomeCacheDir(t *testing.T) {
+	t.Parallel()
+	def := "/h/.cache/arbor"
+	if runtime.GOOS == "darwin" {
+		def = "/h/Library/Caches/arbor"
+	}
+	tests := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"ARBOR_HOME", map[string]string{"ARBOR_HOME": "/a", "HOME": "/h", "XDG_CACHE_HOME": "/x"}, "/a/cache"},
+		{"XDG absolute", map[string]string{"HOME": "/h", "XDG_CACHE_HOME": "/x"}, "/x/arbor"},
+		{"XDG relative", map[string]string{"HOME": "/h", "XDG_CACHE_HOME": "x"}, def},
+		{"default", map[string]string{"HOME": "/h"}, def},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h, err := home.New(func(k string) string { return tc.env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h.CacheDir() != tc.want {
+				t.Errorf("CacheDir = %q, want %q", h.CacheDir(), tc.want)
+			}
+			if want := filepath.Join(tc.want, "lib"); h.LibDir() != want {
+				t.Errorf("LibDir = %q, want %q", h.LibDir(), want)
 			}
 		})
 	}
