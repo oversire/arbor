@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -469,6 +470,44 @@ func TestBuilderFreshAnalyzer(t *testing.T) {
 		t.Error("a builder with no analyzer must find both fresh")
 	}
 }
+
+func TestMemoTreeOutside(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "x.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dt, err := NewDirTree(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dt.Close()
+	ctx := context.Background()
+	var tree Tree = &memoTree{Tree: dt, keep: map[string]bool{}, memo: map[string][]byte{}}
+	o, ok := tree.(Outside)
+	if !ok {
+		t.Fatal("memoTree is not an Outside")
+	}
+	if b, err := o.ReadOutside(ctx, "x.txt"); err != nil || string(b) != "x" {
+		t.Errorf("ReadOutside = %q, %v", b, err)
+	}
+	if files, err := o.ListOutside(ctx, "."); err != nil || len(files) != 1 {
+		t.Errorf("ListOutside = %+v, %v", files, err)
+	}
+	plain := &memoTree{Tree: plainTree{dt}, keep: map[string]bool{}, memo: map[string][]byte{}}
+	if _, err := plain.ReadOutside(ctx, "x.txt"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ReadOutside with no Outside = %v, want ErrNotFound", err)
+	}
+	if files, err := plain.ListOutside(ctx, "."); err != nil || len(files) != 0 {
+		t.Errorf("ListOutside with no Outside = %+v, %v", files, err)
+	}
+}
+
+// plainTree hides the Outside methods of a tree.
+type plainTree struct{ t Tree }
+
+func (p plainTree) Files(ctx context.Context) ([]TreeFile, error)      { return p.t.Files(ctx) }
+func (p plainTree) Read(ctx context.Context, n string) ([]byte, error) { return p.t.Read(ctx, n) }
 
 func fixedNow() time.Time { return time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC) }
 

@@ -149,7 +149,9 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 	if err := b.analyzeQueries(ctx, ix, part.Queries); err != nil {
 		return nil, err
 	}
-	ix.Indexers = b.indexersOf(claims)
+	if ix.Indexers, err = b.indexersOf(ctx, mt, claims); err != nil {
+		return nil, err
+	}
 	ix.Sections, ix.Files = lens.Assign(described)
 	b.finish(ix)
 	if err := ix.Validate(); err != nil {
@@ -193,7 +195,9 @@ func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Ch
 	if err := b.analyzeQueries(ctx, ix, queries); err != nil {
 		return nil, err
 	}
-	ix.Indexers = b.indexersOf(cur)
+	if ix.Indexers, err = b.indexersOf(ctx, t, cur); err != nil {
+		return nil, err
+	}
 	lens, err := LensFor(ctx, t, root)
 	if err != nil {
 		return nil, err
@@ -564,6 +568,22 @@ func (m *memoTree) Read(ctx context.Context, p string) ([]byte, error) {
 	return b, err
 }
 
+// ReadOutside forwards to the inner tree when it reads files outside the tree. Else it gives ErrNotFound.
+func (m *memoTree) ReadOutside(ctx context.Context, p string) ([]byte, error) {
+	if o, ok := m.Tree.(Outside); ok {
+		return o.ReadOutside(ctx, p)
+	}
+	return nil, fmt.Errorf("%w: %s outside the tree", ErrNotFound, p)
+}
+
+// ListOutside forwards to the inner tree when it reads files outside the tree. Else it gives no files.
+func (m *memoTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, error) {
+	if o, ok := m.Tree.(Outside); ok {
+		return o.ListOutside(ctx, dir)
+	}
+	return nil, nil
+}
+
 func newPartCache(limit int) *partCache {
 	return &partCache{limit: limit, order: list.New(), items: map[string]*list.Element{}}
 }
@@ -627,7 +647,8 @@ func addedOrDeleted(old, cur []claimed, paths map[string]bool) bool {
 
 // indexersOf gives one IndexerInfo for each front end with units, sorted by lang. A front end that makes queries
 // gets the Analyzer value of the analyzer. Call it after analyzeQueries: a failed load in this build gives none.
-func (b *Builder) indexersOf(claims []claimed) []IndexerInfo {
+// A DialectSource gives the dialect of its files. Only a tree error or ctx gives an error.
+func (b *Builder) indexersOf(ctx context.Context, t Tree, claims []claimed) ([]IndexerInfo, error) {
 	out := []IndexerInfo{}
 	for _, c := range claims {
 		if len(c.units) == 0 {
@@ -640,10 +661,17 @@ func (b *Builder) indexersOf(claims []claimed) []IndexerInfo {
 		if b.queries != nil && makesQueries(c.front) {
 			info.Analyzer = b.queries.Analyzer()
 		}
+		if ds, ok := c.front.(DialectSource); ok {
+			dialect, from, err := ds.Dialect(ctx, t, c.files)
+			if err != nil {
+				return nil, fmt.Errorf("dialect of %s: %w", c.front.Lang(), err)
+			}
+			info.Dialect, info.DialectFrom = dialect, from
+		}
 		out = append(out, info)
 	}
 	slices.SortFunc(out, func(a, b IndexerInfo) int { return strings.Compare(a.Lang, b.Lang) })
-	return out
+	return out, nil
 }
 
 // treeFiles gives the tree files of the files of an index.

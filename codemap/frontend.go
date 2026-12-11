@@ -47,6 +47,22 @@ type QuerySource interface {
 	MakesQueries() bool
 }
 
+// DialectSource is a front end whose SQL has a dialect. The builder records it in the IndexerInfo of the front end.
+// from is manifest, profiles or default. Only a tree error or ctx gives an error.
+type DialectSource interface {
+	Dialect(ctx context.Context, t Tree, files []TreeFile) (dialect, from string, err error)
+}
+
+// Outside reads files of the worktree folder that are not in the tree, for example dbt_packages/.
+// A front end gets it with a type assertion on its Tree.
+type Outside interface {
+	// ReadOutside reads a file under the worktree folder. A missing file or a path that leaves the folder gives ErrNotFound.
+	ReadOutside(ctx context.Context, path string) ([]byte, error)
+	// ListOutside lists the files under dir, relative to the worktree folder, sorted. Hash is a stamp of the size
+	// and the modification time ("<size>-<unix nanoseconds>"), not a blob hash. A missing folder gives no files.
+	ListOutside(ctx context.Context, dir string) ([]TreeFile, error)
+}
+
 // Unit is the part of the tree that one Index call can index alone.
 // ID is the Go package folder, or the file path for the other front ends. Files holds the claimed files, sorted.
 // Key covers the files of the unit and the Global files that the Part depends on. An empty Key means "do not cache".

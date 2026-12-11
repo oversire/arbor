@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -140,12 +141,50 @@ func (d *DirTree) Files(context.Context) ([]TreeFile, error) { return d.files, n
 
 // Read gives the content of a file. A missing file, or a path that leaves the folder, gives ErrNotFound.
 func (d *DirTree) Read(ctx context.Context, path string) ([]byte, error) {
+	return readIn(ctx, d.root, path)
+}
+
+// ReadOutside reads a file of the folder that need not be in the file list. It is the same as Read.
+func (d *DirTree) ReadOutside(ctx context.Context, path string) ([]byte, error) {
+	return readIn(ctx, d.root, path)
+}
+
+// ListOutside lists the files under dir on disk, with a stamp of the size and the time as Hash.
+func (d *DirTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, error) {
+	return listIn(ctx, d.root, dir)
+}
+
+func (d *DirTree) Close() error { return d.root.Close() }
+
+// ReadOutside reads a file of the worktree folder, for example a file that git ignores.
+// A missing file, or a path that leaves the folder, gives ErrNotFound.
+func (c *CommitTree) ReadOutside(ctx context.Context, path string) ([]byte, error) {
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", c.dir, err)
+	}
+	defer root.Close()
+	return readIn(ctx, root, path)
+}
+
+// ListOutside lists the files under dir in the worktree folder, with a stamp of the size and the time as Hash.
+func (c *CommitTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, error) {
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", c.dir, err)
+	}
+	defer root.Close()
+	return listIn(ctx, root, dir)
+}
+
+// readIn reads path in root. A missing file, or a path that leaves root, gives ErrNotFound.
+func readIn(ctx context.Context, root *os.Root, path string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, err := d.root.Open(path)
+	f, err := root.Open(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || !fs.ValidPath(path) || strings.Contains(err.Error(), "escapes") {
 			return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
 		}
 		return nil, fmt.Errorf("open %s: %w", path, err)
@@ -158,7 +197,39 @@ func (d *DirTree) Read(ctx context.Context, path string) ([]byte, error) {
 	return b, nil
 }
 
-func (d *DirTree) Close() error { return d.root.Close() }
+// listIn lists the regular files under dir in root, sorted by path. Hash is "<size>-<unix nanoseconds>".
+// A missing folder, or a folder that leaves root, gives no files.
+func listIn(ctx context.Context, root *os.Root, dir string) ([]TreeFile, error) {
+	var out []TreeFile
+	if !fs.ValidPath(dir) {
+		return nil, nil
+	}
+	err := fs.WalkDir(root.FS(), dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == dir {
+				return fs.SkipAll
+			}
+			return nil //nolint:nilerr // a folder that does not read has no files
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil //nolint:nilerr // a file that goes away has no stamp
+		}
+		out = append(out, TreeFile{Path: p, Hash: strconv.FormatInt(info.Size(), 10) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10), Size: info.Size()})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b TreeFile) int { return strings.Compare(a.Path, b.Path) })
+	return out, nil
+}
 
 // BlobHash gives the git blob SHA-1 of b, the same value as git hash-object.
 func BlobHash(b []byte) string {
