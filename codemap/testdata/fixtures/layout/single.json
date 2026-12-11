@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "name": "one item fills the area",
   "input": {
     "aspect": 2.5,

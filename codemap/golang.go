@@ -29,36 +29,40 @@ const GoIndexerVersion = 2
 // Imports from inside the repo are checked from the same Tree. Other imports are empty stubs.
 type GoIndexer struct{ log *slog.Logger }
 
-// Part is the result of an indexer run. The builder fills tests and test_count.
-type Part struct {
-	Symbols []Symbol
-	Calls   []Call
-	Errors  []IndexError
-}
-
 func NewGoIndexer() *GoIndexer {
 	return &GoIndexer{log: slog.Default().With("source", "codemap")}
 }
 
-// Dirs lists the package folders that hold Go files. It skips vendor, testdata and hidden folders.
-func (g *GoIndexer) Dirs(all []TreeFile) []string {
-	set := map[string]bool{}
-	for _, f := range all {
-		if g.IsGoFile(f.Path) {
-			set[path.Dir(f.Path)] = true
-		}
-	}
-	dirs := make([]string, 0, len(set))
-	for d := range set {
-		dirs = append(dirs, d)
-	}
-	slices.Sort(dirs)
-	return dirs
+func (g *GoIndexer) Lang() string { return "go" }
+
+func (g *GoIndexer) Version() int { return GoIndexerVersion }
+
+// Owns tells whether a file list holds a Go file that the indexer reads.
+func (g *GoIndexer) Owns(files []TreeFile) bool {
+	return slices.ContainsFunc(files, func(f TreeFile) bool { return goSource(f.Path) })
 }
 
-// IsGoFile tells whether the indexer reads the file.
-func (g *GoIndexer) IsGoFile(p string) bool {
-	return strings.HasSuffix(p, ".go") && !skipDir(path.Dir(p))
+// Units gives one unit for each package folder that holds Go files. It skips vendor, testdata and hidden folders.
+// It does not read the tree. Go Parts depend on the imported packages, so the units have no Key.
+func (g *GoIndexer) Units(_ context.Context, _ Tree, files []TreeFile) ([]Unit, error) {
+	byDir := map[string][]string{}
+	for _, f := range files {
+		if goSource(f.Path) {
+			byDir[path.Dir(f.Path)] = append(byDir[path.Dir(f.Path)], f.Path)
+		}
+	}
+	units := make([]Unit, 0, len(byDir))
+	for dir, paths := range byDir {
+		slices.Sort(paths)
+		units = append(units, Unit{ID: dir, Files: paths})
+	}
+	slices.SortFunc(units, func(a, b Unit) int { return strings.Compare(a.ID, b.ID) })
+	return units, nil
+}
+
+// Global tells whether a change of the file makes all Go packages stale: a go.mod file.
+func (g *GoIndexer) Global(p string) bool {
+	return path.Base(p) == "go.mod"
 }
 
 // Index indexes the Go packages in dirs. A parse error goes in Part.Errors. Only a tree error or ctx gives an error.
@@ -78,6 +82,11 @@ func (g *GoIndexer) Index(ctx context.Context, t Tree, all []TreeFile, dirs []st
 		return cmpFileLine(a.File, a.Line, b.File, b.Line)
 	})
 	return part, nil
+}
+
+// goSource tells whether the indexer reads the file: a .go file outside vendor, testdata and hidden folders.
+func goSource(p string) bool {
+	return strings.HasSuffix(p, ".go") && !skipDir(path.Dir(p))
 }
 
 func skipDir(dir string) bool {
@@ -151,7 +160,7 @@ func (g *GoIndexer) newRun(ctx context.Context, t Tree, all []TreeFile) *goRun {
 		switch {
 		case path.Base(f.Path) == "go.mod" && !skipDir(path.Dir(f.Path)):
 			gomods = append(gomods, f.Path)
-		case strings.HasSuffix(f.Path, ".go") && !skipDir(path.Dir(f.Path)):
+		case goSource(f.Path):
 			r.goFiles[path.Dir(f.Path)] = append(r.goFiles[path.Dir(f.Path)], f.Path)
 		}
 	}
@@ -958,7 +967,8 @@ func (st *callState) sortedFacts() []Fact {
 		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
 	})
 	return slices.CompactFunc(st.facts, func(a, b Fact) bool {
-		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop
+		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop &&
+			a.Conf == b.Conf && a.Op == b.Op && slices.Equal(a.Flags, b.Flags)
 	})
 }
 

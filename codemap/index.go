@@ -26,6 +26,8 @@ type Index struct {
 	Sections  []Section     `json:"sections"`
 	Symbols   []Symbol      `json:"symbols"`
 	Calls     []Call        `json:"calls"`
+	Entries   []Entry       `json:"entries,omitempty"`
+	Tables    []Table       `json:"tables,omitempty"`
 	Errors    []IndexError  `json:"errors,omitempty"`
 
 	byID      map[string]int
@@ -35,9 +37,14 @@ type Index struct {
 	callees   map[string][]int
 }
 
+// IndexerInfo names a front end that made the index. Dialect is the SQL dialect and DialectFrom tells where it
+// comes from: manifest, profiles or default. Catalog is the version of the cost catalog of the front end.
 type IndexerInfo struct {
-	Lang    string `json:"lang"`
-	Version int    `json:"version"`
+	Lang        string `json:"lang"`
+	Version     int    `json:"version"`
+	Catalog     int    `json:"catalog,omitempty"`
+	Dialect     string `json:"dialect,omitempty"`
+	DialectFrom string `json:"dialect_from,omitempty"`
 }
 
 type File struct {
@@ -90,14 +97,48 @@ type Call struct {
 }
 
 // Fact is a cost fact of a function: I/O, a loop call, a wait, concurrency or CPU work.
-// InLoop is true when the call is in a for or range body.
+// InLoop is true when the call is in a for or range body. Conf is "" for an exact fact, "name" for a match by
+// name only and "guess" for a guess. Op is the operation letter when the front end knows it.
 type Fact struct {
+	Kind   string   `json:"kind"`
+	Value  string   `json:"value"`
+	Detail string   `json:"detail,omitempty"`
+	Line   int      `json:"line"`
+	Src    string   `json:"src"`
+	InLoop bool     `json:"in_loop,omitempty"`
+	Conf   string   `json:"conf,omitempty"`
+	Op     string   `json:"op,omitempty"`
+	Flags  []string `json:"flags,omitempty"`
+}
+
+// Entry is a way into the code: a main function, an HTTP route, a page or an exposure.
+type Entry struct {
+	Symbol string `json:"symbol"`
 	Kind   string `json:"kind"`
-	Value  string `json:"value"`
-	Detail string `json:"detail,omitempty"`
+	Method string `json:"method,omitempty"`
+	Route  string `json:"route,omitempty"`
+	File   string `json:"file"`
 	Line   int    `json:"line"`
-	Src    string `json:"src"`
-	InLoop bool   `json:"in_loop,omitempty"`
+}
+
+// Table is a table, a view or a model that the code declares.
+type Table struct {
+	Name    string       `json:"name"`
+	Kind    string       `json:"kind"`
+	File    string       `json:"file"`
+	Line    int          `json:"line"`
+	Symbol  string       `json:"symbol,omitempty"`
+	Mat     string       `json:"mat,omitempty"`
+	Columns []string     `json:"columns,omitempty"`
+	Indexes []TableIndex `json:"indexes,omitempty"`
+}
+
+type TableIndex struct {
+	Name    string   `json:"name"`
+	Columns []string `json:"columns"`
+	Unique  bool     `json:"unique,omitempty"`
+	File    string   `json:"file"`
+	Line    int      `json:"line"`
 }
 
 type IndexError struct {
@@ -106,15 +147,17 @@ type IndexError struct {
 	Message string `json:"message"`
 }
 
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 var (
-	ErrSchema   = errors.New("codemap: newer schema")
-	ErrInvalid  = errors.New("codemap: invalid data")
-	ErrNotFound = errors.New("codemap: not found")
+	ErrOldSchema = errors.New("codemap: older schema")
+	ErrSchema    = errors.New("codemap: newer schema")
+	ErrInvalid   = errors.New("codemap: invalid data")
+	ErrNotFound  = errors.New("codemap: not found")
 )
 
-// Decode reads an index. A newer schema gives ErrSchema. Bad JSON or a failed Validate gives ErrInvalid.
+// Decode reads an index. An older schema gives ErrOldSchema and a newer schema gives ErrSchema.
+// Bad JSON, schema 0 or a failed Validate gives ErrInvalid.
 func Decode(r io.Reader) (*Index, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {
@@ -125,6 +168,9 @@ func Decode(r io.Reader) (*Index, error) {
 	}
 	if err := json.Unmarshal(b, &head); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if head.Schema >= 1 && head.Schema < SchemaVersion {
+		return nil, fmt.Errorf("%w: schema %d, this build writes %d", ErrOldSchema, head.Schema, SchemaVersion)
 	}
 	if head.Schema > SchemaVersion {
 		return nil, fmt.Errorf("%w: schema %d, this build reads %d", ErrSchema, head.Schema, SchemaVersion)
@@ -171,7 +217,10 @@ func (ix *Index) Validate() error {
 	if err != nil {
 		return err
 	}
-	return ix.checkCalls(symbols)
+	if err := ix.checkCalls(symbols); err != nil {
+		return err
+	}
+	return ix.checkEntriesTables(symbols)
 }
 
 func (ix *Index) Symbol(id string) (Symbol, bool) {
@@ -236,15 +285,46 @@ func (ix *Index) Clone() *Index {
 	c.Sections = slices.Clone(ix.Sections)
 	c.Calls = slices.Clone(ix.Calls)
 	c.Errors = slices.Clone(ix.Errors)
-	c.Symbols = make([]Symbol, len(ix.Symbols))
-	for i, s := range ix.Symbols {
+	c.Entries = slices.Clone(ix.Entries)
+	c.Tables = cloneTables(ix.Tables)
+	c.Symbols = cloneSymbols(ix.Symbols)
+	c.link()
+	return &c
+}
+
+// cloneSymbols makes a deep copy of the symbols. A nil slice stays nil.
+func cloneSymbols(in []Symbol) []Symbol {
+	if in == nil {
+		return nil
+	}
+	out := make([]Symbol, len(in))
+	for i, s := range in {
 		s.Methods = slices.Clone(s.Methods)
 		s.Tests = slices.Clone(s.Tests)
 		s.Facts = slices.Clone(s.Facts)
-		c.Symbols[i] = s
+		for j := range s.Facts {
+			s.Facts[j].Flags = slices.Clone(s.Facts[j].Flags)
+		}
+		out[i] = s
 	}
-	c.link()
-	return &c
+	return out
+}
+
+// cloneTables makes a deep copy of the tables. A nil slice stays nil.
+func cloneTables(in []Table) []Table {
+	if in == nil {
+		return nil
+	}
+	out := make([]Table, len(in))
+	for i, t := range in {
+		t.Columns = slices.Clone(t.Columns)
+		t.Indexes = slices.Clone(t.Indexes)
+		for j := range t.Indexes {
+			t.Indexes[j].Columns = slices.Clone(t.Indexes[j].Columns)
+		}
+		out[i] = t
+	}
+	return out
 }
 
 func (ix *Index) pick(idx []int) []Call {
@@ -292,6 +372,9 @@ func (ix *Index) sort() {
 	changed = sortBy(ix.Sections, func(a, b Section) int { return strings.Compare(a.ID, b.ID) }) || changed
 	changed = sortBy(ix.Symbols, func(a, b Symbol) int { return strings.Compare(a.ID, b.ID) }) || changed
 	changed = sortBy(ix.Calls, cmpCall) || changed
+	sortBy(ix.Errors, cmpError)
+	sortBy(ix.Entries, cmpEntry)
+	sortBy(ix.Tables, cmpTable)
 	if changed {
 		ix.link()
 	}
@@ -356,8 +439,41 @@ func (ix *Index) checkCalls(symbols map[string]bool) error {
 	return nil
 }
 
+// checkEntriesTables checks the sort order of the entries and the tables, and that each entry names a symbol.
+func (ix *Index) checkEntriesTables(symbols map[string]bool) error {
+	for i, e := range ix.Entries {
+		if !symbols[e.Symbol] {
+			return invalidf("entry %q names an unknown symbol", e.Symbol)
+		}
+		if i > 0 && cmpEntry(ix.Entries[i-1], e) > 0 {
+			return invalidf("entries are not sorted at %q", e.Symbol)
+		}
+	}
+	for i, t := range ix.Tables {
+		if i > 0 && cmpTable(ix.Tables[i-1], t) > 0 {
+			return invalidf("tables are not sorted at %q", t.Name)
+		}
+	}
+	return nil
+}
+
 func cmpCall(a, b Call) int {
 	return cmp.Or(strings.Compare(a.From, b.From), strings.Compare(a.To, b.To))
+}
+
+func cmpError(a, b IndexError) int {
+	return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Message, b.Message))
+}
+
+func cmpEntry(a, b Entry) int {
+	return cmp.Or(
+		strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), strings.Compare(a.Symbol, b.Symbol),
+		strings.Compare(a.Kind, b.Kind), strings.Compare(a.Method, b.Method), strings.Compare(a.Route, b.Route),
+	)
+}
+
+func cmpTable(a, b Table) int {
+	return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
 }
 
 // sortBy sorts s in place when needed and reports whether it moved an element.
@@ -382,5 +498,5 @@ func invalidf(format string, a ...any) error {
 
 // inTest tells whether the symbol is a test or is in a test file.
 func (s Symbol) inTest() bool {
-	return s.Test || strings.HasSuffix(s.File, "_test.go")
+	return s.Test || IsTestPath(s.File)
 }

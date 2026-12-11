@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	fmt.Println(codemap.NewBuilder(codemap.NewGoIndexer(), time.Now) != nil)
+	fmt.Println(codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}) != nil)
 	bt, err := grammars.ParseFile("a.py", []byte("x = 1\n"))
 	fmt.Println(bt != nil, err)
 }

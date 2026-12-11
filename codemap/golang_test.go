@@ -300,25 +300,10 @@ func TestGoIndexerParseError(t *testing.T) {
 
 func TestGoIndexerSkipsAndTags(t *testing.T) {
 	t.Parallel()
-	files := map[string]string{
-		"go.mod":            "module example.com/t\n",
-		"a/a.go":            "package a\n\nfunc A() {}\n",
-		"a/a_windows.go":    "package a\n\nfunc W() {}\n",
-		"a/a_linux.go":      "package a\n\nfunc L() {}\n",
-		"a/tag.go":          "//go:build windows\n\npackage a\n\nfunc T() {}\n",
-		"a/either.go":       "//go:build darwin || linux\n\npackage a\n\nfunc E() {}\n",
-		"a/dup_darwin.go":   "package a\n\nfunc D() {}\n",
-		"a/dup_linux.go":    "package a\n\nfunc D() {}\n",
-		"vendor/v/v.go":     "package v\n\nfunc V() {}\n",
-		"a/testdata/x/x.go": "package x\n\nfunc X() {}\n",
-		".hidden/h.go":      "package h\n\nfunc H() {}\n",
-		"_skip/s.go":        "package s\n\nfunc S() {}\n",
-		"a/ignore.go":       "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
-	}
-	dt, tf := tempTree(t, files)
+	dt, tf := tempTree(t, skipsAndTagsFiles())
 	g := NewGoIndexer()
-	if got := g.Dirs(tf); !slices.Equal(got, []string{"a"}) {
-		t.Errorf("dirs = %v", got)
+	if got := unitIDs(t, g, tf); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("units = %v", got)
 	}
 	part, err := g.Index(context.Background(), dt, tf, []string{"a"})
 	if err != nil {
@@ -344,8 +329,44 @@ func TestGoIndexerCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	g := NewGoIndexer()
-	if _, err := g.Index(ctx, dt, files, g.Dirs(files)); err == nil {
+	if _, err := g.Index(ctx, dt, files, unitIDs(t, g, files)); err == nil {
 		t.Error("a cancelled context must give an error")
+	}
+}
+
+func TestGoIndexerUnits(t *testing.T) {
+	t.Parallel()
+	_, tf := tempTree(t, skipsAndTagsFiles())
+	g := NewGoIndexer()
+	units, err := g.Units(context.Background(), nil, tf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a/a.go", "a/a_linux.go", "a/a_windows.go", "a/dup_darwin.go", "a/dup_linux.go", "a/either.go", "a/ignore.go", "a/tag.go"}
+	if len(units) != 1 || units[0].ID != "a" || !slices.Equal(units[0].Files, want) || units[0].Key != "" {
+		t.Errorf("units = %+v", units)
+	}
+	tests := []struct {
+		files []TreeFile
+		owns  bool
+	}{
+		{tf, true},
+		{[]TreeFile{{Path: "vendor/v/v.go"}, {Path: "go.mod"}, {Path: "a/x.py"}}, false},
+		{[]TreeFile{{Path: "main.go"}}, true},
+		{nil, false},
+	}
+	for _, tc := range tests {
+		if got := g.Owns(tc.files); got != tc.owns {
+			t.Errorf("Owns(%v) = %v, want %v", tc.files, got, tc.owns)
+		}
+	}
+	for p, want := range map[string]bool{"go.mod": true, "sub/go.mod": true, "go.work": false, "a/a.go": false} {
+		if g.Global(p) != want {
+			t.Errorf("Global(%q) = %v", p, !want)
+		}
+	}
+	if g.Lang() != "go" || g.Version() != GoIndexerVersion {
+		t.Errorf("lang %q version %d", g.Lang(), g.Version())
 	}
 }
 
@@ -427,7 +448,7 @@ func samplePart(t *testing.T) *Part {
 	dt := sampleDirTree(t)
 	g := NewGoIndexer()
 	files, _ := dt.Files(context.Background())
-	part, err := g.Index(context.Background(), dt, files, g.Dirs(files))
+	part, err := g.Index(context.Background(), dt, files, unitIDs(t, g, files))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,4 +462,36 @@ func (p *Part) symbol(id string) (Symbol, bool) {
 		}
 	}
 	return Symbol{}, false
+}
+
+// skipsAndTagsFiles has Go files in skipped folders and files with build tags.
+func skipsAndTagsFiles() map[string]string {
+	return map[string]string{
+		"go.mod":            "module example.com/t\n",
+		"a/a.go":            "package a\n\nfunc A() {}\n",
+		"a/a_windows.go":    "package a\n\nfunc W() {}\n",
+		"a/a_linux.go":      "package a\n\nfunc L() {}\n",
+		"a/tag.go":          "//go:build windows\n\npackage a\n\nfunc T() {}\n",
+		"a/either.go":       "//go:build darwin || linux\n\npackage a\n\nfunc E() {}\n",
+		"a/dup_darwin.go":   "package a\n\nfunc D() {}\n",
+		"a/dup_linux.go":    "package a\n\nfunc D() {}\n",
+		"vendor/v/v.go":     "package v\n\nfunc V() {}\n",
+		"a/testdata/x/x.go": "package x\n\nfunc X() {}\n",
+		".hidden/h.go":      "package h\n\nfunc H() {}\n",
+		"_skip/s.go":        "package s\n\nfunc S() {}\n",
+		"a/ignore.go":       "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+	}
+}
+
+func unitIDs(t *testing.T, g *GoIndexer, files []TreeFile) []string {
+	t.Helper()
+	units, err := g.Units(context.Background(), nil, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(units))
+	for i, u := range units {
+		ids[i] = u.ID
+	}
+	return ids
 }

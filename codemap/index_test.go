@@ -79,10 +79,11 @@ func TestDecodeErrors(t *testing.T) {
 		name, in string
 		want     error
 	}{
-		{"newer schema", `{"schema": 2, "future": {"x": 1}}`, ErrSchema},
+		{"newer schema", `{"schema": 3, "future": {"x": 1}}`, ErrSchema},
+		{"older schema", `{"schema": 1, "future": {"x": 1}}`, ErrOldSchema},
 		{"schema zero", `{"schema": 0}`, ErrInvalid},
-		{"bad json", `{"schema": 1`, ErrInvalid},
-		{"wrong type", `{"schema": 1, "files": 3}`, ErrInvalid},
+		{"bad json", `{"schema": 2`, ErrInvalid},
+		{"wrong type", `{"schema": 2, "files": 3}`, ErrInvalid},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,7 +97,7 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestDecodeNewerSchema(t *testing.T) {
 	t.Parallel()
-	b := bytes.Replace(fixtureBytes(t, "index/minimal.json"), []byte(`"schema": 1`), []byte(`"schema": 2`), 1)
+	b := bytes.Replace(fixtureBytes(t, "index/minimal.json"), []byte(`"schema": 2`), []byte(`"schema": 3`), 1)
 	if _, err := Decode(bytes.NewReader(b)); !errors.Is(err, ErrSchema) {
 		t.Errorf("err = %v, want ErrSchema", err)
 	}

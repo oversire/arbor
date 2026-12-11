@@ -95,7 +95,7 @@ func TestStoreLockSerializes(t *testing.T) {
 	errs := make(chan error, 2)
 	for range 2 {
 		wg.Go(func() {
-			b := NewBuilder(NewGoIndexer(), func() time.Time { builds.Add(1); return fixedNow() })
+			b := NewBuilder(BuilderOptions{Now: func() time.Time { builds.Add(1); return fixedNow() }, Frontends: []Frontend{NewGoIndexer()}})
 			_, err := NewStore(ExecGit{}, b).Commit(context.Background(), dir, commit)
 			errs <- err
 		})
@@ -155,7 +155,7 @@ func TestStoreNewerSchemaNotOverwritten(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	future := []byte(`{"schema":2,"future":true}`)
+	future := []byte(`{"schema":3,"future":true}`)
 	if err := os.WriteFile(file, future, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestStoreNewerSchemaNotOverwritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ix.Schema != 1 || len(ix.Symbols) == 0 {
+	if ix.Schema != SchemaVersion || len(ix.Symbols) == 0 {
 		t.Errorf("index: schema %d, symbols %d", ix.Schema, len(ix.Symbols))
 	}
 	if b, _ := os.ReadFile(file); !bytes.Equal(b, future) {
@@ -190,12 +190,12 @@ func TestStoreRebuild(t *testing.T) {
 		t.Errorf("Commit after Rebuild: builds %d, err %v", builds.Load(), err)
 	}
 	file := filepath.Join(commonDirOf(t, dir), "codemap", commit+".json")
-	future := []byte(`{"schema":2}`)
+	future := []byte(`{"schema":3}`)
 	if err := os.WriteFile(file, future, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := newCountingStore()
-	if ix, err := other.Rebuild(ctx, dir, commit); err != nil || ix.Schema != 1 {
+	if ix, err := other.Rebuild(ctx, dir, commit); err != nil || ix.Schema != SchemaVersion {
 		t.Fatalf("Rebuild over a newer schema: %v", err)
 	}
 	if b, _ := os.ReadFile(file); !bytes.Equal(b, future) {
@@ -241,14 +241,14 @@ func TestStoreCorruptFileRebuilds(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte(`{"schema":1,`), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(`{"schema":2,`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s, builds := newCountingStore()
 	if _, err := s.Commit(context.Background(), dir, commit); err != nil || builds.Load() != 1 {
 		t.Fatalf("builds %d, err %v", builds.Load(), err)
 	}
-	if b, _ := os.ReadFile(file); !bytes.HasPrefix(b, []byte(`{"schema":1,"kind"`)) {
+	if b, _ := os.ReadFile(file); !bytes.HasPrefix(b, []byte(`{"schema":2,"kind"`)) {
 		t.Errorf("the file is not replaced: %.40s", b)
 	}
 }
@@ -532,7 +532,7 @@ func TestParseNameStatusAndHunks(t *testing.T) {
 
 func newCountingStore() (*Store, *atomic.Int32) {
 	var builds atomic.Int32
-	b := NewBuilder(NewGoIndexer(), func() time.Time { builds.Add(1); return fixedNow() })
+	b := NewBuilder(BuilderOptions{Now: func() time.Time { builds.Add(1); return fixedNow() }, Frontends: []Frontend{NewGoIndexer()}})
 	return NewStore(ExecGit{}, b), &builds
 }
 

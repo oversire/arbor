@@ -22,7 +22,7 @@ func TestSchemaFilesHaveVersion(t *testing.T) {
 	}
 	for _, f := range files {
 		m := readSchema(t, filepath.Base(f))
-		if m["x-codemap-schema"] != float64(1) {
+		if m["x-codemap-schema"] != float64(SchemaVersion) {
 			t.Errorf("%s: x-codemap-schema = %v", f, m["x-codemap-schema"])
 		}
 		if m["$schema"] != "https://json-schema.org/draft/2020-12/schema" {
@@ -130,8 +130,9 @@ func TestSymbolIDPattern(t *testing.T) {
 	good := []string{
 		"events#Retention.Run", ".#main", "events#_test:TestRetentionKeepsNew", "store#Store",
 		"store#Appender.Append", "events#init@retention.go", "events#init@retention.go.2", "a/b/c#_test:T.m",
+		"app/a.py#Cart.total", "src/app.ts#default", "models/orders.sql#orders", "web/index.html#page",
 	}
-	bad := []string{"", "main", "events#", "#main", "events#a.b.c", "events#Run now", "events#_test:", "events#Recv.", "events#init@"}
+	bad := []string{"", "main", "events#", "#main", "events#Run now", "a#b#c", "a b#c"}
 	for _, id := range good {
 		if !re.MatchString(id) {
 			t.Errorf("%q must match", id)

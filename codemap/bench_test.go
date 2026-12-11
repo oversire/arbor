@@ -44,7 +44,7 @@ func BenchmarkOverlay(b *testing.B) {
 			b.Fatal(err)
 		}
 		ctx := context.Background()
-		bl := NewBuilder(NewGoIndexer(), fixedNow)
+		bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
 		base, err := bl.Full(ctx, dirTree(b, dir), fixedCommit, "root")
 		if err != nil {
 			b.Fatal(err)
@@ -80,7 +80,7 @@ func BenchmarkStoreWorktree(b *testing.B) {
 	benchGit(b, dir, "add", "-A")
 	benchGit(b, dir, "commit", "-q", "-m", "base")
 	ctx := context.Background()
-	bl := NewBuilder(NewGoIndexer(), fixedNow)
+	bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
 	if _, err := NewStore(ExecGit{}, bl).Commit(ctx, dir, "HEAD"); err != nil {
 		b.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func benchFull(b *testing.B, t Tree) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	bl := NewBuilder(NewGoIndexer(), fixedNow)
+	bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

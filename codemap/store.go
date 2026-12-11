@@ -270,7 +270,7 @@ func (s *Store) mergeBase(ctx context.Context, dir, head, base string) (string, 
 	return mb, nil
 }
 
-// readFile reads an index file. It gives nil when the file is missing, is for an older schema or indexer,
+// readFile reads an index file. It gives nil when the file is missing, is for an older schema or front end,
 // or is not for this commit. A file of a newer schema gives newer == true and nil.
 func (s *Store) readFile(file, commit string) (ix *Index, newer bool, err error) {
 	info, err := os.Stat(file)
@@ -289,27 +289,20 @@ func (s *Store) readFile(file, commit string) (ix *Index, newer bool, err error)
 	}
 	ix, err = Decode(bytes.NewReader(b))
 	switch {
+	case errors.Is(err, ErrOldSchema):
+		s.log.Debug("index file has an older schema, build again", "path", file)
+		return nil, false, nil
 	case errors.Is(err, ErrSchema):
 		s.remember(file, cacheEntry{newer: true, size: info.Size(), modTime: info.ModTime()})
 		return nil, true, nil
 	case err != nil:
 		s.log.Warn("ignore index file", "path", file, "err", err)
 		return nil, false, nil
-	case ix.Commit != commit || !fresh(ix):
+	case ix.Commit != commit || !s.build.Fresh(ix):
 		return nil, false, nil
 	}
 	s.remember(file, cacheEntry{ix: ix, size: info.Size(), modTime: info.ModTime()})
 	return ix, false, nil
-}
-
-// fresh tells whether the Go indexer version of the index is the current one or newer.
-func fresh(ix *Index) bool {
-	for _, in := range ix.Indexers {
-		if in.Lang == "go" && in.Version < GoIndexerVersion {
-			return false
-		}
-	}
-	return true
 }
 
 // buildLocked builds the index under the lock of the common dir and writes the file.

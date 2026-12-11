@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	fmt.Println(codemap.NewBuilder(codemap.NewGoIndexer(), time.Now) != nil)
+	fmt.Println(codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}) != nil)
 	h, err := purego.Dlopen(os.Getenv("ARBOR_POLYGLOT_LIB"), purego.RTLD_NOW|purego.RTLD_LOCAL)
 	fmt.Println(h != 0, err)
 }

@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/layout.json",
   "title": "Treemap layout fixture",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "type": "object",
   "additionalProperties": true,
   "required": ["schema", "name", "input", "want"],
   "properties": {
-    "schema": { "const": 1 },
+    "schema": { "const": 2 },
     "name": { "type": "string" },
     "input": { "$ref": "#/$defs/LayoutInput" },
     "want": { "$ref": "#/$defs/LayoutOutput" }

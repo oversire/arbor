@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/outline.json",
   "title": "Code map outline: the call tree of a symbol, a file or a section",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "$ref": "#/$defs/Outline",
   "$defs": {
     "Outline": {
@@ -10,7 +10,7 @@
       "additionalProperties": true,
       "required": ["schema", "focus", "title", "rows"],
       "properties": {
-        "schema": { "const": 1 },
+        "schema": { "const": 2 },
         "focus": { "$ref": "#/$defs/Focus" },
         "title": { "type": "string", "description": "The name of the symbol, 'Entry functions in this file' or 'Entry functions of <section name>'." },
         "symbol": { "$ref": "index.json#/$defs/Symbol", "description": "Only for a symbol focus." },
@@ -57,7 +57,7 @@
         "children": { "type": "integer", "minimum": 0, "description": "The number of callees. The next rows hold them only when the row is not outside, not a cycle and above the depth limit." },
         "outside": { "type": "boolean", "description": "True when the symbol is outside the file or section of the focus. The tree stops here." },
         "cycle": { "type": "boolean", "description": "True when the id is already on the path. The tree stops here." },
-        "via": { "enum": ["static", "interface", "impl"], "description": "The kind of the call from the parent row. Left out for a root row." },
+        "via": { "type": "string", "description": "The kind of the call from the parent row: static, interface, impl. Later front ends add more kinds. Left out for a root row." },
         "change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol of a worktree index." }
       }
     }

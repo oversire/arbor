@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/impact.json",
   "title": "Code map impact: the effect of a change",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "$ref": "#/$defs/Impact",
   "$defs": {
     "Impact": {
@@ -10,7 +10,7 @@
       "additionalProperties": true,
       "required": ["schema", "commit", "base", "dirty", "summary", "symbols", "files", "sections"],
       "properties": {
-        "schema": { "const": 1 },
+        "schema": { "const": 2 },
         "commit": { "type": "string", "description": "The commit or the HEAD of the worktree." },
         "base": { "type": "string", "description": "The commit that the changes start from." },
         "dirty": { "type": "boolean", "description": "True when the worktree has changes that are not committed." },

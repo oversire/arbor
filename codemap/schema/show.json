@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/show.json",
   "title": "Code map show: the sections of a worktree with the change counts",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "$ref": "#/$defs/Show",
   "$defs": {
     "Show": {
@@ -10,7 +10,7 @@
       "additionalProperties": true,
       "required": ["schema", "worktree", "kind", "commit", "base", "dirty", "lens", "indexers", "sections"],
       "properties": {
-        "schema": { "const": 1 },
+        "schema": { "const": 2 },
         "worktree": { "type": "string", "description": "The worktree id. The op that makes the document sets it." },
         "kind": { "enum": ["commit", "worktree"], "description": "commit when the worktree is at its base." },
         "commit": { "type": "string" },

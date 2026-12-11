@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/marks.json",
   "title": "Code map marks: the cost marks of a section or a file, compared with the base",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "$ref": "#/$defs/Marks",
   "$defs": {
     "Marks": {
@@ -10,7 +10,7 @@
       "additionalProperties": true,
       "required": ["schema", "worktree", "commit", "base", "dirty", "focus", "kinds", "cells", "resources", "nodes", "edges", "symbols"],
       "properties": {
-        "schema": { "const": 1 },
+        "schema": { "const": 2 },
         "worktree": { "type": "string", "description": "The worktree id. The op that makes the document sets it." },
         "commit": { "type": "string" },
         "base": { "type": "string", "description": "The commit that the changes start from." },
@@ -24,7 +24,7 @@
         "symbols": { "type": "array", "items": { "$ref": "#/$defs/SymbolMarks" }, "description": "The functions of a file focus with marks, by line. Empty for a section focus." }
       }
     },
-    "MarkKind": { "enum": ["sql", "file", "in", "out", "exe", "loop", "wait", "conc", "cpu"] },
+    "MarkKind": { "type": "string", "description": "sql, file, in, out, exe, loop, wait, conc, cpu. Later front ends add more kinds." },
     "MarkState": { "enum": ["new", "changed", "removed", "same"] },
     "MarkCount": {
       "type": "object",

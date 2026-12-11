@@ -2,20 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/index.json",
   "title": "Code map index",
-  "x-codemap-schema": 1,
+  "x-codemap-schema": 2,
   "$ref": "#/$defs/Index",
   "$defs": {
     "SymbolID": {
       "type": "string",
-      "pattern": "^[^#\\s]+#(?:init@[^\\s]+|(?:_test:)?(?:[^\\s#.:@]+\\.)?[^\\s#.:@]+)$",
-      "description": "dir#qual. dir is the package directory ('.' for the root). qual is [_test:][Recv.]Name or init@file[.n]."
+      "pattern": "^[^#\\s]+#[^#\\s]+$",
+      "description": "unit#qual. For Go, unit is the package directory ('.' for the root) and qual is [_test:][Recv.]Name or init@file[.n]. Other front ends use the file path as the unit."
     },
     "Index": {
       "type": "object",
       "additionalProperties": true,
       "required": ["schema", "kind", "commit", "lens", "created_at", "indexers", "files", "sections", "symbols", "calls"],
       "properties": {
-        "schema": { "const": 1 },
+        "schema": { "const": 2 },
         "kind": { "enum": ["commit", "worktree"] },
         "commit": { "type": "string", "minLength": 1 },
         "base": { "type": "string", "description": "Worktree index only: the commit of the base index." },
@@ -26,7 +26,9 @@
         "sections": { "type": "array", "items": { "$ref": "#/$defs/Section" }, "description": "Sorted by id." },
         "symbols": { "type": "array", "items": { "$ref": "#/$defs/Symbol" }, "description": "Sorted by id." },
         "calls": { "type": "array", "items": { "$ref": "#/$defs/Call" }, "description": "Sorted by from, then to." },
-        "errors": { "type": "array", "items": { "$ref": "#/$defs/IndexError" } }
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/Entry" }, "description": "Sorted by file, line, symbol, kind, method and route." },
+        "tables": { "type": "array", "items": { "$ref": "#/$defs/Table" }, "description": "Sorted by name, file and line." },
+        "errors": { "type": "array", "items": { "$ref": "#/$defs/IndexError" }, "description": "Sorted by file, line and message." }
       }
     },
     "IndexerInfo": {
@@ -35,7 +37,10 @@
       "required": ["lang", "version"],
       "properties": {
         "lang": { "type": "string" },
-        "version": { "type": "integer", "minimum": 1 }
+        "version": { "type": "integer", "minimum": 1 },
+        "catalog": { "type": "integer", "minimum": 1, "description": "The version of the cost catalog of the front end." },
+        "dialect": { "type": "string", "description": "The SQL dialect." },
+        "dialect_from": { "type": "string", "description": "The source of the dialect: manifest, profiles or default." }
       }
     },
     "File": {
@@ -44,7 +49,7 @@
       "required": ["path", "lang", "lines", "bytes", "hash", "section"],
       "properties": {
         "path": { "type": "string" },
-        "lang": { "enum": ["go", "ts", "js", "swift", "py", "md", "json", "yaml", "sql", "sh", "other"] },
+        "lang": { "type": "string", "description": "go, ts, js, swift, py, md, json, yaml, sql, sh, html or other. A later value keeps schema 2." },
         "lines": { "type": "integer", "minimum": 0, "description": "0 for a binary file or a file of more than 1 MiB." },
         "bytes": { "type": "integer", "minimum": 0 },
         "hash": { "type": "string", "description": "Git blob SHA-1." },
@@ -72,7 +77,7 @@
       "required": ["id", "kind", "name", "file", "lines", "signature", "section", "exported", "hash"],
       "properties": {
         "id": { "$ref": "#/$defs/SymbolID" },
-        "kind": { "enum": ["func", "method", "type"] },
+        "kind": { "type": "string", "description": "func, method, type for Go. Later front ends add more kinds." },
         "name": { "type": "string" },
         "recv": { "type": "string" },
         "file": { "type": "string" },
@@ -106,7 +111,7 @@
         "to": { "$ref": "#/$defs/SymbolID" },
         "line": { "type": "integer", "minimum": 0, "description": "The first call line. 0 for an impl edge." },
         "count": { "type": "integer", "minimum": 1 },
-        "via": { "enum": ["static", "interface", "impl"] }
+        "via": { "type": "string", "description": "static, interface, impl. Later front ends add more kinds." }
       }
     },
     "Fact": {
@@ -114,12 +119,55 @@
       "additionalProperties": true,
       "required": ["kind", "value", "line", "src"],
       "properties": {
-        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. net comes from Go indexer 1 only. A later kind keeps schema 1." },
+        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. net comes from Go indexer 1 only. A later kind keeps schema 2." },
         "value": { "type": "string" },
         "detail": { "type": "string" },
         "line": { "type": "integer", "minimum": 0 },
-        "src": { "type": "string", "description": "static now. A later source (ai, runtime) keeps schema 1." },
-        "in_loop": { "type": "boolean", "description": "True when the call is in a for or range body." }
+        "src": { "type": "string", "description": "static now. A later source (ai, runtime) keeps schema 2." },
+        "in_loop": { "type": "boolean", "description": "True when the call is in a for or range body." },
+        "conf": { "type": "string", "description": "Empty for an exact fact, name for a match by name only, guess for a guess." },
+        "op": { "type": "string", "description": "The operation letter, when the front end knows it." },
+        "flags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "Entry": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["symbol", "kind", "file", "line"],
+      "properties": {
+        "symbol": { "$ref": "#/$defs/SymbolID" },
+        "kind": { "type": "string", "description": "main, http, page, exposure. Later front ends add more kinds." },
+        "method": { "type": "string" },
+        "route": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Table": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["name", "kind", "file", "line"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string", "description": "table, view, model. Later front ends add more kinds." },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "symbol": { "$ref": "#/$defs/SymbolID" },
+        "mat": { "type": "string", "description": "The materialization of a model." },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "indexes": { "type": "array", "items": { "$ref": "#/$defs/TableIndex" } }
+      }
+    },
+    "TableIndex": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["name", "columns", "file", "line"],
+      "properties": {
+        "name": { "type": "string" },
+        "columns": { "type": "array", "items": { "type": "string" } },
+        "unique": { "type": "boolean" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 }
       }
     },
     "IndexError": {

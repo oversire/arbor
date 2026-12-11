@@ -212,7 +212,7 @@ func (s *scanner) goFull(ctx context.Context, goFiles []string) (time.Duration, 
 		return 0, err
 	}
 	defer dt.Close()
-	b := codemap.NewBuilder(codemap.NewGoIndexer(), time.Now)
+	b := codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}})
 	t := time.Now()
 	if _, err := b.Full(ctx, dt, strings.Repeat("0", 40), "root"); err != nil {
 		return 0, err

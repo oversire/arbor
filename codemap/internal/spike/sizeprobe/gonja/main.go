@@ -11,7 +11,7 @@ import (
 )
 
 func main() {
-	fmt.Println(codemap.NewBuilder(codemap.NewGoIndexer(), time.Now) != nil)
+	fmt.Println(codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}) != nil)
 	t, err := gonja.FromString("select {{ x }}")
 	if err != nil {
 		fmt.Println(err)

@@ -138,7 +138,9 @@ func TestFullWithoutGo(t *testing.T) {
 
 func fixedNow() time.Time { return time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC) }
 
-func newTestBuilder() *Builder { return NewBuilder(NewGoIndexer(), fixedNow) }
+func newTestBuilder() *Builder {
+	return NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
+}
 
 // gitIn runs git in dir with a fixed identity and returns the trimmed output.
 func gitIn(t *testing.T, dir string, args ...string) string {

@@ -3,39 +3,106 @@ package codemap
 import (
 	"bytes"
 	"cmp"
+	"container/list"
 	"context"
 	"fmt"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Builder makes indexes. now gives created_at.
+// Builder makes indexes. It gives each file to the first front end that claims it.
 type Builder struct {
-	gox *GoIndexer
-	now func() time.Time
+	fronts  []Frontend
+	now     func() time.Time
+	workers int
+	parts   *partCache
 }
 
-// memoTree keeps the content of the Go files and go.mod files, which the builder reads twice.
+// BuilderOptions configures a Builder.
+type BuilderOptions struct {
+	Now       func() time.Time // created_at; nil gives time.Now
+	Frontends []Frontend       // in claim order: the first claim wins
+	Workers   int              // the size of the pool; 0 gives runtime.GOMAXPROCS(0)
+	PartCache int              // the cap of the Part LRU; 0 gives 4096; a negative value turns it off
+}
+
+// claimed is the claim of one front end. files is the list that the front end saw.
+// unitOf maps each claimed file to its unit ID.
+type claimed struct {
+	front  Frontend
+	units  []Unit
+	files  []TreeFile
+	unitOf map[string]string
+}
+
+// indexJob is one Index call: one unit with a Key, or a batch of units without a Key.
+type indexJob struct {
+	c   *claimed
+	ids []string
+	key string
+}
+
+// memoTree keeps the content of the files in keep (the claimed files and the Global files),
+// which the builder reads twice.
 type memoTree struct {
 	Tree
+	keep map[string]bool
 	mu   sync.Mutex
 	memo map[string][]byte
 }
 
+// partCache is an LRU of Parts. It keeps and gives deep copies, because finish changes a Part in place.
+// A nil cache keeps nothing.
+type partCache struct {
+	mu    sync.Mutex
+	limit int
+	order *list.List
+	items map[string]*list.Element
+}
+
+type cachedPart struct {
+	key  string
+	part *Part
+}
+
 const (
-	maxLineBytes = 1 << 20
-	maxTests     = 20
-	readWorkers  = 8
+	maxLineBytes     = 1 << 20
+	maxTests         = 20
+	readWorkers      = 8
+	defaultPartCache = 4096
 )
 
 var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
 
-func NewBuilder(gox *GoIndexer, now func() time.Time) *Builder {
-	return &Builder{gox: gox, now: now}
+// NewBuilder keeps the front ends in their order. A second front end with the same Lang is ignored.
+func NewBuilder(o BuilderOptions) *Builder {
+	b := &Builder{now: o.Now, workers: o.Workers}
+	if b.now == nil {
+		b.now = time.Now
+	}
+	if b.workers <= 0 {
+		b.workers = runtime.GOMAXPROCS(0)
+	}
+	switch {
+	case o.PartCache == 0:
+		b.parts = newPartCache(defaultPartCache)
+	case o.PartCache > 0:
+		b.parts = newPartCache(o.PartCache)
+	}
+	seen := map[string]bool{}
+	for _, f := range o.Frontends {
+		if !seen[f.Lang()] {
+			seen[f.Lang()] = true
+			b.fronts = append(b.fronts, f)
+		}
+	}
+	return b
 }
 
 // Full indexes all files of a tree. root is the name of the section ".".
@@ -44,7 +111,23 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 	if err != nil {
 		return nil, fmt.Errorf("list files: %w", err)
 	}
-	mt := &memoTree{Tree: t, memo: map[string][]byte{}}
+	mt := &memoTree{Tree: t, keep: map[string]bool{}, memo: map[string][]byte{}}
+	claims, err := b.claim(ctx, mt, files)
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string][]string{}
+	for _, c := range claims {
+		for _, u := range c.units {
+			ids[c.front.Lang()] = append(ids[c.front.Lang()], u.ID)
+		}
+		for p := range c.unitOf {
+			mt.keep[p] = true
+		}
+	}
+	for _, f := range files {
+		mt.keep[f.Path] = mt.keep[f.Path] || slices.ContainsFunc(b.fronts, func(fe Frontend) bool { return fe.Global(f.Path) })
+	}
 	described, err := b.describe(ctx, mt, files)
 	if err != nil {
 		return nil, err
@@ -53,17 +136,14 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 	if err != nil {
 		return nil, err
 	}
-	dirs := b.gox.Dirs(files)
-	part, err := b.gox.Index(ctx, mt, files, dirs)
+	part, err := b.indexUnits(ctx, mt, claims, ids)
 	if err != nil {
-		return nil, fmt.Errorf("index go: %w", err)
+		return nil, err
 	}
 	ix := &Index{
 		Schema: SchemaVersion, Kind: "commit", Commit: commit, Lens: lens.Name(), CreatedAt: b.now().UTC(),
-		Indexers: []IndexerInfo{}, Symbols: part.Symbols, Calls: part.Calls, Errors: part.Errors,
-	}
-	if len(dirs) > 0 {
-		ix.Indexers = append(ix.Indexers, IndexerInfo{Lang: "go", Version: GoIndexerVersion})
+		Indexers: indexersOf(claims), Symbols: part.Symbols, Calls: part.Calls, Errors: part.Errors,
+		Entries: part.Entries, Tables: part.Tables,
 	}
 	ix.Sections, ix.Files = lens.Assign(described)
 	b.finish(ix)
@@ -74,8 +154,8 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 }
 
 // Overlay makes the index of a tree from the index of an earlier tree and the changed paths.
-// It indexes again each Go package folder that holds a changed Go file. It runs the lens again on all files.
-// A changed go.mod makes it index all Go packages again. The result equals Full on the same tree.
+// It indexes again each unit that holds a changed file, and all units of a front end when a Global file changes.
+// It runs the lens again on all files. The result equals Full on the same tree.
 func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Change) (*Index, error) {
 	all, err := t.Files(ctx)
 	if err != nil {
@@ -90,13 +170,21 @@ func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Ch
 	if sec, ok := base.Section("."); ok {
 		root = sec.Name
 	}
+	old, err := b.claim(ctx, t, treeFiles(base.Files))
+	if err != nil {
+		return nil, err
+	}
+	cur, err := b.claim(ctx, t, all)
+	if err != nil {
+		return nil, err
+	}
 	if err := b.overlayFiles(ctx, ix, t, all, paths); err != nil {
 		return nil, err
 	}
-	dirs := b.changedDirs(ix, all, paths)
-	if err := b.overlayGo(ctx, ix, t, all, dirs); err != nil {
+	if err := b.overlayUnits(ctx, ix, t, old, cur, b.changedUnits(old, cur, paths)); err != nil {
 		return nil, err
 	}
+	ix.Indexers = indexersOf(cur)
 	lens, err := LensFor(ctx, t, root)
 	if err != nil {
 		return nil, err
@@ -108,6 +196,147 @@ func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Ch
 		return nil, fmt.Errorf("built index: %w", err)
 	}
 	return ix, nil
+}
+
+// Fresh tells whether a stored index is current for the front ends of the builder. It has no tree, so it asks
+// Owns with the file list of the index. A front end that owns files needs an IndexerInfo of its version or newer,
+// and of its catalog version or newer. An IndexerInfo of an unknown lang does not make the index stale.
+func (b *Builder) Fresh(ix *Index) bool {
+	files := treeFiles(ix.Files)
+	for _, f := range b.fronts {
+		if !f.Owns(files) {
+			continue
+		}
+		i := slices.IndexFunc(ix.Indexers, func(in IndexerInfo) bool { return in.Lang == f.Lang() })
+		if i < 0 || ix.Indexers[i].Version < f.Version() {
+			return false
+		}
+		if cv, ok := f.(CatalogVersioned); ok && ix.Indexers[i].Catalog < cv.CatalogVersion() {
+			return false
+		}
+	}
+	return true
+}
+
+// claim calls each front end in order with the files that are still free.
+func (b *Builder) claim(ctx context.Context, t Tree, files []TreeFile) ([]claimed, error) {
+	out := make([]claimed, 0, len(b.fronts))
+	free := files
+	for _, f := range b.fronts {
+		units, err := f.Units(ctx, t, free)
+		if err != nil {
+			return nil, fmt.Errorf("units of %s: %w", f.Lang(), err)
+		}
+		c := claimed{front: f, units: units, files: free, unitOf: map[string]string{}}
+		for _, u := range units {
+			for _, p := range u.Files {
+				c.unitOf[p] = u.ID
+			}
+		}
+		out = append(out, c)
+		if len(c.unitOf) > 0 {
+			free = slices.DeleteFunc(slices.Clone(free), func(tf TreeFile) bool {
+				_, ok := c.unitOf[tf.Path]
+				return ok
+			})
+		}
+	}
+	return out, nil
+}
+
+// indexUnits indexes the units in ids (lang to sorted unit IDs) in one bounded pool for all front ends.
+// The merge keeps the job order and finish sorts the result, so the pool size does not change the bytes.
+// The first error stops the pool.
+func (b *Builder) indexUnits(ctx context.Context, t Tree, claims []claimed, ids map[string][]string) (*Part, error) {
+	var jobs []indexJob
+	for i := range claims {
+		jobs = append(jobs, b.jobs(&claims[i], ids[claims[i].front.Lang()])...)
+	}
+	parts := make([]*Part, len(jobs))
+	for i, j := range jobs {
+		if p, ok := b.parts.get(j.key); ok {
+			parts[i] = p
+		}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+	)
+	next := make(chan int)
+	for range min(b.workers, len(jobs)) {
+		wg.Go(func() {
+			for i := range next {
+				j := jobs[i]
+				p, err := j.c.front.Index(ctx, t, j.c.files, j.ids)
+				if err != nil {
+					mu.Lock()
+					if first == nil {
+						first = fmt.Errorf("index %s: %w", j.c.front.Lang(), err)
+					}
+					mu.Unlock()
+					cancel()
+					continue
+				}
+				b.parts.put(j.key, p)
+				parts[i] = p
+			}
+		})
+	}
+send:
+	for i := range jobs {
+		if parts[i] != nil {
+			continue
+		}
+		select {
+		case next <- i:
+		case <-ctx.Done():
+			break send
+		}
+	}
+	close(next)
+	wg.Wait()
+	if first != nil {
+		return nil, first
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := &Part{}
+	for _, p := range parts {
+		out.Symbols = append(out.Symbols, p.Symbols...)
+		out.Calls = append(out.Calls, p.Calls...)
+		out.Errors = append(out.Errors, p.Errors...)
+		out.Entries = append(out.Entries, p.Entries...)
+		out.Tables = append(out.Tables, p.Tables...)
+	}
+	return out, nil
+}
+
+// jobs splits the units of one front end into jobs. A unit with a Key goes alone, with its cache key.
+// The units without a Key go in up to b.workers batches of contiguous IDs.
+func (b *Builder) jobs(c *claimed, ids []string) []indexJob {
+	var out []indexJob
+	var plain []string
+	for _, id := range ids {
+		i, ok := slices.BinarySearchFunc(c.units, id, func(u Unit, id string) int { return strings.Compare(u.ID, id) })
+		if !ok || c.units[i].Key == "" {
+			plain = append(plain, id)
+			continue
+		}
+		key := strings.Join([]string{c.front.Lang(), strconv.Itoa(c.front.Version()), id, c.units[i].Key}, "\x00")
+		out = append(out, indexJob{c: c, ids: []string{id}, key: key})
+	}
+	if len(plain) == 0 {
+		return out
+	}
+	size := (len(plain) + b.workers - 1) / b.workers
+	for start := 0; start < len(plain); start += size {
+		out = append(out, indexJob{c: c, ids: plain[start:min(start+size, len(plain))]})
+	}
+	return out
 }
 
 // overlayFiles replaces the entries of the changed files. A path that the tree no longer lists is gone.
@@ -128,70 +357,81 @@ func (b *Builder) overlayFiles(ctx context.Context, ix *Index, t Tree, all []Tre
 	return nil
 }
 
-// changedDirs lists the Go package folders to index again. A changed go.mod gives all folders of the tree and of the index.
-func (b *Builder) changedDirs(ix *Index, all []TreeFile, paths map[string]bool) map[string]bool {
-	dirs := map[string]bool{}
-	everything := false
-	for p := range paths {
-		if path.Base(p) == "go.mod" {
-			everything = true
+// changedUnits gives the stale units of each lang, in the old claims and in the new claims.
+// A changed path marks its unit. A changed Global path marks all units of its front end.
+// An added or a deleted file marks all units with a Key: their Parts can have candidate edges to that file.
+func (b *Builder) changedUnits(old, cur []claimed, paths map[string]bool) map[string]map[string]bool {
+	stale := map[string]map[string]bool{}
+	mark := func(lang, id string) {
+		if stale[lang] == nil {
+			stale[lang] = map[string]bool{}
 		}
-		if b.gox.IsGoFile(p) {
-			dirs[path.Dir(p)] = true
+		stale[lang][id] = true
+	}
+	moved := addedOrDeleted(old, cur, paths)
+	for _, c := range slices.Concat(old, cur) {
+		lang := c.front.Lang()
+		for p := range paths {
+			if id, ok := c.unitOf[p]; ok {
+				mark(lang, id)
+			}
+			if c.front.Global(p) {
+				for _, u := range c.units {
+					mark(lang, u.ID)
+				}
+			}
+		}
+		for _, u := range c.units {
+			if moved && u.Key != "" {
+				mark(lang, u.ID)
+			}
 		}
 	}
-	if everything {
-		for _, d := range b.gox.Dirs(all) {
-			dirs[d] = true
-		}
-		for _, s := range ix.Symbols {
-			dirs[path.Dir(s.File)] = true
-		}
-	}
-	return dirs
+	return stale
 }
 
-// overlayGo drops the symbols of the folders and indexes the folders that still hold Go files.
-func (b *Builder) overlayGo(ctx context.Context, ix *Index, t Tree, all []TreeFile, dirs map[string]bool) error {
+// overlayUnits drops the data of the files of the stale units in the old claims, then indexes the stale units
+// that are in the new claims.
+func (b *Builder) overlayUnits(ctx context.Context, ix *Index, t Tree, old, cur []claimed, stale map[string]map[string]bool) error {
+	files := map[string]bool{}
+	for _, c := range old {
+		for p, id := range c.unitOf {
+			if stale[c.front.Lang()][id] {
+				files[p] = true
+			}
+		}
+	}
 	gone := map[string]bool{}
 	ix.Symbols = slices.DeleteFunc(ix.Symbols, func(s Symbol) bool {
-		if dirs[path.Dir(s.File)] {
-			gone[s.ID] = true
-			return true
-		}
-		return false
+		gone[s.ID] = gone[s.ID] || files[s.File]
+		return files[s.File]
 	})
 	ix.Calls = slices.DeleteFunc(ix.Calls, func(c Call) bool { return gone[c.From] })
-	ix.Errors = slices.DeleteFunc(ix.Errors, func(e IndexError) bool { return dirs[path.Dir(e.File)] })
-	present := map[string]bool{}
-	for _, d := range b.gox.Dirs(all) {
-		present[d] = true
-	}
-	var todo []string
-	for d := range dirs {
-		if present[d] {
-			todo = append(todo, d)
+	ix.Errors = slices.DeleteFunc(ix.Errors, func(e IndexError) bool { return files[e.File] })
+	ix.Entries = slices.DeleteFunc(ix.Entries, func(e Entry) bool { return files[e.File] })
+	ix.Tables = slices.DeleteFunc(ix.Tables, func(tb Table) bool { return files[tb.File] })
+	ids := map[string][]string{}
+	for _, c := range cur {
+		for _, u := range c.units {
+			if stale[c.front.Lang()][u.ID] {
+				ids[c.front.Lang()] = append(ids[c.front.Lang()], u.ID)
+			}
 		}
 	}
-	slices.Sort(todo)
-	if len(todo) > 0 {
-		part, err := b.gox.Index(ctx, t, all, todo)
-		if err != nil {
-			return fmt.Errorf("index go: %w", err)
-		}
-		ix.Symbols = append(ix.Symbols, part.Symbols...)
-		ix.Calls = append(ix.Calls, part.Calls...)
-		ix.Errors = append(ix.Errors, part.Errors...)
+	part, err := b.indexUnits(ctx, t, cur, ids)
+	if err != nil {
+		return err
 	}
-	ix.Indexers = []IndexerInfo{}
-	if len(present) > 0 {
-		ix.Indexers = append(ix.Indexers, IndexerInfo{Lang: "go", Version: GoIndexerVersion})
-	}
+	ix.Symbols = append(ix.Symbols, part.Symbols...)
+	ix.Calls = append(ix.Calls, part.Calls...)
+	ix.Errors = append(ix.Errors, part.Errors...)
+	ix.Entries = append(ix.Entries, part.Entries...)
+	ix.Tables = append(ix.Tables, part.Tables...)
 	return nil
 }
 
 func (m *memoTree) Read(ctx context.Context, p string) ([]byte, error) {
-	keep := strings.HasSuffix(p, ".go") || path.Base(p) == "go.mod"
+	keep := m.keep[p]
 	if keep {
 		m.mu.Lock()
 		b, ok := m.memo[p]
@@ -207,6 +447,93 @@ func (m *memoTree) Read(ctx context.Context, p string) ([]byte, error) {
 		m.mu.Unlock()
 	}
 	return b, err
+}
+
+func newPartCache(limit int) *partCache {
+	return &partCache{limit: limit, order: list.New(), items: map[string]*list.Element{}}
+}
+
+// get gives a copy of the Part of the key. An empty key is never in the cache.
+func (c *partCache) get(key string) (*Part, bool) {
+	if c == nil || key == "" {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.items[key]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(e)
+	return e.Value.(*cachedPart).part.clone(), true
+}
+
+// put keeps a copy of the Part. It drops the oldest Part when the cache is full.
+func (c *partCache) put(key string, p *Part) {
+	if c == nil || key == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.items[key]; ok {
+		e.Value.(*cachedPart).part = p.clone()
+		c.order.MoveToFront(e)
+		return
+	}
+	c.items[key] = c.order.PushFront(&cachedPart{key: key, part: p.clone()})
+	if c.order.Len() > c.limit {
+		last := c.order.Back()
+		c.order.Remove(last)
+		delete(c.items, last.Value.(*cachedPart).key)
+	}
+}
+
+// addedOrDeleted tells whether a changed path is in only one of the two claims.
+// The first front end sees all files, so its file lists are the full lists.
+func addedOrDeleted(old, cur []claimed, paths map[string]bool) bool {
+	if len(old) == 0 || len(cur) == 0 {
+		return false
+	}
+	before := make(map[string]bool, len(old[0].files))
+	for _, f := range old[0].files {
+		before[f.Path] = true
+	}
+	after := make(map[string]bool, len(cur[0].files))
+	for _, f := range cur[0].files {
+		after[f.Path] = true
+	}
+	for p := range paths {
+		if before[p] != after[p] {
+			return true
+		}
+	}
+	return false
+}
+
+// indexersOf gives one IndexerInfo for each front end with units, sorted by lang.
+func indexersOf(claims []claimed) []IndexerInfo {
+	out := []IndexerInfo{}
+	for _, c := range claims {
+		if len(c.units) == 0 {
+			continue
+		}
+		info := IndexerInfo{Lang: c.front.Lang(), Version: c.front.Version()}
+		if cv, ok := c.front.(CatalogVersioned); ok {
+			info.Catalog = cv.CatalogVersion()
+		}
+		out = append(out, info)
+	}
+	slices.SortFunc(out, func(a, b IndexerInfo) int { return strings.Compare(a.Lang, b.Lang) })
+	return out
+}
+
+// treeFiles gives the tree files of the files of an index.
+func treeFiles(files []File) []TreeFile {
+	out := make([]TreeFile, len(files))
+	for i, f := range files {
+		out[i] = TreeFile{Path: f.Path, Hash: f.Hash, Size: int64(f.Bytes)}
+	}
+	return out
 }
 
 // describe makes the File entries: language, lines, bytes and hash. Files are read in parallel.
@@ -275,6 +602,8 @@ func langOf(p string) string {
 		return "sql"
 	case ".sh", ".bash", ".zsh":
 		return "sh"
+	case ".html", ".htm":
+		return "html"
 	}
 	return "other"
 }
@@ -292,8 +621,12 @@ func (b *Builder) finish(ix *Index) {
 	ix.reachTests()
 }
 
-// dropDangling removes the calls and loop facts that name an unknown symbol, and all impl edges.
+// dropDangling removes the calls, entries and loop facts that name an unknown symbol, and all impl edges.
 func (ix *Index) dropDangling() {
+	ix.Entries = slices.DeleteFunc(ix.Entries, func(e Entry) bool {
+		_, ok := ix.byID[e.Symbol]
+		return !ok
+	})
 	ix.Calls = slices.DeleteFunc(ix.Calls, func(c Call) bool {
 		_, from := ix.byID[c.From]
 		_, to := ix.byID[c.To]

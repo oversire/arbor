@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	fmt.Println(codemap.NewBuilder(codemap.NewGoIndexer(), time.Now) != nil)
+	fmt.Println(codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}) != nil)
 	for _, l := range []*gotreesitter.Language{javascript.Language(), typescript.Language(), tsx.Language(), python.Language()} {
 		t, err := gotreesitter.NewParser(l).Parse([]byte("x"))
 		fmt.Println(t != nil, err)

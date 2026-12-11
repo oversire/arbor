@@ -115,7 +115,7 @@ func TestCorpusGoBuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dt.Close()
-	b := codemap.NewBuilder(codemap.NewGoIndexer(), func() time.Time { return time.Unix(0, 0) })
+	b := codemap.NewBuilder(codemap.BuilderOptions{Now: func() time.Time { return time.Unix(0, 0) }, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}})
 	ix, err := b.Full(context.Background(), dt, strings.Repeat("a", 40), "corpus")
 	if err != nil {
 		t.Fatal(err)
