@@ -139,7 +139,7 @@ The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/
 
 ## Code map marks
 
-The code map marks costly Go, SQL and dbt code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 14 kinds:
+The code map marks costly Go, JavaScript, TypeScript, SQL and dbt code (Python comes later). The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 14 kinds:
 
 | Kind | Meaning |
 | --- | --- |
@@ -165,6 +165,17 @@ arbor map marks .wt/task/arbor                       # the root: the kinds, the 
 arbor map marks .wt/task/arbor --section internal    # one section
 arbor map marks .wt/task/arbor --file codemap/store.go --json
 ```
+
+### Languages
+
+| Lang | Files | Parser | Cost rules |
+| --- | --- | --- | --- |
+| go | `.go` | `go/parser` | Go code |
+| js | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts` | gotreesitter | catalog `js.json` |
+| sql | `.sql` | polyglot | Go code |
+| dbt | the models and macros of a dbt project | polyglot | Go code |
+
+The JS and TS rules (and later the Python rules) are data in `codemap/script/catalog/*.json`. A rule names a module, a callee and a kind. TypeScript paths of `tsconfig.json` and `jsconfig.json` resolve imports. The front end skips `.d.ts` files, minified files, `node_modules/` and files larger than 1 MiB.
 
 ## SQL
 
@@ -236,4 +247,4 @@ The release needs no secrets. The macOS binaries have only the ad-hoc signature 
 
 MIT
 
-Third-party code: polyglot-sql (the license of the crate), in the SQL library.
+Third-party code: gotreesitter and its JavaScript, TypeScript and Python grammars (MIT), in the binary, and polyglot-sql (MIT), in the SQL library. See `NOTICE`.

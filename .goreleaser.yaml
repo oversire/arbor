@@ -27,6 +27,7 @@ archives:
     formats: [tar.gz]
     files:
       - LICENSE
+      - NOTICE
       - README.md
 
 checksum:
