@@ -103,6 +103,53 @@ func TestDecodeNewerSchema(t *testing.T) {
 	}
 }
 
+func TestDecodeOldSchema(t *testing.T) {
+	t.Parallel()
+	b := bytes.Replace(fixtureBytes(t, "index/minimal.json"), []byte(`"schema": 2`), []byte(`"schema": 1`), 1)
+	if _, err := Decode(bytes.NewReader(b)); !errors.Is(err, ErrOldSchema) {
+		t.Errorf("schema 1: err = %v, want ErrOldSchema", err)
+	}
+	b = bytes.Replace(b, []byte(`"schema": 1`), []byte(`"schema": 0`), 1)
+	if _, err := Decode(bytes.NewReader(b)); !errors.Is(err, ErrInvalid) {
+		t.Errorf("schema 0: err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestIndexEntriesTables(t *testing.T) {
+	t.Parallel()
+	ix := entriesIndex()
+	ix.sort()
+	if ix.Entries[0].Symbol != "a#A" || ix.Entries[1].Kind != "main" || ix.Tables[0].Name != "jobs" {
+		t.Errorf("not sorted: %+v %+v", ix.Entries, ix.Tables)
+	}
+	if err := ix.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c := ix.Clone()
+	c.Tables[0].Columns[0] = "x"
+	c.Tables[0].Indexes[0].Columns[0] = "x"
+	if ix.Tables[0].Columns[0] != "id" || ix.Tables[0].Indexes[0].Columns[0] != "id" {
+		t.Error("Clone shares the columns")
+	}
+	var buf bytes.Buffer
+	if err := ix.Encode(&buf); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Decode(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back.Entries, ix.Entries) || !reflect.DeepEqual(back.Tables, ix.Tables) {
+		t.Errorf("round trip: %+v %+v", back.Entries, back.Tables)
+	}
+	bad := entriesIndex()
+	bad.Entries = append(bad.Entries, Entry{Symbol: "a#Gone", Kind: "main", File: "z.go", Line: 1})
+	bad.sort()
+	if err := bad.Validate(); !errors.Is(err, ErrInvalid) {
+		t.Errorf("unknown entry symbol: err = %v, want ErrInvalid", err)
+	}
+}
+
 func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	t.Parallel()
 	b := bytes.Replace(fixtureBytes(t, "index/minimal.json"), []byte(`"kind": "commit",`), []byte(`"kind": "commit", "later": [1],`), 1)
@@ -268,4 +315,25 @@ func asAny(t *testing.T, b []byte) any {
 		t.Fatal(err)
 	}
 	return v
+}
+
+// entriesIndex has unsorted entries and tables.
+func entriesIndex() *Index {
+	ix := &Index{
+		Schema: SchemaVersion, Kind: "commit", Commit: "c", Lens: "folder", Sections: []Section{{ID: ".", Name: "r"}},
+		Symbols: []Symbol{
+			{ID: "a#A", Kind: "func", File: "a/a.go", Lines: [2]int{1, 2}, Section: "."},
+			{ID: "a#B", Kind: "func", File: "a/a.go", Lines: [2]int{3, 4}, Section: "."},
+		},
+		Entries: []Entry{
+			{Symbol: "a#B", Kind: "main", File: "a/a.go", Line: 3},
+			{Symbol: "a#A", Kind: "http", Method: "GET", Route: "/x", File: "a/a.go", Line: 1},
+		},
+		Tables: []Table{
+			{Name: "runs", Kind: "table", File: "s.sql", Line: 1},
+			{Name: "jobs", Kind: "view", File: "s.sql", Line: 9, Columns: []string{"id"}, Indexes: []TableIndex{{Name: "i", Columns: []string{"id"}, File: "s.sql", Line: 12}}},
+		},
+	}
+	ix.link()
+	return ix
 }

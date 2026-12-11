@@ -1,0 +1,219 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "go",
+      "version": 2
+    }
+  ],
+  "files": [
+    {
+      "path": "app/app.go",
+      "lang": "go",
+      "lines": 10,
+      "bytes": 203,
+      "hash": "ee76466fcc0f524ade1cf7288c2fd4aac2117692",
+      "section": "app"
+    },
+    {
+      "path": "go.mod",
+      "lang": "other",
+      "lines": 3,
+      "bytes": 34,
+      "hash": "a0031fdf6445d486a4ea79aa015c41efb4df1b5b",
+      "section": "."
+    },
+    {
+      "path": "shapes/shapes.go",
+      "lang": "go",
+      "lines": 21,
+      "bytes": 366,
+      "hash": "5b0da2c8426a25fd39214e2ae218982f18810764",
+      "section": "shapes"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 3,
+      "lines": 34,
+      "symbols": 7
+    },
+    {
+      "id": "app",
+      "parent": ".",
+      "name": "app",
+      "files": 1,
+      "lines": 10,
+      "symbols": 2
+    },
+    {
+      "id": "shapes",
+      "parent": ".",
+      "name": "shapes",
+      "files": 1,
+      "lines": 21,
+      "symbols": 5
+    }
+  ],
+  "symbols": [
+    {
+      "id": "app#Run",
+      "kind": "func",
+      "name": "Run",
+      "file": "app/app.go",
+      "lines": [
+        6,
+        8
+      ],
+      "signature": "func Run() int",
+      "purpose": "Run calls the other package.",
+      "section": "app",
+      "exported": true,
+      "hash": "a3cc0e3af257f2f2"
+    },
+    {
+      "id": "app#helper",
+      "kind": "func",
+      "name": "helper",
+      "file": "app/app.go",
+      "lines": [
+        10,
+        10
+      ],
+      "signature": "func helper() int",
+      "section": "app",
+      "exported": false,
+      "hash": "dcbf1638ea6aa1de"
+    },
+    {
+      "id": "shapes#Shape",
+      "kind": "type",
+      "name": "Shape",
+      "file": "shapes/shapes.go",
+      "lines": [
+        4,
+        6
+      ],
+      "signature": "type Shape interface",
+      "purpose": "Shape has an area.",
+      "section": "shapes",
+      "exported": true,
+      "interface": true,
+      "methods": [
+        "Area"
+      ],
+      "hash": "375db8407fb8824f"
+    },
+    {
+      "id": "shapes#Shape.Area",
+      "kind": "method",
+      "name": "Area",
+      "recv": "Shape",
+      "file": "shapes/shapes.go",
+      "lines": [
+        5,
+        5
+      ],
+      "signature": "Area() int",
+      "section": "shapes",
+      "exported": true,
+      "abstract": true,
+      "hash": "c898dc4a54709d38"
+    },
+    {
+      "id": "shapes#Square",
+      "kind": "type",
+      "name": "Square",
+      "file": "shapes/shapes.go",
+      "lines": [
+        9,
+        9
+      ],
+      "signature": "type Square struct",
+      "purpose": "Square is a shape.",
+      "section": "shapes",
+      "exported": true,
+      "methods": [
+        "Area"
+      ],
+      "hash": "77157f04338e618e"
+    },
+    {
+      "id": "shapes#Square.Area",
+      "kind": "method",
+      "name": "Area",
+      "recv": "Square",
+      "file": "shapes/shapes.go",
+      "lines": [
+        12,
+        12
+      ],
+      "signature": "func (s Square) Area() int",
+      "purpose": "Area gives the area of the square.",
+      "section": "shapes",
+      "exported": true,
+      "hash": "82ff9c1e6d45d872"
+    },
+    {
+      "id": "shapes#Total",
+      "kind": "func",
+      "name": "Total",
+      "file": "shapes/shapes.go",
+      "lines": [
+        15,
+        21
+      ],
+      "signature": "func Total(list []Shape) int",
+      "purpose": "Total adds the areas through the interface.",
+      "section": "shapes",
+      "exported": true,
+      "hash": "4d21d04bbac86333",
+      "facts": [
+        {
+          "kind": "loop",
+          "value": "shapes#Shape.Area",
+          "line": 18,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "app#Run",
+      "to": "app#helper",
+      "line": 7,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "app#Run",
+      "to": "shapes#Total",
+      "line": 7,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "shapes#Shape.Area",
+      "to": "shapes#Square.Area",
+      "line": 0,
+      "count": 1,
+      "via": "impl"
+    },
+    {
+      "from": "shapes#Total",
+      "to": "shapes#Shape.Area",
+      "line": 18,
+      "count": 1,
+      "via": "interface"
+    }
+  ]
+}
+

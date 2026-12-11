@@ -152,8 +152,8 @@ func genTree(b *testing.B, dir string, files int) *DirTree {
 }
 
 // dirTree lists and hashes all files under dir.
-func dirTree(b *testing.B, dir string) *DirTree {
-	b.Helper()
+func dirTree(tb testing.TB, dir string) *DirTree {
+	tb.Helper()
 	var list []TreeFile
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -168,14 +168,14 @@ func dirTree(b *testing.B, dir string) *DirTree {
 		return err
 	})
 	if err != nil {
-		b.Fatal(err)
+		tb.Fatal(err)
 	}
 	slices.SortFunc(list, func(x, y TreeFile) int { return strings.Compare(x.Path, y.Path) })
 	dt, err := NewDirTree(dir, list)
 	if err != nil {
-		b.Fatal(err)
+		tb.Fatal(err)
 	}
-	b.Cleanup(func() { dt.Close() })
+	tb.Cleanup(func() { dt.Close() })
 	return dt
 }
 

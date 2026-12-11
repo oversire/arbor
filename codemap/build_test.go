@@ -5,13 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/oversire/arbor/codemap/internal/corpus"
 )
 
 const fixedCommit = "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544"
@@ -136,6 +142,240 @@ func TestFullWithoutGo(t *testing.T) {
 	}
 }
 
+func TestBuildDeterministic(t *testing.T) {
+	t.Parallel()
+	gen := t.TempDir()
+	if _, err := corpus.Write(gen, corpus.Spec{Lang: "go", Files: 200, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tree := range map[string]Tree{"sample": sampleDirTree(t), "corpus": dirTree(t, gen)} {
+		var out []string
+		for _, workers := range []int{1, 8} {
+			b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}, Workers: workers})
+			ix, err := b.Full(context.Background(), tree, fixedCommit, "root")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, encode(t, ix))
+		}
+		if out[0] != out[1] {
+			t.Errorf("%s: Workers 1 and Workers 8 give different bytes", name)
+		}
+	}
+}
+
+func TestFrontendClaimOrder(t *testing.T) {
+	t.Parallel()
+	first := &fakeFront{lang: "fake", exts: []string{".fk"}}
+	second := &fakeFront{lang: "fake2", exts: []string{".fk", ".fk2"}}
+	b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{first, second}})
+	dt, _ := tempTree(t, map[string]string{"a.fk": "a", "b.fk": "b", "c.fk2": "c"})
+	ix, err := b.Full(context.Background(), dt, fixedCommit, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := symbolFiles(ix); !reflect.DeepEqual(got, map[string]string{"a.fk": "fake", "b.fk": "fake", "c.fk2": "fake2"}) {
+		t.Errorf("claims = %v", got)
+	}
+	if want := []IndexerInfo{{Lang: "fake", Version: 1}, {Lang: "fake2", Version: 1}}; !reflect.DeepEqual(ix.Indexers, want) {
+		t.Errorf("indexers = %v", ix.Indexers)
+	}
+}
+
+func TestNewBuilderDuplicateLang(t *testing.T) {
+	t.Parallel()
+	first := &fakeFront{lang: "fake", exts: []string{".fk"}}
+	second := &fakeFront{lang: "fake", exts: []string{".fk2"}}
+	b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{first, second}})
+	dt, _ := tempTree(t, map[string]string{"a.fk": "a", "b.fk2": "b"})
+	ix, err := b.Full(context.Background(), dt, fixedCommit, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.indexed() != 0 || len(ix.Symbols) != 1 {
+		t.Errorf("second front end indexed %d units, symbols %d", second.indexed(), len(ix.Symbols))
+	}
+}
+
+func TestOverlayPerFileUnits(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"a.fk": "a", "b.fk": "b", "c.fk": "c", "fake.cfg": "1", "README.md": "x"}
+	tests := []struct {
+		name    string
+		changes map[string]string // "" deletes the file
+		indexed int
+		full    int // the units of the Full build after the change
+	}{
+		{"one changed file", map[string]string{"a.fk": "a2"}, 1, 3},
+		{"deleted file", map[string]string{"b.fk": ""}, 0, 2},
+		{"changed Global file", map[string]string{"fake.cfg": "2"}, 3, 3},
+		{"other file", map[string]string{"README.md": "y"}, 0, 3},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeFront{lang: "fake", exts: []string{".fk"}, global: "fake.cfg"}
+			b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}})
+			ix := fullOf(t, b, base)
+			before := f.indexed()
+			got, want := overlayAndFull(t, b, ix, base, tc.changes)
+			if n := f.indexed() - before - tc.full; n != tc.indexed {
+				t.Errorf("overlay indexed %d units, want %d", n, tc.indexed)
+			}
+			if got != want {
+				t.Errorf("Overlay differs from Full:\n%s\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestOverlayAddedFileKeyedUnits(t *testing.T) {
+	t.Parallel()
+	t.Run("one front end", func(t *testing.T) {
+		t.Parallel()
+		f := &fakeFront{lang: "fake", exts: []string{".fk"}, keyed: true}
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}})
+		base := map[string]string{"a.fk": "call c.fk", "b.fk": "b"}
+		got, want := overlayAndFull(t, b, fullOf(t, b, base), base, map[string]string{"c.fk": "c"})
+		if got != want || !strings.Contains(got, `"to":"c.fk#main"`) {
+			t.Errorf("Overlay differs from Full:\n%s\n%s", got, want)
+		}
+	})
+	t.Run("edge to another front end", func(t *testing.T) {
+		t.Parallel()
+		first := &fakeFront{lang: "fake", exts: []string{".fk"}, keyed: true}
+		second := &fakeFront{lang: "fake2", exts: []string{".fk2"}, keyed: true}
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{first, second}})
+		base := map[string]string{"a.fk": "call c.fk2", "b.fk2": "b"}
+		got, want := overlayAndFull(t, b, fullOf(t, b, base), base, map[string]string{"c.fk2": "c"})
+		if got != want || !strings.Contains(got, `"to":"c.fk2#main"`) {
+			t.Errorf("Overlay differs from Full:\n%s\n%s", got, want)
+		}
+	})
+}
+
+func TestOverlayErrorsSorted(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		"go.mod":    "module example.com/e\n",
+		"b/b.go":    "package b\n\nfunc B( {\n",
+		"c/c.go":    "package c\n\nfunc C() {}\n",
+		"README.md": "x\n",
+	}
+	b := newTestBuilder()
+	got, want := overlayAndFull(t, b, fullOf(t, b, base), base, map[string]string{"a/a.go": "package a\n\nfunc A( {\n"})
+	if got != want {
+		t.Errorf("Overlay differs from Full:\n%s\n%s", got, want)
+	}
+}
+
+func TestPartCache(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"a.fk": "a", "b.fk": "b", "c.fk": "loop c.fk#gone"}
+	newFake := func() *fakeFront { return &fakeFront{lang: "fake", exts: []string{".fk"}, keyed: true} }
+	t.Run("second Full", func(t *testing.T) {
+		t.Parallel()
+		f := newFake()
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}})
+		first := encode(t, fullOf(t, b, files))
+		if f.calls() != 3 {
+			t.Fatalf("first Full made %d calls", f.calls())
+		}
+		again := fullOf(t, b, files)
+		if f.calls() != 3 || encode(t, again) != first {
+			t.Errorf("second Full made %d calls, same bytes %v", f.calls()-3, encode(t, again) == first)
+		}
+		again.Symbols[0].Facts = append(again.Symbols[0].Facts, Fact{Kind: "cpu", Value: "x"})
+		if encode(t, fullOf(t, b, files)) != first {
+			t.Error("a change of the index changes the cache")
+		}
+		changed := map[string]string{"a.fk": "a2", "b.fk": "b", "c.fk": files["c.fk"]}
+		fullOf(t, b, changed)
+		if f.calls() != 4 {
+			t.Errorf("one changed file made %d calls, want 1", f.calls()-3)
+		}
+	})
+	t.Run("off", func(t *testing.T) {
+		t.Parallel()
+		f := newFake()
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}, PartCache: -1})
+		fullOf(t, b, files)
+		fullOf(t, b, files)
+		if f.calls() != 6 {
+			t.Errorf("calls = %d, want 6", f.calls())
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		t.Parallel()
+		f := newFake()
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}, PartCache: 2, Workers: 1})
+		fullOf(t, b, files)
+		fullOf(t, b, files)
+		if f.calls() != 4 {
+			t.Errorf("calls = %d, want 4: the oldest unit is gone", f.calls())
+		}
+	})
+	t.Run("no key", func(t *testing.T) {
+		t.Parallel()
+		b := newTestBuilder()
+		if _, err := b.Full(context.Background(), sampleDirTree(t), fixedCommit, "sample"); err != nil {
+			t.Fatal(err)
+		}
+		if b.parts.order.Len() != 0 {
+			t.Errorf("the cache holds %d Go Parts", b.parts.order.Len())
+		}
+	})
+}
+
+func TestBuilderFresh(t *testing.T) {
+	t.Parallel()
+	b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{&fakeFront{lang: "fake", exts: []string{".fk"}, version: 2}}})
+	fk := []File{{Path: "a.fk"}}
+	tests := []struct {
+		name  string
+		files []File
+		infos []IndexerInfo
+		fresh bool
+	}{
+		{"current version", fk, []IndexerInfo{{Lang: "fake", Version: 2}}, true},
+		{"older version", fk, []IndexerInfo{{Lang: "fake", Version: 1}}, false},
+		{"newer version", fk, []IndexerInfo{{Lang: "fake", Version: 3}}, true},
+		{"no IndexerInfo", fk, nil, false},
+		{"unknown lang only", []File{{Path: "a.zz"}}, []IndexerInfo{{Lang: "zz", Version: 1}}, true},
+		{"no files of a front end", []File{{Path: "README.md"}}, nil, true},
+	}
+	for _, tc := range tests {
+		if got := b.Fresh(&Index{Files: tc.files, Indexers: tc.infos}); got != tc.fresh {
+			t.Errorf("%s: Fresh = %v, want %v", tc.name, got, tc.fresh)
+		}
+	}
+}
+
+func TestFreshUsesOwns(t *testing.T) {
+	t.Parallel()
+	b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{&fakeFront{lang: "fake", owns: true}}})
+	if b.Fresh(&Index{Files: []File{{Path: "README.md"}}}) {
+		t.Error("an index with no IndexerInfo of an owning front end must be stale")
+	}
+}
+
+func TestFreshCatalogVersion(t *testing.T) {
+	t.Parallel()
+	f := catalogFront{fakeFront: &fakeFront{lang: "fake", exts: []string{".fk"}}, catalog: 2}
+	b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{f}})
+	fk := []File{{Path: "a.fk"}}
+	if b.Fresh(&Index{Files: fk, Indexers: []IndexerInfo{{Lang: "fake", Version: 1, Catalog: 1}}}) {
+		t.Error("catalog 1 must be stale")
+	}
+	if !b.Fresh(&Index{Files: fk, Indexers: []IndexerInfo{{Lang: "fake", Version: 1, Catalog: 2}}}) {
+		t.Error("catalog 2 must be fresh")
+	}
+	ix := fullOf(t, b, map[string]string{"a.fk": "a"})
+	if len(ix.Indexers) != 1 || ix.Indexers[0].Catalog != 2 {
+		t.Errorf("indexers = %v", ix.Indexers)
+	}
+}
+
 func fixedNow() time.Time { return time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC) }
 
 func newTestBuilder() *Builder {
@@ -230,4 +470,161 @@ func sampleIndex(t *testing.T) *Index {
 		t.Fatal(err)
 	}
 	return ix
+}
+
+// fakeFront claims the files with its extensions, one unit for each file. A unit gives the symbol <file>#main
+// with an entry and a table. A line "call <file>" adds a call to <file>#main, a line "loop <id>" adds a loop fact,
+// and a line "error" adds an index error. A change of the Global file makes all units stale.
+type fakeFront struct {
+	lang    string
+	exts    []string
+	global  string
+	keyed   bool
+	owns    bool
+	version int
+
+	mu    sync.Mutex
+	nCall int
+	nUnit int
+}
+
+// catalogFront is a fakeFront with a cost catalog.
+type catalogFront struct {
+	*fakeFront
+	catalog int
+}
+
+func (f *fakeFront) Lang() string { return f.lang }
+
+func (f *fakeFront) Version() int { return max(f.version, 1) }
+
+func (f *fakeFront) Owns(files []TreeFile) bool {
+	return f.owns || slices.ContainsFunc(files, func(tf TreeFile) bool { return f.claims(tf.Path) })
+}
+
+func (f *fakeFront) Units(_ context.Context, _ Tree, files []TreeFile) ([]Unit, error) {
+	var globals []TreeFile
+	for _, tf := range files {
+		if f.Global(tf.Path) {
+			globals = append(globals, tf)
+		}
+	}
+	var out []Unit
+	for _, tf := range files {
+		if !f.claims(tf.Path) {
+			continue
+		}
+		u := Unit{ID: tf.Path, Files: []string{tf.Path}}
+		if f.keyed {
+			u.Key = UnitKey(append([]TreeFile{tf}, globals...)...)
+		}
+		out = append(out, u)
+	}
+	slices.SortFunc(out, func(a, b Unit) int { return strings.Compare(a.ID, b.ID) })
+	return out, nil
+}
+
+func (f *fakeFront) Global(p string) bool { return f.global != "" && p == f.global }
+
+func (f *fakeFront) Index(ctx context.Context, t Tree, _ []TreeFile, units []string) (*Part, error) {
+	f.mu.Lock()
+	f.nCall++
+	f.nUnit += len(units)
+	f.mu.Unlock()
+	part := &Part{}
+	for _, id := range units {
+		b, err := t.Read(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		sym := Symbol{ID: id + "#main", Kind: "main", Name: f.lang, File: id, Lines: [2]int{1, 1}, Hash: BlobHash(b)}
+		for line := range strings.SplitSeq(string(b), "\n") {
+			verb, arg, _ := strings.Cut(line, " ")
+			switch verb {
+			case "call":
+				part.Calls = append(part.Calls, Call{From: sym.ID, To: arg + "#main", Line: 1, Count: 1, Via: "static"})
+			case "loop":
+				sym.Facts = append(sym.Facts, Fact{Kind: "loop", Value: arg, Line: 1, Src: "static", Flags: []string{"x"}})
+			case "error":
+				part.Errors = append(part.Errors, IndexError{File: id, Line: 1, Message: "bad"})
+			}
+		}
+		part.Symbols = append(part.Symbols, sym)
+		part.Entries = append(part.Entries, Entry{Symbol: sym.ID, Kind: "main", File: id, Line: 1})
+		part.Tables = append(part.Tables, Table{Name: id, Kind: "table", File: id, Line: 1, Columns: []string{"id"}})
+	}
+	return part, nil
+}
+
+func (f *fakeFront) claims(p string) bool {
+	return slices.Contains(f.exts, path.Ext(p))
+}
+
+func (f *fakeFront) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nCall
+}
+
+func (f *fakeFront) indexed() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nUnit
+}
+
+func (f catalogFront) CatalogVersion() int { return f.catalog }
+
+func encode(t *testing.T, ix *Index) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := ix.Encode(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func fullOf(t *testing.T, b *Builder, files map[string]string) *Index {
+	t.Helper()
+	dt, _ := tempTree(t, files)
+	ix, err := b.Full(context.Background(), dt, fixedCommit, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ix
+}
+
+// overlayAndFull applies the changes ("" deletes a file) to files and gives the bytes of Overlay on base and of Full.
+func overlayAndFull(t *testing.T, b *Builder, base *Index, files, changes map[string]string) (overlay, full string) {
+	t.Helper()
+	next := maps.Clone(files)
+	var list []Change
+	for p, c := range changes {
+		status := "M"
+		switch _, had := files[p]; {
+		case c == "":
+			status = "D"
+			delete(next, p)
+		case !had:
+			status = "A"
+			next[p] = c
+		default:
+			next[p] = c
+		}
+		list = append(list, Change{Path: p, Status: status})
+	}
+	dt, _ := tempTree(t, next)
+	ix, err := b.Overlay(context.Background(), base, dt, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encode(t, ix), encode(t, fullOf(t, b, next))
+}
+
+// symbolFiles maps the file of each symbol to the name of the symbol, which a fakeFront sets to its lang.
+func symbolFiles(ix *Index) map[string]string {
+	out := map[string]string{}
+	for _, s := range ix.Symbols {
+		out[s.File] = s.Name
+	}
+	return out
 }

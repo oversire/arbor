@@ -234,6 +234,31 @@ func TestStoreOlderIndexerRebuilds(t *testing.T) {
 	}
 }
 
+func TestStoreOldSchemaRebuilds(t *testing.T) {
+	t.Parallel()
+	dir, commit := sampleRepo(t)
+	s, builds := newCountingStore()
+	ctx := context.Background()
+	if _, err := s.Commit(ctx, dir, commit); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(commonDirOf(t, dir), "codemap", commit+".json")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, bytes.Replace(b, []byte(`{"schema":2,`), []byte(`{"schema":1,`), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other, otherBuilds := newCountingStore()
+	if _, err := other.Commit(ctx, dir, commit); err != nil || builds.Load() != 1 || otherBuilds.Load() != 1 {
+		t.Fatalf("builds %d and %d, err %v", builds.Load(), otherBuilds.Load(), err)
+	}
+	if b, _ := os.ReadFile(file); !bytes.HasPrefix(b, []byte(`{"schema":2,`)) {
+		t.Errorf("the file is not replaced: %.40s", b)
+	}
+}
+
 func TestStoreCorruptFileRebuilds(t *testing.T) {
 	t.Parallel()
 	dir, commit := sampleRepo(t)
