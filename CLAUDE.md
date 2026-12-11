@@ -31,7 +31,7 @@ internal/<domain>/  one service per object family: scan, git, files, review, cle
 codemap/            its own Go module (github.com/oversire/arbor/codemap): index, schema, layout, indexers
 codemap/polyglot/   the FFI of the polyglot SQL library (purego, no cgo) and its Rust crate (lite/)
 web/                the UI: Preact, TypeScript, CodeMirror 6, Vite. web/dist is embedded
-scripts/            lint.sh, install_test.sh, polyglot.sh
+scripts/            lint.sh, install_test.sh, polyglot.sh, dbt-check.sh
 install.sh          the curl installer (its URL needs the repo root)
 ```
 
@@ -135,7 +135,8 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - `codemap/testdata/fixtures/` has the fixtures. Go, TypeScript and Swift (in OverSire) decode the same fixtures.
 - The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
 - Each language is a `Frontend`. The Go front end (`GoIndexer`) is in the core package. The other front ends are sub-packages of `codemap`, so the core links no parser library.
-- `codemap/polyglot` and `codemap/sqlfront` are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
+- `codemap/polyglot`, `codemap/sqlfront` and `codemap/dbt` are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
+- A front end that reads files that git ignores (for example `dbt_packages/`) uses `Outside`.
 - The builder gives each file to the first front end that claims it. The order of the list in `cmd/arbor` is the claim order.
 - A front end returns a `Part` (symbols, calls, errors, entries, tables). It does not write files.
 - The golden cases of a front end are in `codemap/testdata/golden/<lang>/<case>/`: the input in `src/`, the expected index in `want.json`. Run `go -C codemap test -run . -update .` to write them again, then check the diff.
@@ -163,6 +164,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - Web: Vitest for the state, the commands and the layout. Keep DOM tests few.
 - Run the tests of the packages that you changed while you work. Run all tests one time before the handoff.
 - The polyglot tests skip when the library is missing. Set `ARBOR_REQUIRE_POLYGLOT=1` to make them fail. CI sets it on Linux.
+- `scripts/dbt-check.sh DIR` is a check by hand of a real dbt project. Do not write the name, the models or the macros of a private dbt project in the repo.
 - The bench gate (`.github/workflows/bench.yml`) runs `scripts/bench-compare.sh` on each pull request that changes `codemap/`. It fails when the geomean of `sec/op` is more than 10 % slower and at least one benchmark is slower with p < 0.05. The label `bench-skip` stops the gate for a pull request.
 
 ## Lint and format

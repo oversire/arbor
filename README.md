@@ -139,7 +139,7 @@ The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/
 
 ## Code map marks
 
-The code map marks costly Go and SQL code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 13 kinds:
+The code map marks costly Go, SQL and dbt code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 14 kinds:
 
 | Kind | Meaning |
 | --- | --- |
@@ -148,7 +148,7 @@ The code map marks costly Go and SQL code. The marks show where data goes in and
 | IN | Takes requests: an HTTP server or a listener. |
 | OUT | Sends requests: an HTTP client or a dial. |
 | EXE | Runs a process. |
-| LOOP | Calls I/O in a loop: directly, or through a function at most 3 calls below. |
+| LOOP | Calls I/O in a loop: directly, or through a function at most 3 calls below. A Jinja `for` in a dbt model is also a LOOP. |
 | WAIT | Waits: sleep, timer, ticker. |
 | CONC | Uses goroutines, channels or locks. |
 | CPU | Uses much CPU: regexp, reflect, sort, hash. |
@@ -156,6 +156,7 @@ The code map marks costly Go and SQL code. The marks show where data goes in and
 | SCAN | A read of a whole table: no filter, or a function on the filter column. |
 | STAR | `SELECT *`. |
 | SORT | ORDER BY, DISTINCT, UNION, window. |
+| MAT | The materialization of a dbt model: table, view, incremental or ephemeral. |
 
 The presets are Cost (SQL, FILE, IN, OUT, EXE, LOOP, WAIT), I/O only (SQL, FILE, IN, OUT, EXE), All and None. Cost is the default. Each mark compares the worktree with its base: `+` is new, `~` is changed and `−` is removed.
 
@@ -170,11 +171,25 @@ arbor map marks .wt/task/arbor --file codemap/store.go --json
 The code map reads SQL from two places:
 
 - `.sql` files outside a dbt project,
+- the rendered SQL of each dbt model (see dbt),
 - SQL text in Go code: `Exec`, `Query`, `QueryRow`, `Prepare` and their `Context` forms.
 
 The dialect of Go SQL comes from the driver imports of the package, then from the `require` lines of `go.mod`. Else it is generic.
 
 The query marks (JOIN, SCAN, STAR, SORT) need the polyglot library. With no library, `CREATE TABLE`, `CREATE INDEX` and the verb and table of each statement still show. After you add the library, run `arbor map index --force` to build the index again.
+
+## dbt
+
+A dbt project is a folder with a `dbt_project.yml`. The code map reads it without dbt:
+
+- Each model, source, exposure, macro and seed is a symbol. `ref`, `source` and macro calls are edges. An exposure is an entry point. Models, sources and seeds are tables.
+- The facts of a model are `mat` (the materialization, the MAT mark), `incr` (an `is_incremental()` block) and the Jinja `for` (a LOOP mark). The rendered SQL of the model also gets the SQL facts (JOIN, SCAN, STAR, SORT).
+- Arbor renders each model with stubs for the dbt functions. `env_var` gives only its default: Arbor never reads the environment. A model that needs a database (`run_query`, `statement`, `adapter`) does not render. Its edges then come from a text search and have `conf: name`.
+- The dialect comes from `metadata.adapter_type` of `target/manifest.json`, then from the `type` of the target in `profiles.yml` (`DBT_PROFILES_DIR`, the project folder, then `~/.dbt`), else it is generic. Arbor reads only the `type` and `target` keys of `profiles.yml`.
+- The package macros come from `dbt_packages/` of the worktree. Run `dbt deps` first. With no packages, a call of a package macro gets a stub.
+- Arbor never runs dbt, never uses the SQL in `target/`, and needs no manifest.
+- A change of `profiles.yml` or of `target/manifest.json` does not make a stored index stale. Run `arbor map index --force`.
+- Check a project by hand with `scripts/dbt-check.sh DIR`. It prints counts only.
 
 ## Cache
 
