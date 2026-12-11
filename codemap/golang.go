@@ -840,7 +840,7 @@ func (u *goUnit) walkBody(from, file string, body *ast.BlockStmt) bodyFacts {
 		calls = append(calls, *c)
 	}
 	slices.SortFunc(calls, cmpCall)
-	return bodyFacts{calls: calls, facts: sortFacts(st.facts), queries: st.queries}
+	return bodyFacts{calls: calls, facts: SortFacts(st.facts), queries: st.queries}
 }
 
 func (w callWalker) Visit(n ast.Node) ast.Visitor {

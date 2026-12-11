@@ -356,6 +356,20 @@ func TableKey(name string) string {
 	return strings.ToLower(strings.Trim(name[start:], "\"`[] "))
 }
 
+// SortFacts orders the facts by line, then by kind and value, and drops a fact that equals the one before it.
+func SortFacts(facts []Fact) []Fact {
+	slices.SortStableFunc(facts, func(a, b Fact) int {
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
+	})
+	return slices.CompactFunc(facts, func(a, b Fact) bool {
+		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop &&
+			a.Conf == b.Conf && a.Op == b.Op && slices.Equal(a.Flags, b.Flags) && slices.Equal(a.Cols, b.Cols)
+	})
+}
+
 // cloneSymbols makes a deep copy of the symbols. A nil slice stays nil.
 func cloneSymbols(in []Symbol) []Symbol {
 	if in == nil {
@@ -377,20 +391,6 @@ func cloneSymbols(in []Symbol) []Symbol {
 
 func equalIndex(a, b TableIndex) bool {
 	return a.Name == b.Name && a.Unique == b.Unique && a.File == b.File && a.Line == b.Line && slices.Equal(a.Columns, b.Columns)
-}
-
-// sortFacts orders the facts by line, then by kind and value, and drops a fact that equals the one before it.
-func sortFacts(facts []Fact) []Fact {
-	slices.SortStableFunc(facts, func(a, b Fact) int {
-		if a.Line != b.Line {
-			return a.Line - b.Line
-		}
-		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
-	})
-	return slices.CompactFunc(facts, func(a, b Fact) bool {
-		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop &&
-			a.Conf == b.Conf && a.Op == b.Op && slices.Equal(a.Flags, b.Flags) && slices.Equal(a.Cols, b.Cols)
-	})
 }
 
 // cloneTables makes a deep copy of the tables. A nil slice stays nil.

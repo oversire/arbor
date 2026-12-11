@@ -298,10 +298,10 @@ func TestSortFacts(t *testing.T) {
 	}
 	scan := Fact{Kind: "scan", Value: "users", Line: 1, Src: "static", Flags: []string{"fn-on-filter"}}
 	in := []Fact{join(2, "orders.id"), scan, join(2, "orders.id"), join(2, "orders.uid"), {Kind: "scan", Value: "users", Line: 1, Src: "static"}, scan}
-	got := sortFacts(in)
+	got := SortFacts(in)
 	want := []Fact{scan, {Kind: "scan", Value: "users", Line: 1, Src: "static"}, scan, join(2, "orders.id"), join(2, "orders.uid")}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("sortFacts =\n%+v\nwant\n%+v", got, want)
+		t.Errorf("SortFacts =\n%+v\nwant\n%+v", got, want)
 	}
 }
 

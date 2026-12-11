@@ -362,7 +362,7 @@ func (b *Builder) analyzeQueries(ctx context.Context, ix *Index, queries []Query
 		ix.Tables = append(ix.Tables, results[i].tables...)
 	}
 	for si := range changed {
-		ix.Symbols[si].Facts = sortFacts(ix.Symbols[si].Facts)
+		ix.Symbols[si].Facts = SortFacts(ix.Symbols[si].Facts)
 	}
 	return nil
 }
