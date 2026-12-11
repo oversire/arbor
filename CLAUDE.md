@@ -135,6 +135,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - `codemap/testdata/fixtures/` has the fixtures. Go, TypeScript and Swift (in OverSire) decode the same fixtures.
 - The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
 - Each language is a `Frontend`. The Go front end (`GoIndexer`) is in the core package. The other front ends are sub-packages of `codemap`, so the core links no parser library.
+- `codemap/polyglot` and `codemap/sqlfront` are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
 - The builder gives each file to the first front end that claims it. The order of the list in `cmd/arbor` is the claim order.
 - A front end returns a `Part` (symbols, calls, errors, entries, tables). It does not write files.
 - The golden cases of a front end are in `codemap/testdata/golden/<lang>/<case>/`: the input in `src/`, the expected index in `want.json`. Run `go -C codemap test -run . -update .` to write them again, then check the diff.

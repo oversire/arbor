@@ -8,6 +8,7 @@ on:
       - scripts/install_test.sh
       - scripts/polyglot.sh
       - codemap/polyglot/**
+      - codemap/sqlfront/**
       - .github/workflows/release*.yml
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - scripts/install_test.sh
       - scripts/polyglot.sh
       - codemap/polyglot/**
+      - codemap/sqlfront/**
       - .github/workflows/release*.yml
 
 permissions:
@@ -100,7 +102,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go -C codemap test ./polyglot/...
+      - run: go -C codemap test ./polyglot/... ./sqlfront/...
         env:
           CGO_ENABLED: "0"
           ARBOR_REQUIRE_POLYGLOT: "1"

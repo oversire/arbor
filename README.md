@@ -139,7 +139,7 @@ The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/
 
 ## Code map marks
 
-The code map marks costly Go code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 9 kinds:
+The code map marks costly Go and SQL code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 13 kinds:
 
 | Kind | Meaning |
 | --- | --- |
@@ -152,6 +152,10 @@ The code map marks costly Go code. The marks show where data goes in and out, an
 | WAIT | Waits: sleep, timer, ticker. |
 | CONC | Uses goroutines, channels or locks. |
 | CPU | Uses much CPU: regexp, reflect, sort, hash. |
+| JOIN | A join. The flag cross marks a join with no condition. |
+| SCAN | A read of a whole table: no filter, or a function on the filter column. |
+| STAR | `SELECT *`. |
+| SORT | ORDER BY, DISTINCT, UNION, window. |
 
 The presets are Cost (SQL, FILE, IN, OUT, EXE, LOOP, WAIT), I/O only (SQL, FILE, IN, OUT, EXE), All and None. Cost is the default. Each mark compares the worktree with its base: `+` is new, `~` is changed and `−` is removed.
 
@@ -160,6 +164,17 @@ arbor map marks .wt/task/arbor                       # the root: the kinds, the 
 arbor map marks .wt/task/arbor --section internal    # one section
 arbor map marks .wt/task/arbor --file codemap/store.go --json
 ```
+
+## SQL
+
+The code map reads SQL from two places:
+
+- `.sql` files outside a dbt project,
+- SQL text in Go code: `Exec`, `Query`, `QueryRow`, `Prepare` and their `Context` forms.
+
+The dialect of Go SQL comes from the driver imports of the package, then from the `require` lines of `go.mod`. Else it is generic.
+
+The query marks (JOIN, SCAN, STAR, SORT) need the polyglot library. With no library, `CREATE TABLE`, `CREATE INDEX` and the verb and table of each statement still show. After you add the library, run `arbor map index --force` to build the index again.
 
 ## Cache
 
