@@ -76,7 +76,7 @@
         "key": { "type": "string", "description": "<kind>:<name>, and sql:<table>@<dir> for sql. Unique in the document." },
         "kind": { "$ref": "#/$defs/MarkKind" },
         "name": { "type": "string" },
-        "dir": { "type": "string", "description": "sql only: the package dir of the functions." },
+        "dir": { "type": "string", "description": "sql only: the folder of the files of the functions." },
         "ops": { "type": "array", "items": { "type": "string" }, "description": "Sorted letters." },
         "count": { "type": "integer", "minimum": 0 },
         "state": { "$ref": "#/$defs/MarkState" },

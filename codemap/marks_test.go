@@ -396,6 +396,17 @@ func TestMarksJinjaLoop(t *testing.T) {
 	}
 }
 
+func TestResourceOfScriptSQLDir(t *testing.T) {
+	t.Parallel()
+	mk := Mark{Kind: MarkSQL, Value: "SELECT users"}
+	if r := resourceOf(mk, Symbol{ID: "src/db/users.ts#find", File: "src/db/users.ts"}); r.Dir != "src/db" || r.Key != "sql:users@src/db" {
+		t.Errorf("script resource = %+v", r)
+	}
+	if r := resourceOf(mk, Symbol{ID: "events#Store.Find", File: "events/store.go"}); r.Dir != "events" {
+		t.Errorf("go resource = %+v", r)
+	}
+}
+
 // fn makes a function symbol in a file. The section is the folder of the file.
 func fn(id, file string, facts ...Fact) Symbol {
 	_, name, _ := strings.Cut(id, "#")

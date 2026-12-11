@@ -43,7 +43,7 @@ type MarkCell struct {
 }
 
 // Resource is a thing that the code touches: a table, a file call, a server, a client, a program, or a label.
-// Key is unique in the document. Dir is the package dir of the functions of a sql resource.
+// Key is unique in the document. Dir is the folder of the files of the functions of a sql resource.
 type Resource struct {
 	Key   string   `json:"key"`
 	Kind  string   `json:"kind"`
@@ -640,7 +640,7 @@ func resourceOf(mk Mark, s Symbol) Resource {
 	case MarkSQL:
 		verb, table, _ := strings.Cut(mk.Value, " ")
 		r.Name = cmp.Or(table, verb)
-		r.Dir, _, _ = strings.Cut(s.ID, "#")
+		r.Dir = path.Dir(s.File)
 		r.Key = MarkSQL + ":" + r.Name + "@" + r.Dir
 		return r
 	case MarkIn:

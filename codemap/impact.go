@@ -107,10 +107,10 @@ func (imp *Impact) compare(base, head *Index, c Change, byPath map[string]Change
 			is.Change = "modified"
 			is.Removed = overlap(byPath[b.File].Removed, b.Lines)
 		}
-		if s.Kind != "type" && !s.Test {
+		if s.Kind != "type" && s.Kind != "alias" && !s.Test {
 			is.EntryPaths = EntryPaths(head, s.ID, entryPathMax, entryPathDepth)
 		}
-		is.Untested = s.TestCount == 0 && !s.Test && !s.Abstract && s.Kind != "type"
+		is.Untested = s.TestCount == 0 && !s.Test && !s.Abstract && !slices.Contains([]string{"type", "module", "alias"}, s.Kind)
 		imp.Symbols = append(imp.Symbols, is)
 	}
 	for _, b := range base.SymbolsIn(c.Path) {

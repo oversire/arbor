@@ -225,6 +225,29 @@ func TestImpactNonGoSymbols(t *testing.T) {
 	}
 }
 
+func TestImpactModuleNotUntested(t *testing.T) {
+	t.Parallel()
+	mk := func(hash string) *Index {
+		mod := fn("src/a.ts#__module__", "src/a.ts")
+		mod.Kind, mod.Hash = "module", hash
+		alias := fn("src/a.ts#b", "src/a.ts")
+		alias.Kind, alias.Hash = "alias", hash
+		ix := marksIndex(mod, alias)
+		ix.sort()
+		return ix
+	}
+	base, head := mk("old"), mk("new")
+	imp := ImpactOf(base, head, []Change{{Path: "src/a.ts", Status: "M"}})
+	if len(imp.Symbols) != 2 {
+		t.Fatalf("symbols = %+v", imp.Symbols)
+	}
+	for _, s := range imp.Symbols {
+		if s.Untested {
+			t.Errorf("%s is untested", s.ID)
+		}
+	}
+}
+
 // ids makes the IDs of graphIndex symbols.
 func ids(names ...string) []string {
 	out := make([]string, len(names))
