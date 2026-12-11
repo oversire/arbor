@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write the expected output of the fixtur
 func TestSchemaFilesHaveVersion(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("schema/*.json")
-	if err != nil || len(files) != 7 {
+	if err != nil || len(files) != 8 {
 		t.Fatalf("schema files = %v, %v", files, err)
 	}
 	for _, f := range files {

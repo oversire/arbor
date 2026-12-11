@@ -509,6 +509,20 @@ type plainTree struct{ t Tree }
 func (p plainTree) Files(ctx context.Context) ([]TreeFile, error)      { return p.t.Files(ctx) }
 func (p plainTree) Read(ctx context.Context, n string) ([]byte, error) { return p.t.Read(ctx, n) }
 
+// TestCoreLinksNoParser checks that the core package links no parser library. The OverSire daemon imports only the core.
+func TestCoreLinksNoParser(t *testing.T) {
+	t.Parallel()
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	for dep := range strings.FieldsSeq(string(out)) {
+		if strings.HasPrefix(dep, "github.com/odvcencio/gotreesitter") {
+			t.Errorf("the core links %s", dep)
+		}
+	}
+}
+
 func fixedNow() time.Time { return time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC) }
 
 func newTestBuilder() *Builder {

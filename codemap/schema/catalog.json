@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/catalog.json",
+  "title": "Code map cost catalog: the cost rules of one script language",
+  "x-codemap-schema": 2,
+  "$ref": "#/$defs/Catalog",
+  "$defs": {
+    "Catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "lang", "rules"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1, "description": "A change of the rules increases it. An index with an older catalog version is stale." },
+        "lang": { "enum": ["js", "py"] },
+        "dialects": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Module to SQL dialect. The first import of the file that is in the map gives the dialect of its queries." },
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/PathEntry" } },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/CatalogRule" } }
+      }
+    },
+    "CatalogRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "callee", "kind"],
+      "properties": {
+        "module": { "type": "string", "description": "The import specifier without the node: prefix. Empty for a global name." },
+        "callee": { "type": "string", "description": "The dotted path after the binding. Empty for the binding itself." },
+        "method": { "type": "string", "description": "A method on a value that callee makes. *.m has one property between." },
+        "any": { "type": "boolean", "description": "Match method on any receiver. The fact gets conf name." },
+        "kind": { "enum": ["db", "disk", "in", "out", "proc", "wait", "conc", "cpu"] },
+        "op": { "enum": ["R", "W", "D", "C", "S", "X"] },
+        "verb": { "type": "string", "description": "db only, with no SQL text: SELECT, INSERT, UPDATE or DELETE." },
+        "entry": { "enum": ["http"] },
+        "http_method": { "type": "string", "description": "A fixed method. Empty gives the upper case of the method name. * is any method." },
+        "methods_kw": { "type": "string", "description": "Python: the keyword with the list of methods (Flask)." },
+        "route_arg": { "type": "integer", "minimum": 0, "description": "1-based. 0 is none." },
+        "handler_arg": { "type": "integer", "minimum": -1, "description": "1-based. -1 is the last argument. 0 is the decorated function." },
+        "sql_arg": { "type": "integer", "minimum": 0, "description": "1-based. The fact needs SQL text there." },
+        "detail_arg": { "type": "integer", "minimum": 0, "description": "1-based. A constant string goes to the detail of the fact." },
+        "mode_arg": { "type": "integer", "minimum": 0, "description": "Python open(): a mode with w, a, x or + gives op W." },
+        "dialect": { "type": "string" },
+        "flags": { "type": "array", "items": { "type": "string" } },
+        "needs_arg": { "$ref": "#/$defs/NeedsArg" }
+      }
+    },
+    "NeedsArg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "flag"],
+      "properties": {
+        "name": { "type": "string", "description": "The property (JS) or the keyword (Python) that the call needs." },
+        "arg": { "type": "integer", "minimum": 0, "description": "JS: the 1-based position of the object. Python: 0, a keyword." },
+        "flag": { "type": "string", "description": "The flag of the fact when the call lacks the name, for example no-timeout." }
+      }
+    },
+    "PathEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glob", "kind", "exports"],
+      "properties": {
+        "glob": { "type": "string", "description": "A slash glob with ** and {a,b}." },
+        "kind": { "enum": ["http", "page"] },
+        "exports": { "type": "array", "items": { "type": "string" }, "description": "The exports that are entries. default is the default export." }
+      }
+    }
+  }
+}

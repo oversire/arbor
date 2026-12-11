@@ -1,0 +1,121 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "tsconfig.base.json",
+      "lang": "json",
+      "lines": 9,
+      "bytes": 120,
+      "hash": "462cfa9e74a578a421272d679ae0491edf40f661",
+      "section": "."
+    },
+    {
+      "path": "web/app/page.tsx",
+      "lang": "ts",
+      "lines": 6,
+      "bytes": 153,
+      "hash": "a966ab37d9cae1d388fb3baa8431375892cba96c",
+      "section": "web/app"
+    },
+    {
+      "path": "web/lib/db.ts",
+      "lang": "ts",
+      "lines": 3,
+      "bytes": 64,
+      "hash": "818bd2b995fba2781d1d94a254d0697ba82ac938",
+      "section": "web/lib"
+    },
+    {
+      "path": "web/tsconfig.json",
+      "lang": "json",
+      "lines": 4,
+      "bytes": 85,
+      "hash": "fb20a62331749fe73c56feecf1f2ee221195e507",
+      "section": "web"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 4,
+      "lines": 22,
+      "symbols": 2
+    },
+    {
+      "id": "web",
+      "parent": ".",
+      "name": "web",
+      "files": 3,
+      "lines": 13,
+      "symbols": 2
+    },
+    {
+      "id": "web/app",
+      "parent": "web",
+      "name": "app",
+      "files": 1,
+      "lines": 6,
+      "symbols": 1
+    },
+    {
+      "id": "web/lib",
+      "parent": "web",
+      "name": "lib",
+      "files": 1,
+      "lines": 3,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "web/app/page.tsx#default",
+      "kind": "func",
+      "name": "Page",
+      "file": "web/app/page.tsx",
+      "lines": [
+        3,
+        6
+      ],
+      "signature": "export default function Page()",
+      "section": "web/app",
+      "exported": true,
+      "hash": "8cc5ffd017a40f92"
+    },
+    {
+      "id": "web/lib/db.ts#query",
+      "kind": "func",
+      "name": "query",
+      "file": "web/lib/db.ts",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "export function query(sql: string): string[]",
+      "section": "web/lib",
+      "exported": true,
+      "hash": "f69fddc179b8ca3e"
+    }
+  ],
+  "calls": [
+    {
+      "from": "web/app/page.tsx#default",
+      "to": "web/lib/db.ts#query",
+      "line": 4,
+      "count": 1,
+      "via": "static"
+    }
+  ]
+}

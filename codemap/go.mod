@@ -7,6 +7,7 @@ toolchain go1.26.5
 require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/nikolalohinski/gonja/v2 v2.10.0
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2
 	go.yaml.in/yaml/v3 v3.0.6
 )
 

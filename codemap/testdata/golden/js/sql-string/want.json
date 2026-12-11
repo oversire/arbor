@@ -1,0 +1,121 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "repo.js",
+      "lang": "js",
+      "lines": 18,
+      "bytes": 403,
+      "hash": "6ed428eb0c898fe5c1239a991b7ada520361a121",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 18,
+      "symbols": 4
+    }
+  ],
+  "symbols": [
+    {
+      "id": "repo.js#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "repo.js",
+      "lines": [
+        1,
+        18
+      ],
+      "signature": "",
+      "section": ".",
+      "exported": false,
+      "hash": "97db1022b3798ed9"
+    },
+    {
+      "id": "repo.js#countOrders",
+      "kind": "func",
+      "name": "countOrders",
+      "file": "repo.js",
+      "lines": [
+        10,
+        12
+      ],
+      "signature": "export async function countOrders()",
+      "section": ".",
+      "exported": true,
+      "hash": "ee82755643ecb5ff",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT orders",
+          "detail": "SELECT count(*) FROM orders",
+          "line": 11,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "repo.js#findUser",
+      "kind": "func",
+      "name": "findUser",
+      "file": "repo.js",
+      "lines": [
+        6,
+        8
+      ],
+      "signature": "export async function findUser(id)",
+      "section": ".",
+      "exported": true,
+      "hash": "397087c70e4e32b2",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT users",
+          "detail": "SELECT * FROM users WHERE id=?",
+          "line": 7,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "repo.js#touchAll",
+      "kind": "func",
+      "name": "touchAll",
+      "file": "repo.js",
+      "lines": [
+        14,
+        18
+      ],
+      "signature": "export async function touchAll(ids)",
+      "section": ".",
+      "exported": true,
+      "hash": "4b5a3e3154754a2d",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "UPDATE users",
+          "detail": "UPDATE users SET seen = now() WHERE id = ?",
+          "line": 16,
+          "src": "static",
+          "in_loop": true
+        }
+      ]
+    }
+  ],
+  "calls": []
+}

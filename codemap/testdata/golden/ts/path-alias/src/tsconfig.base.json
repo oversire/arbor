@@ -1,0 +1,9 @@
+{
+  // shared options
+  "compilerOptions": {
+    "strict": true,
+    "paths": {
+      "@/*": ["./web/*"],
+    },
+  },
+}

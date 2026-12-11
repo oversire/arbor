@@ -1,0 +1,218 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "lib/format.js",
+      "lang": "js",
+      "lines": 3,
+      "bytes": 41,
+      "hash": "fac931305a999475f9b5f2924ac3fb55447a9f01",
+      "section": "lib"
+    },
+    {
+      "path": "lib/helper.js",
+      "lang": "js",
+      "lines": 3,
+      "bytes": 48,
+      "hash": "27762d0251115f8ed59888521de017252bd4bdcc",
+      "section": "lib"
+    },
+    {
+      "path": "lib/index.js",
+      "lang": "js",
+      "lines": 3,
+      "bytes": 46,
+      "hash": "e33a33810bfce957596854fa89d7cc6df1ad0cb8",
+      "section": "lib"
+    },
+    {
+      "path": "lib/legacy.js",
+      "lang": "js",
+      "lines": 4,
+      "bytes": 86,
+      "hash": "e0353e61c37a4d85df266529b650dbe6da7455fe",
+      "section": "lib"
+    },
+    {
+      "path": "main.js",
+      "lang": "js",
+      "lines": 15,
+      "bytes": 281,
+      "hash": "ac7c142fa85d122c897dcbd48247dfed6f3e27f9",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 5,
+      "lines": 28,
+      "symbols": 7
+    },
+    {
+      "id": "lib",
+      "parent": ".",
+      "name": "lib",
+      "files": 4,
+      "lines": 13,
+      "symbols": 5
+    }
+  ],
+  "symbols": [
+    {
+      "id": "lib/format.js#format",
+      "kind": "func",
+      "name": "format",
+      "file": "lib/format.js",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "export function format(s)",
+      "section": "lib",
+      "exported": true,
+      "hash": "8d6d67f9244083d6"
+    },
+    {
+      "id": "lib/helper.js#default",
+      "kind": "func",
+      "name": "helper",
+      "file": "lib/helper.js",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "export default function helper()",
+      "section": "lib",
+      "exported": true,
+      "hash": "b04a74283b502564"
+    },
+    {
+      "id": "lib/index.js#trim",
+      "kind": "func",
+      "name": "trim",
+      "file": "lib/index.js",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "export function trim(s)",
+      "section": "lib",
+      "exported": true,
+      "hash": "c0e90ebd57985676"
+    },
+    {
+      "id": "lib/legacy.js#default",
+      "kind": "func",
+      "name": "legacy",
+      "file": "lib/legacy.js",
+      "lines": [
+        1,
+        1
+      ],
+      "signature": "module.exports = function legacy()",
+      "section": "lib",
+      "exported": true,
+      "hash": "4404581a7673d6ed"
+    },
+    {
+      "id": "lib/legacy.js#run",
+      "kind": "func",
+      "name": "run",
+      "file": "lib/legacy.js",
+      "lines": [
+        2,
+        4
+      ],
+      "signature": "module.exports.run = function ()",
+      "section": "lib",
+      "exported": true,
+      "hash": "799666ea5e262963"
+    },
+    {
+      "id": "main.js#main",
+      "kind": "func",
+      "name": "main",
+      "file": "main.js",
+      "lines": [
+        6,
+        13
+      ],
+      "signature": "export function main()",
+      "section": ".",
+      "exported": true,
+      "hash": "8f12ccd35d7be3c3"
+    },
+    {
+      "id": "main.js#missing",
+      "kind": "func",
+      "name": "missing",
+      "file": "main.js",
+      "lines": [
+        15,
+        15
+      ],
+      "signature": "function missing()",
+      "section": ".",
+      "exported": false,
+      "hash": "23e7f06af233ac8c"
+    }
+  ],
+  "calls": [
+    {
+      "from": "main.js#main",
+      "to": "lib/format.js#format",
+      "line": 8,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "main.js#main",
+      "to": "lib/helper.js#default",
+      "line": 7,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "main.js#main",
+      "to": "lib/index.js#trim",
+      "line": 9,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "main.js#main",
+      "to": "lib/legacy.js#default",
+      "line": 11,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "main.js#main",
+      "to": "lib/legacy.js#run",
+      "line": 10,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "main.js#main",
+      "to": "main.js#missing",
+      "line": 12,
+      "count": 1,
+      "via": "static"
+    }
+  ]
+}

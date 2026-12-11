@@ -1,0 +1,232 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "app/api/orders/route.ts",
+      "lang": "ts",
+      "lines": 6,
+      "bytes": 190,
+      "hash": "93970800f03ae914656f32627acb8124df72ade2",
+      "section": "app/api/orders"
+    },
+    {
+      "path": "server/index.js",
+      "lang": "js",
+      "lines": 23,
+      "bytes": 563,
+      "hash": "ad322a306998e29832c107adadb8be64a3ee031a",
+      "section": "server"
+    },
+    {
+      "path": "server/total.js",
+      "lang": "js",
+      "lines": 3,
+      "bytes": 100,
+      "hash": "f71afcd7a4e2a94a9369e009b251e6157993f97b",
+      "section": "server"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 3,
+      "lines": 32,
+      "symbols": 5
+    },
+    {
+      "id": "app",
+      "parent": ".",
+      "name": "app",
+      "files": 1,
+      "lines": 6,
+      "symbols": 1
+    },
+    {
+      "id": "app/api",
+      "parent": "app",
+      "name": "api",
+      "files": 1,
+      "lines": 6,
+      "symbols": 1
+    },
+    {
+      "id": "app/api/orders",
+      "parent": "app/api",
+      "name": "orders",
+      "files": 1,
+      "lines": 6,
+      "symbols": 1
+    },
+    {
+      "id": "server",
+      "parent": ".",
+      "name": "server",
+      "files": 2,
+      "lines": 26,
+      "symbols": 4
+    }
+  ],
+  "symbols": [
+    {
+      "id": "app/api/orders/route.ts#GET",
+      "kind": "func",
+      "name": "GET",
+      "file": "app/api/orders/route.ts",
+      "lines": [
+        3,
+        6
+      ],
+      "signature": "export async function GET(): Promise<Response>",
+      "section": "app/api/orders",
+      "exported": true,
+      "hash": "333b5e992924c26c",
+      "facts": [
+        {
+          "kind": "disk",
+          "value": "fs/promises.readFile",
+          "detail": "orders.json",
+          "line": 4,
+          "src": "static",
+          "op": "R"
+        }
+      ]
+    },
+    {
+      "id": "server/index.js#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "server/index.js",
+      "lines": [
+        1,
+        23
+      ],
+      "signature": "",
+      "section": "server",
+      "exported": false,
+      "hash": "0d526185d9a1dd23",
+      "facts": [
+        {
+          "kind": "in",
+          "value": "express.get",
+          "detail": "/users/:id/orders",
+          "line": 14,
+          "src": "static",
+          "op": "S"
+        },
+        {
+          "kind": "in",
+          "value": "express.post",
+          "detail": "/orders",
+          "line": 16,
+          "src": "static",
+          "op": "S"
+        }
+      ]
+    },
+    {
+      "id": "server/index.js#orders",
+      "kind": "func",
+      "name": "orders",
+      "file": "server/index.js",
+      "lines": [
+        9,
+        12
+      ],
+      "signature": "async function orders(req, res)",
+      "purpose": "orders lists the orders of a user.",
+      "section": "server",
+      "exported": false,
+      "hash": "8576d5e5a71ea0bb",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT orders",
+          "detail": "SELECT * FROM orders WHERE user_id = $1",
+          "line": 10,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "server/index.js#route_POST_orders",
+      "kind": "func",
+      "name": "POST /orders",
+      "file": "server/index.js",
+      "lines": [
+        16,
+        21
+      ],
+      "signature": "async (req, res) =>",
+      "section": "server",
+      "exported": false,
+      "hash": "5e3353dab9a41c8f",
+      "facts": [
+        {
+          "kind": "out",
+          "value": "fetch",
+          "line": 18,
+          "src": "static",
+          "in_loop": true,
+          "op": "C",
+          "flags": [
+            "no-timeout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "server/total.js#total",
+      "kind": "func",
+      "name": "total",
+      "file": "server/total.js",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "exports.total = function total(order)",
+      "section": "server",
+      "exported": true,
+      "hash": "14a64f225d7c458d"
+    }
+  ],
+  "calls": [],
+  "entries": [
+    {
+      "symbol": "app/api/orders/route.ts#GET",
+      "kind": "http",
+      "method": "GET",
+      "route": "/api/orders",
+      "file": "app/api/orders/route.ts",
+      "line": 3
+    },
+    {
+      "symbol": "server/index.js#orders",
+      "kind": "http",
+      "method": "GET",
+      "route": "/users/:id/orders",
+      "file": "server/index.js",
+      "line": 14
+    },
+    {
+      "symbol": "server/index.js#route_POST_orders",
+      "kind": "http",
+      "method": "POST",
+      "route": "/orders",
+      "file": "server/index.js",
+      "line": 16
+    }
+  ]
+}

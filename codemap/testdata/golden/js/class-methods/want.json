@@ -1,0 +1,172 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "base.js",
+      "lang": "js",
+      "lines": 9,
+      "bytes": 100,
+      "hash": "ff6109cf0e9a669f735231b9cf9624092a911b85",
+      "section": "."
+    },
+    {
+      "path": "store.js",
+      "lang": "js",
+      "lines": 21,
+      "bytes": 288,
+      "hash": "b487f8b42dde0f031cfe913e8f794e4b48398faa",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 2,
+      "lines": 30,
+      "symbols": 8
+    }
+  ],
+  "symbols": [
+    {
+      "id": "base.js#Base",
+      "kind": "type",
+      "name": "Base",
+      "file": "base.js",
+      "lines": [
+        1,
+        9
+      ],
+      "signature": "export class Base",
+      "section": ".",
+      "exported": true,
+      "hash": "d797a8f4ce0b58d4"
+    },
+    {
+      "id": "base.js#Base.flush",
+      "kind": "method",
+      "name": "flush",
+      "recv": "Base",
+      "file": "base.js",
+      "lines": [
+        2,
+        4
+      ],
+      "signature": "flush()",
+      "section": ".",
+      "exported": true,
+      "hash": "f098d625fb10348d"
+    },
+    {
+      "id": "base.js#Base.validate",
+      "kind": "method",
+      "name": "validate",
+      "recv": "Base",
+      "file": "base.js",
+      "lines": [
+        6,
+        8
+      ],
+      "signature": "validate(row)",
+      "section": ".",
+      "exported": true,
+      "hash": "5bbf0b35611b292a"
+    },
+    {
+      "id": "store.js#Store",
+      "kind": "type",
+      "name": "Store",
+      "file": "store.js",
+      "lines": [
+        3,
+        21
+      ],
+      "signature": "export class Store extends Base",
+      "section": ".",
+      "exported": true,
+      "hash": "0384be26ee56b346"
+    },
+    {
+      "id": "store.js#Store.constructor",
+      "kind": "method",
+      "name": "constructor",
+      "recv": "Store",
+      "file": "store.js",
+      "lines": [
+        4,
+        7
+      ],
+      "signature": "constructor(db)",
+      "section": ".",
+      "exported": true,
+      "hash": "345c96cfc4f1a002"
+    },
+    {
+      "id": "store.js#Store.hidden",
+      "kind": "method",
+      "name": "hidden",
+      "recv": "Store",
+      "file": "store.js",
+      "lines": [
+        20,
+        20
+      ],
+      "signature": "#hidden()",
+      "section": ".",
+      "exported": false,
+      "hash": "50521ee105b44e11"
+    },
+    {
+      "id": "store.js#Store.put",
+      "kind": "method",
+      "name": "put",
+      "recv": "Store",
+      "file": "store.js",
+      "lines": [
+        10,
+        14
+      ],
+      "signature": "put(row)",
+      "purpose": "put saves one row.",
+      "section": ".",
+      "exported": true,
+      "hash": "1268b7dd3af76e1a"
+    },
+    {
+      "id": "store.js#Store.save",
+      "kind": "method",
+      "name": "save",
+      "recv": "Store",
+      "file": "store.js",
+      "lines": [
+        16,
+        18
+      ],
+      "signature": "save(row)",
+      "section": ".",
+      "exported": true,
+      "hash": "fa56754015d15eb2"
+    }
+  ],
+  "calls": [
+    {
+      "from": "store.js#Store.put",
+      "to": "store.js#Store.save",
+      "line": 12,
+      "count": 1,
+      "via": "self"
+    }
+  ]
+}

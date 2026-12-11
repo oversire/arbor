@@ -1,0 +1,102 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "components/Child.tsx",
+      "lang": "ts",
+      "lines": 3,
+      "bytes": 74,
+      "hash": "721a93c265d741adfdd8fb845e3802634b0b0517",
+      "section": "components"
+    },
+    {
+      "path": "components/Parent.tsx",
+      "lang": "ts",
+      "lines": 14,
+      "bytes": 286,
+      "hash": "6c4a95b858af1e380aa4f504d7c6f2f40b1c4dee",
+      "section": "components"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 2,
+      "lines": 17,
+      "symbols": 2
+    },
+    {
+      "id": "components",
+      "parent": ".",
+      "name": "components",
+      "files": 2,
+      "lines": 17,
+      "symbols": 2
+    }
+  ],
+  "symbols": [
+    {
+      "id": "components/Child.tsx#Child",
+      "kind": "func",
+      "name": "Child",
+      "file": "components/Child.tsx",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "export function Child({ n }: { n: number })",
+      "section": "components",
+      "exported": true,
+      "hash": "4dcc993de22c3677"
+    },
+    {
+      "id": "components/Parent.tsx#default",
+      "kind": "func",
+      "name": "Parent",
+      "file": "components/Parent.tsx",
+      "lines": [
+        4,
+        14
+      ],
+      "signature": "export default function Parent()",
+      "section": "components",
+      "exported": true,
+      "hash": "58a7f161775d1a7e",
+      "facts": [
+        {
+          "kind": "out",
+          "value": "fetch",
+          "detail": "/api/n",
+          "line": 7,
+          "src": "static",
+          "op": "C",
+          "flags": [
+            "no-timeout"
+          ]
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "components/Parent.tsx#default",
+      "to": "components/Child.tsx#Child",
+      "line": 11,
+      "count": 1,
+      "via": "static"
+    }
+  ]
+}

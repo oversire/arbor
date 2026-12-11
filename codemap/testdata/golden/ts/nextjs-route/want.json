@@ -1,0 +1,134 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "js",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "app/api/users/route.ts",
+      "lang": "ts",
+      "lines": 14,
+      "bytes": 335,
+      "hash": "1d708c12135a733f893997cf89b26ffc9fbcddee",
+      "section": "app/api/users"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 14,
+      "symbols": 3
+    },
+    {
+      "id": "app",
+      "parent": ".",
+      "name": "app",
+      "files": 1,
+      "lines": 14,
+      "symbols": 3
+    },
+    {
+      "id": "app/api",
+      "parent": "app",
+      "name": "api",
+      "files": 1,
+      "lines": 14,
+      "symbols": 3
+    },
+    {
+      "id": "app/api/users",
+      "parent": "app/api",
+      "name": "users",
+      "files": 1,
+      "lines": 14,
+      "symbols": 3
+    }
+  ],
+  "symbols": [
+    {
+      "id": "app/api/users/route.ts#GET",
+      "kind": "func",
+      "name": "GET",
+      "file": "app/api/users/route.ts",
+      "lines": [
+        3,
+        6
+      ],
+      "signature": "export async function GET(): Promise<NextResponse>",
+      "section": "app/api/users",
+      "exported": true,
+      "hash": "2a5e83c967259506",
+      "facts": [
+        {
+          "kind": "out",
+          "value": "fetch",
+          "detail": "https://api.example/users",
+          "line": 4,
+          "src": "static",
+          "op": "C",
+          "flags": [
+            "no-timeout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "app/api/users/route.ts#POST",
+      "kind": "func",
+      "name": "POST",
+      "file": "app/api/users/route.ts",
+      "lines": [
+        8,
+        10
+      ],
+      "signature": "export const POST = async (req: Request) =>",
+      "section": "app/api/users",
+      "exported": true,
+      "hash": "b41a976608bca9f1"
+    },
+    {
+      "id": "app/api/users/route.ts#helper",
+      "kind": "func",
+      "name": "helper",
+      "file": "app/api/users/route.ts",
+      "lines": [
+        12,
+        14
+      ],
+      "signature": "function helper(): number",
+      "section": "app/api/users",
+      "exported": false,
+      "hash": "4132fba7a515e33c"
+    }
+  ],
+  "calls": [],
+  "entries": [
+    {
+      "symbol": "app/api/users/route.ts#GET",
+      "kind": "http",
+      "method": "GET",
+      "route": "/api/users",
+      "file": "app/api/users/route.ts",
+      "line": 3
+    },
+    {
+      "symbol": "app/api/users/route.ts#POST",
+      "kind": "http",
+      "method": "POST",
+      "route": "/api/users",
+      "file": "app/api/users/route.ts",
+      "line": 8
+    }
+  ]
+}
