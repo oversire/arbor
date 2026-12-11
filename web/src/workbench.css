@@ -1119,6 +1119,7 @@ kbd {
   flex: none;
 }
 .mstep {
+  flex: none;
   margin-left: auto;
   white-space: nowrap;
 }
