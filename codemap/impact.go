@@ -161,6 +161,31 @@ func (imp *Impact) count(head, base *Index) {
 	imp.Summary.Symbols, imp.Summary.Files, imp.Summary.Sections = len(imp.Symbols), len(imp.Files), len(imp.Sections)
 }
 
+// changedCounts gives the changed count of each section with its descendants: the changed symbols and the
+// changed files that are not Go files.
+func (imp *Impact) changedCounts(ix *Index) map[string]int {
+	out := map[string]int{}
+	count := func(section string) {
+		for hops := 0; section != "" && hops <= len(ix.Sections); hops++ {
+			s, ok := ix.Section(section)
+			if !ok {
+				return
+			}
+			out[section]++
+			section = s.Parent
+		}
+	}
+	for _, s := range imp.Symbols {
+		count(s.Section)
+	}
+	for _, f := range imp.Files {
+		if !strings.HasSuffix(f.Path, ".go") {
+			count(f.Section)
+		}
+	}
+	return out
+}
+
 // EntryPaths finds up to limit chains of callers from an entry down to the symbol, each with at most depth IDs.
 // Callers in test files do not count. An entry is a symbol with no caller. A chain that ends at a cycle or at the depth limit
 // has Complete false. The search is breadth first, so the chains are the shortest ones. The order is fixed.
@@ -238,28 +263,9 @@ func ShowOf(wi *WorktreeIndex, imp *Impact, file string) (*Show, error) {
 		}
 		out.Symbols = ix.SymbolsIn(file)
 	}
-	index := make(map[string]int, len(ix.Sections))
+	changed := imp.changedCounts(ix)
 	for i, s := range ix.Sections {
-		out.Sections[i] = ShowSection{Section: s}
-		index[s.ID] = i
-	}
-	count := func(section string) {
-		for hops := 0; section != "" && hops <= len(ix.Sections); hops++ {
-			i, ok := index[section]
-			if !ok {
-				return
-			}
-			out.Sections[i].Changed++
-			section = ix.Sections[i].Parent
-		}
-	}
-	for _, s := range imp.Symbols {
-		count(s.Section)
-	}
-	for _, f := range imp.Files {
-		if !strings.HasSuffix(f.Path, ".go") {
-			count(f.Section)
-		}
+		out.Sections[i] = ShowSection{Section: s, Changed: changed[s.ID]}
 	}
 	return out, nil
 }

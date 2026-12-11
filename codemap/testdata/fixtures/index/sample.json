@@ -7,7 +7,7 @@
   "indexers": [
     {
       "lang": "go",
-      "version": 1
+      "version": 2
     }
   ],
   "files": [
@@ -188,7 +188,15 @@
       "purpose": "RunServe starts the sample server.",
       "section": "_unassigned",
       "exported": true,
-      "hash": "298dd0b475bd70f5"
+      "hash": "298dd0b475bd70f5",
+      "facts": [
+        {
+          "kind": "conc",
+          "value": "go",
+          "line": 19,
+          "src": "static"
+        }
+      ]
     },
     {
       "id": "events#NewRetention",
@@ -253,6 +261,13 @@
           "value": "events#Retention.Run",
           "line": 29,
           "src": "static"
+        },
+        {
+          "kind": "wait",
+          "value": "time.Sleep",
+          "line": 30,
+          "src": "static",
+          "in_loop": true
         }
       ]
     },
@@ -588,8 +603,10 @@
         {
           "kind": "proc",
           "value": "exec.Command",
+          "detail": "tar",
           "line": 40,
-          "src": "static"
+          "src": "static",
+          "in_loop": true
         },
         {
           "kind": "loop",
@@ -616,7 +633,7 @@
       "hash": "23e80d1b9cd2ee1a",
       "facts": [
         {
-          "kind": "net",
+          "kind": "in",
           "value": "http.ListenAndServe",
           "line": 34,
           "src": "static"

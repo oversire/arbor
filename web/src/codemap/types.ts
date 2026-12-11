@@ -2,7 +2,14 @@
 
 export type IndexerInfo = { lang: string; version: number }
 
-export type Fact = { kind: string; value: string; detail?: string; line: number; src: string }
+export type Fact = {
+  kind: string
+  value: string
+  detail?: string
+  line: number
+  src: string
+  in_loop?: boolean
+}
 
 export type CodeSymbol = {
   id: string
@@ -153,6 +160,87 @@ export type IndexResult = {
   took_ms: number
 }
 
+export type MarkKind = 'sql' | 'file' | 'in' | 'out' | 'exe' | 'loop' | 'wait' | 'conc' | 'cpu'
+export type MarkState = 'new' | 'changed' | 'removed' | 'same'
+
+export type Mark = {
+  kind: MarkKind
+  fact: string
+  value: string
+  detail?: string
+  base?: string
+  op?: string
+  line: number
+  state: MarkState
+  reach?: MarkKind[]
+}
+
+export type MarkCount = {
+  kind: MarkKind
+  count: number
+  new: number
+  changed: number
+  removed: number
+  state: MarkState
+}
+
+export type MarkCell = {
+  id: string
+  kind: 'section' | 'file'
+  name: string
+  lines: number
+  changed: number
+  marks: MarkCount[]
+}
+
+export type Resource = {
+  key: string
+  kind: MarkKind
+  name: string
+  dir?: string
+  ops: string[]
+  count: number
+  state: MarkState
+  files: string[]
+  cells: string[]
+}
+
+export type FlowNode = {
+  id: string
+  kind: 'section' | 'symbol'
+  name: string
+  file?: string
+  line?: number
+  state: MarkState
+  marks: MarkCount[]
+}
+
+export type FlowEdge = { from: string; to: string; ops: string[]; state: MarkState }
+
+export type SymbolMarks = {
+  id: string
+  name: string
+  line: number
+  change?: SymbolChange['kind']
+  marks: Mark[]
+}
+
+// Output of `map marks`.
+export type Marks = {
+  schema: 1
+  worktree?: string
+  commit: string
+  base: string
+  dirty: boolean
+  focus: Focus
+  kinds: MarkCount[]
+  cells: MarkCell[]
+  resources: Resource[]
+  nodes: FlowNode[]
+  edges: FlowEdge[]
+  symbols: SymbolMarks[]
+}
+
 export type LayoutItem = { id: string; value: number }
 export type LayoutInput = { aspect: number; items: LayoutItem[] }
 // A normalized rectangle: x and w are fractions of the width, y and h of the height.
@@ -257,9 +345,11 @@ class Fields {
 }
 
 const CHANGE_KINDS = ['added', 'modified', 'removed'] as const
+const MARK_KINDS = ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait', 'conc', 'cpu'] as const
+const MARK_STATES = ['new', 'changed', 'removed', 'same'] as const
 
 function fact(v: unknown, path: string): void {
-  Fields.of(v, path).str('kind', 'value', 'src').num('line').opt('string', 'detail')
+  Fields.of(v, path).str('kind', 'value', 'src').num('line').opt('string', 'detail').opt('boolean', 'in_loop')
 }
 
 function symbol(v: unknown, path: string): void {
@@ -351,6 +441,62 @@ export function decodeOutline(x: unknown): Outline {
   return x as Outline
 }
 
+function markCount(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .oneOf('kind', MARK_KINDS)
+    .num('count', 'new', 'changed', 'removed')
+    .oneOf('state', MARK_STATES)
+}
+
+function mark(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .oneOf('kind', MARK_KINDS)
+    .str('fact', 'value')
+    .num('line')
+    .oneOf('state', MARK_STATES)
+    .opt('string', 'detail', 'base', 'op')
+    .list('reach', undefined, false)
+}
+
+function markCell(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'name')
+    .oneOf('kind', ['section', 'file'])
+    .num('lines', 'changed')
+    .list('marks', markCount)
+}
+
+function resource(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('key', 'name')
+    .oneOf('kind', MARK_KINDS)
+    .opt('string', 'dir')
+    .num('count')
+    .oneOf('state', MARK_STATES)
+    .list('ops')
+    .list('files')
+    .list('cells')
+}
+
+function flowNode(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'name')
+    .oneOf('kind', ['section', 'symbol'])
+    .opt('string', 'file')
+    .opt('number', 'line')
+    .oneOf('state', MARK_STATES)
+    .list('marks', markCount)
+}
+
+function flowEdge(v: unknown, path: string): void {
+  Fields.of(v, path).str('from', 'to').list('ops').oneOf('state', MARK_STATES)
+}
+
+function symbolMarks(v: unknown, path: string): void {
+  const f = Fields.of(v, path).str('id', 'name').num('line').list('marks', mark)
+  if ((v as Obj).change !== undefined) f.oneOf('change', CHANGE_KINDS)
+}
+
 export function decodeImpact(x: unknown): Impact {
   Fields.of(x, '$')
     .schema()
@@ -363,4 +509,20 @@ export function decodeImpact(x: unknown): Impact {
     .list('files', impactFile)
     .list('sections', impactSection)
   return x as Impact
+}
+
+export function decodeMarks(x: unknown): Marks {
+  Fields.of(x, '$')
+    .schema()
+    .str('commit', 'base')
+    .opt('string', 'worktree')
+    .bool('dirty')
+    .object('focus', focus)
+    .list('kinds', markCount)
+    .list('cells', markCell)
+    .list('resources', resource)
+    .list('nodes', flowNode)
+    .list('edges', flowEdge)
+    .list('symbols', symbolMarks)
+  return x as Marks
 }

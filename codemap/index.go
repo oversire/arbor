@@ -89,12 +89,15 @@ type Call struct {
 	Via   string `json:"via"`
 }
 
+// Fact is a cost fact of a function: I/O, a loop call, a wait, concurrency or CPU work.
+// InLoop is true when the call is in a for or range body.
 type Fact struct {
 	Kind   string `json:"kind"`
 	Value  string `json:"value"`
 	Detail string `json:"detail,omitempty"`
 	Line   int    `json:"line"`
 	Src    string `json:"src"`
+	InLoop bool   `json:"in_loop,omitempty"`
 }
 
 type IndexError struct {

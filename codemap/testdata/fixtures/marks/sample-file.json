@@ -1,0 +1,239 @@
+{
+  "schema": 1,
+  "worktree": "sample",
+  "commit": "7d1e0a5b3c9f8e2d4a6b1c0f9e8d7c6b5a493827",
+  "base": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "dirty": true,
+  "focus": {
+    "kind": "file",
+    "id": "events/retention.go"
+  },
+  "kinds": [
+    {
+      "kind": "sql",
+      "count": 2,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "file",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "in",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "out",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "exe",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "loop",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "wait",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "conc",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "cpu",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    }
+  ],
+  "cells": [],
+  "resources": [
+    {
+      "key": "loop:events#Retention.Run",
+      "kind": "loop",
+      "name": "events#Retention.Run",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": []
+    },
+    {
+      "key": "sql:events@events",
+      "kind": "sql",
+      "name": "events",
+      "dir": "events",
+      "ops": [
+        "D",
+        "R"
+      ],
+      "count": 2,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": []
+    },
+    {
+      "key": "wait:time.Sleep",
+      "kind": "wait",
+      "name": "time.Sleep",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": []
+    }
+  ],
+  "nodes": [
+    {
+      "id": "events#Retention.Loop",
+      "kind": "symbol",
+      "name": "Retention.Loop",
+      "file": "events/retention.go",
+      "line": 27,
+      "state": "changed",
+      "marks": [
+        {
+          "kind": "loop",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Run",
+      "kind": "symbol",
+      "name": "Retention.Run",
+      "file": "events/retention.go",
+      "line": 36,
+      "state": "changed",
+      "marks": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "events#Retention.Run",
+      "to": "sql:events@events",
+      "ops": [
+        "D",
+        "R"
+      ],
+      "state": "same"
+    }
+  ],
+  "symbols": [
+    {
+      "id": "events#Retention.Loop",
+      "name": "Retention.Loop",
+      "line": 27,
+      "change": "modified",
+      "marks": [
+        {
+          "kind": "loop",
+          "fact": "loop",
+          "value": "events#Retention.Run",
+          "line": 29,
+          "state": "same",
+          "reach": [
+            "sql"
+          ]
+        },
+        {
+          "kind": "wait",
+          "fact": "wait",
+          "value": "time.Sleep",
+          "line": 30,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "events#Retention.Run",
+      "name": "Retention.Run",
+      "line": 36,
+      "change": "modified",
+      "marks": [
+        {
+          "kind": "sql",
+          "fact": "db",
+          "value": "DELETE events",
+          "detail": "DELETE FROM events WHERE at < ?",
+          "op": "D",
+          "line": 37,
+          "state": "same"
+        },
+        {
+          "kind": "sql",
+          "fact": "db",
+          "value": "SELECT events",
+          "detail": "select id from events",
+          "op": "R",
+          "line": 40,
+          "state": "same"
+        }
+      ]
+    }
+  ]
+}
+

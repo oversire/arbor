@@ -1,0 +1,429 @@
+{
+  "schema": 1,
+  "worktree": "sample",
+  "commit": "7d1e0a5b3c9f8e2d4a6b1c0f9e8d7c6b5a493827",
+  "base": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "dirty": true,
+  "focus": {
+    "kind": "section",
+    "id": "."
+  },
+  "kinds": [
+    {
+      "kind": "sql",
+      "count": 2,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "file",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "in",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "out",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "exe",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "loop",
+      "count": 2,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "wait",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "conc",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "cpu",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    }
+  ],
+  "cells": [
+    {
+      "id": "Events",
+      "kind": "section",
+      "name": "Events",
+      "lines": 97,
+      "changed": 4,
+      "marks": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "Store",
+      "kind": "section",
+      "name": "Store",
+      "lines": 67,
+      "changed": 0,
+      "marks": [
+        {
+          "kind": "file",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "exe",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "_unassigned",
+      "kind": "section",
+      "name": "No area",
+      "lines": 49,
+      "changed": 1,
+      "marks": [
+        {
+          "kind": "conc",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "key": "conc:go",
+      "kind": "conc",
+      "name": "go",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "cmd/serve.go"
+      ],
+      "cells": [
+        "_unassigned"
+      ]
+    },
+    {
+      "key": "exe:tar",
+      "kind": "exe",
+      "name": "tar",
+      "ops": [
+        "X"
+      ],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "store/store.go"
+      ],
+      "cells": [
+        "Store"
+      ]
+    },
+    {
+      "key": "file:os.WriteFile",
+      "kind": "file",
+      "name": "os.WriteFile",
+      "ops": [
+        "W"
+      ],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "store/store.go"
+      ],
+      "cells": [
+        "Store"
+      ]
+    },
+    {
+      "key": "in:HTTP server",
+      "kind": "in",
+      "name": "HTTP server",
+      "ops": [
+        "S"
+      ],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "store/store.go"
+      ],
+      "cells": [
+        "Store"
+      ]
+    },
+    {
+      "key": "loop:events#Retention.Run",
+      "kind": "loop",
+      "name": "events#Retention.Run",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": [
+        "Events"
+      ]
+    },
+    {
+      "key": "loop:exec.Command",
+      "kind": "loop",
+      "name": "exec.Command",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "store/store.go"
+      ],
+      "cells": [
+        "Store"
+      ]
+    },
+    {
+      "key": "sql:events@events",
+      "kind": "sql",
+      "name": "events",
+      "dir": "events",
+      "ops": [
+        "D",
+        "R"
+      ],
+      "count": 2,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": [
+        "Events"
+      ]
+    },
+    {
+      "key": "wait:time.Sleep",
+      "kind": "wait",
+      "name": "time.Sleep",
+      "ops": [],
+      "count": 1,
+      "state": "same",
+      "files": [
+        "events/retention.go"
+      ],
+      "cells": [
+        "Events"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "Events",
+      "kind": "section",
+      "name": "Events",
+      "state": "changed",
+      "marks": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "Store",
+      "kind": "section",
+      "name": "Store",
+      "state": "same",
+      "marks": [
+        {
+          "kind": "file",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "exe",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    },
+    {
+      "id": "_unassigned",
+      "kind": "section",
+      "name": "No area",
+      "state": "changed",
+      "marks": [
+        {
+          "kind": "conc",
+          "count": 1,
+          "new": 0,
+          "changed": 0,
+          "removed": 0,
+          "state": "same"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "Events",
+      "to": "sql:events@events",
+      "ops": [
+        "D",
+        "R"
+      ],
+      "state": "same"
+    },
+    {
+      "from": "Store",
+      "to": "exe:tar",
+      "ops": [
+        "X"
+      ],
+      "state": "same"
+    },
+    {
+      "from": "Store",
+      "to": "file:os.WriteFile",
+      "ops": [
+        "W"
+      ],
+      "state": "same"
+    },
+    {
+      "from": "in:HTTP server",
+      "to": "Store",
+      "ops": [
+        "S"
+      ],
+      "state": "same"
+    }
+  ],
+  "symbols": []
+}
+

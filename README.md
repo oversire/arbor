@@ -54,6 +54,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor file write` | `POST /v1/file/write` | write | Replace the text of a file, if it did not change since you read it |
 | `arbor map impact` | `GET /v1/map/impact` | read | Show the symbols, files and sections that the changes touch |
 | `arbor map index` | `POST /v1/map/index` | write | Build the code map index of a worktree or a commit |
+| `arbor map marks` | `GET /v1/map/marks` | read | Show the marks of costly code: I/O, loops, waits, concurrency and CPU |
 | `arbor map outline` | `GET /v1/map/outline` | read | Show the call tree of a symbol, a file or a section |
 | `arbor map show` | `GET /v1/map` | read | Show the sections of a worktree with the change counts |
 | `arbor note add` | `POST /v1/notes/add` | write | Add a review note |
@@ -133,6 +134,30 @@ The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/
 | `.Files` | the files of a worktree. `.Label` has the `repo/` prefix in the group scope. `.Path` is `""` for the whole change |
 | `.Notes` | the notes of a file, sorted by line, then kind |
 | `.Kind`, `.Text`, `.Code`, `.Symbol`, `.Line`, `.EndLine`, `.Outdated` | of a note. `.Code` is one line. `.Line` is 0 for a file or a change note |
+
+## Code map marks
+
+The code map marks costly Go code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 9 kinds:
+
+| Kind | Meaning |
+| --- | --- |
+| SQL | Reads or writes a database. The resource is the table and the package folder. |
+| FILE | Reads or writes files. |
+| IN | Takes requests: an HTTP server or a listener. |
+| OUT | Sends requests: an HTTP client or a dial. |
+| EXE | Runs a process. |
+| LOOP | Calls I/O in a loop: directly, or through a function at most 3 calls below. |
+| WAIT | Waits: sleep, timer, ticker. |
+| CONC | Uses goroutines, channels or locks. |
+| CPU | Uses much CPU: regexp, reflect, sort, hash. |
+
+The presets are Cost (SQL, FILE, IN, OUT, EXE, LOOP, WAIT), I/O only (SQL, FILE, IN, OUT, EXE), All and None. Cost is the default. Each mark compares the worktree with its base: `+` is new, `~` is changed and `−` is removed.
+
+```sh
+arbor map marks .wt/task/arbor                       # the root: the kinds, the cells and the resources
+arbor map marks .wt/task/arbor --section internal    # one section
+arbor map marks .wt/task/arbor --file codemap/store.go --json
+```
 
 ## Develop
 

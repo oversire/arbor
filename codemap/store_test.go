@@ -216,7 +216,8 @@ func TestStoreOlderIndexerRebuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := bytes.Replace(b, []byte(`"version":1`), []byte(`"version":0`), 1)
+	cur, prev := fmt.Appendf(nil, `"version":%d`, GoIndexerVersion), fmt.Appendf(nil, `"version":%d`, GoIndexerVersion-1)
+	old := bytes.Replace(b, cur, prev, 1)
 	if bytes.Equal(old, b) {
 		t.Fatal("no indexer version in the file")
 	}
@@ -228,8 +229,8 @@ func TestStoreOlderIndexerRebuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(file)
-	if builds.Load() != 1 || !bytes.Contains(after, []byte(`"version":1`)) {
-		t.Errorf("builds %d, file replaced %v", builds.Load(), bytes.Contains(after, []byte(`"version":1`)))
+	if builds.Load() != 1 || !bytes.Contains(after, cur) {
+		t.Errorf("builds %d, file replaced %v", builds.Load(), bytes.Contains(after, cur))
 	}
 }
 

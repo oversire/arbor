@@ -23,7 +23,7 @@ import (
 )
 
 // GoIndexerVersion is the version of the Go indexer. A stored index with an older version is built again.
-const GoIndexerVersion = 1
+const GoIndexerVersion = 2
 
 // GoIndexer finds the symbols and calls of Go packages. It uses go/parser and go/types only.
 // Imports from inside the repo are checked from the same Tree. Other imports are empty stubs.
@@ -441,6 +441,8 @@ func stubName(p string) string {
 }
 
 // goUnit is one package that the indexer checks and reads: a package with its tests, or an external test package.
+// std maps the name position of a variable, field or parameter to its declared standard type ("net/http.Client").
+// embeds maps a struct type name of the unit to the standard types that it embeds.
 type goUnit struct {
 	r      *goRun
 	dir    string
@@ -450,6 +452,8 @@ type goUnit struct {
 	info   *types.Info
 	inits  map[string]int
 	prefix string
+	std    map[token.Pos]string
+	embeds map[string][]string
 }
 
 func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own map[string]*types.Package) *goUnit {
@@ -464,6 +468,7 @@ func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own
 	u.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
 	cfg := &types.Config{Importer: goImporter{r: r, own: own}, FakeImportC: true, Error: func(error) {}}
 	u.pkg, _ = cfg.Check(importPath, r.fset, asts, u.info) // errors go to cfg.Error and are not fatal
+	u.scanStd()
 	return u
 }
 
@@ -743,9 +748,26 @@ func (w callWalker) Visit(n ast.Node) ast.Visitor {
 		ast.Walk(callWalker{st: w.st, loop: w.loop + 1}, n.Body)
 		return nil
 	case *ast.RangeStmt:
+		if tv := w.st.u.info.Types[n.X]; tv.Type != nil && isChan(tv.Type) {
+			w.add(Fact{Kind: "conc", Value: "range chan", Line: w.line(n)})
+		}
 		w.walkAll(n.Key, n.Value, n.X)
 		ast.Walk(callWalker{st: w.st, loop: w.loop + 1}, n.Body)
 		return nil
+	case *ast.GoStmt:
+		w.add(Fact{Kind: "conc", Value: "go", Line: w.line(n)})
+	case *ast.SendStmt:
+		w.add(Fact{Kind: "conc", Value: "send", Line: w.line(n)})
+	case *ast.UnaryExpr:
+		if n.Op == token.ARROW {
+			w.add(Fact{Kind: "conc", Value: "recv", Line: w.line(n)})
+		}
+	case *ast.SelectStmt:
+		w.add(Fact{Kind: "conc", Value: "select", Line: w.line(n)})
+	case *ast.CompositeLit:
+		if w.st.u.stdType(n.Type) == "net/http.Server" {
+			w.add(Fact{Kind: "in", Value: "http.Server", Line: w.line(n)})
+		}
 	}
 	return w
 }
@@ -756,6 +778,17 @@ func (w callWalker) walkAll(nodes ...ast.Node) {
 			ast.Walk(w, n)
 		}
 	}
+}
+
+func (w callWalker) line(n ast.Node) int {
+	return w.st.u.r.fset.PositionFor(n.Pos(), false).Line
+}
+
+// add appends a static fact. A fact in a for or range body has InLoop, except a loop fact: its kind says it.
+func (w callWalker) add(f Fact) {
+	f.Src = "static"
+	f.InLoop = w.loop > 0 && f.Kind != "loop"
+	w.st.facts = append(w.st.facts, f)
 }
 
 func (w callWalker) call(n *ast.CallExpr) {
@@ -784,12 +817,19 @@ func (w callWalker) call(n *ast.CallExpr) {
 	default:
 		return
 	}
-	line := w.st.u.r.fset.PositionFor(ident.Pos(), false).Line
-	if fn, ok := w.st.u.info.Uses[ident].(*types.Func); ok {
-		w.edge(fn, line)
+	line := w.line(ident)
+	switch obj := w.st.u.info.Uses[ident].(type) {
+	case *types.Func:
+		w.edge(obj, line)
+	case *types.Builtin:
+		if obj.Name() == "make" && len(n.Args) > 0 {
+			if _, isChan := n.Args[0].(*ast.ChanType); isChan {
+				w.add(Fact{Kind: "conc", Value: "chan", Line: line})
+			}
+		}
 	}
 	if sel != nil {
-		w.st.selectorFacts(n, sel, line)
+		w.selectorFacts(n, sel, line)
 	}
 }
 
@@ -805,7 +845,7 @@ func (w callWalker) edge(fn *types.Func, line int) {
 		w.st.calls[id] = &Call{From: w.st.from, To: id, Line: line, Count: 1, Via: via}
 	}
 	if w.loop > 0 {
-		w.st.facts = append(w.st.facts, Fact{Kind: "loop", Value: id, Line: line, Src: "static"})
+		w.add(Fact{Kind: "loop", Value: id, Line: line})
 	}
 }
 
@@ -849,45 +889,61 @@ func namedOf(t types.Type) *types.Named {
 	return nil
 }
 
-func (st *callState) selectorFacts(n *ast.CallExpr, sel *ast.SelectorExpr, line int) {
+func (w callWalker) selectorFacts(n *ast.CallExpr, sel *ast.SelectorExpr, line int) {
+	u := w.st.u
 	name := sel.Sel.Name
 	if x, ok := sel.X.(*ast.Ident); ok {
-		if pn, ok := st.u.info.Uses[x].(*types.PkgName); ok {
-			st.pkgFact(pn.Imported().Path(), x.Name+"."+name, name, line)
+		if pn, ok := u.info.Uses[x].(*types.PkgName); ok {
+			w.pkgFact(n, pn.Imported().Path(), x.Name+"."+name, name, line)
+		}
+	}
+	if typ := u.recvStd(sel); typ != "" {
+		if kind := stdMethodKind(typ, name); kind != "" {
+			short := typ[strings.LastIndex(typ, ".")+1:]
+			f := Fact{Kind: kind, Value: short + "." + name, Line: line}
+			if short == "ServeMux" {
+				f.Detail = u.constArg(n, 0)
+			}
+			w.add(f)
 		}
 	}
 	switch name {
 	case "Exec", "ExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext", "Prepare", "PrepareContext":
-		st.dbFact(n, line)
+		w.dbFact(n, line)
 	}
 }
 
-func (st *callState) pkgFact(pkgPath, text, name string, line int) {
-	kind := ""
-	switch pkgPath {
-	case "net", "net/http":
-		kind = "net"
-	case "os/exec":
-		kind = "proc"
-	case "os":
-		switch name {
-		case "Create", "OpenFile", "WriteFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll":
-			kind = "disk"
-		}
+// pkgFact adds the fact of a call of a standard package function. The detail is a constant program, pattern or URL.
+func (w callWalker) pkgFact(n *ast.CallExpr, pkgPath, text, name string, line int) {
+	kind := stdCallKind(pkgPath, name)
+	_, qual, _ := strings.Cut(w.st.from, "#")
+	if kind == "" || (kind == "cpu" && pkgPath == "regexp" && strings.HasPrefix(strings.TrimPrefix(qual, "_test:"), "init@")) {
+		return
 	}
-	if kind != "" {
-		st.facts = append(st.facts, Fact{Kind: kind, Value: text, Line: line, Src: "static"})
+	arg := -1
+	switch {
+	case kind == "proc" && name == "Command", kind == "in" && (name == "Handle" || name == "HandleFunc"):
+		arg = 0
+	case kind == "proc" && name == "CommandContext":
+		arg = 1
+	case kind == "out" && pkgPath == "net/http":
+		arg = map[string]int{"NewRequest": 1, "NewRequestWithContext": 2}[name]
 	}
+	f := Fact{Kind: kind, Value: text, Line: line}
+	if arg >= 0 {
+		f.Detail = w.st.u.constArg(n, arg)
+	}
+	w.add(f)
 }
 
-func (st *callState) dbFact(n *ast.CallExpr, line int) {
+func (w callWalker) dbFact(n *ast.CallExpr, line int) {
 	for _, arg := range n.Args {
-		tv := st.u.info.Types[arg]
-		if tv.Value == nil || tv.Value.Kind() != constant.String {
+		text, ok := w.st.u.sqlText(arg)
+		if !ok {
 			continue
 		}
-		if value, detail, ok := sqlFact(constant.StringVal(tv.Value)); ok {
-			st.facts = append(st.facts, Fact{Kind: "db", Value: value, Detail: detail, Line: line, Src: "static"})
+		if value, detail, ok := sqlFact(text); ok {
+			w.add(Fact{Kind: "db", Value: value, Detail: detail, Line: line})
 			return
 		}
 	}
@@ -902,7 +958,7 @@ func (st *callState) sortedFacts() []Fact {
 		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
 	})
 	return slices.CompactFunc(st.facts, func(a, b Fact) bool {
-		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail
+		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop
 	})
 }
 
@@ -964,4 +1020,319 @@ func cleanTable(tok string) string {
 		tok = tok[:i]
 	}
 	return strings.Trim(tok, "`\"'[]")
+}
+
+func isChan(t types.Type) bool {
+	_, ok := t.Underlying().(*types.Chan)
+	return ok
+}
+
+// sqlText gives the SQL text of an argument: a constant string, a + chain with "?" for the parts that are not
+// constant, or the constant format of fmt.Sprintf. Other expressions give false.
+func (u *goUnit) sqlText(e ast.Expr) (string, bool) {
+	if tv := u.info.Types[e]; tv.Value != nil {
+		if tv.Value.Kind() != constant.String {
+			return "", false
+		}
+		return constant.StringVal(tv.Value), true
+	}
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return u.sqlText(x.X)
+	case *ast.BinaryExpr:
+		if x.Op != token.ADD {
+			return "", false
+		}
+		l, lok := u.sqlText(x.X)
+		r, rok := u.sqlText(x.Y)
+		if !lok && !rok {
+			return "", false
+		}
+		if !lok {
+			l = "?"
+		}
+		if !rok {
+			r = "?"
+		}
+		return l + r, true
+	case *ast.CallExpr:
+		if u.pkgFunc(x.Fun) == "fmt.Sprintf" {
+			if f := u.constArg(x, 0); f != "" {
+				return f, true
+			}
+		}
+	}
+	return "", false
+}
+
+// constArg gives the constant string argument i of a call, or "".
+func (u *goUnit) constArg(n *ast.CallExpr, i int) string {
+	if i >= len(n.Args) {
+		return ""
+	}
+	tv := u.info.Types[n.Args[i]]
+	if tv.Value == nil || tv.Value.Kind() != constant.String {
+		return ""
+	}
+	return constant.StringVal(tv.Value)
+}
+
+// pkgFunc gives "path.Name" for a selector pkg.Name whose pkg is an import, else "".
+func (u *goUnit) pkgFunc(e ast.Expr) string {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	pn, ok := u.info.Uses[x].(*types.PkgName)
+	if !ok {
+		return ""
+	}
+	return pn.Imported().Path() + "." + sel.Sel.Name
+}
+
+// scanStd records the declarations of the standard types that the facts use. Imports are stubs, so go/types
+// cannot give these types. The objects that go/types gives for each name find the records.
+func (u *goUnit) scanStd() {
+	u.std, u.embeds = map[token.Pos]string{}, map[string][]string{}
+	for _, f := range u.files {
+		ast.Inspect(f.ast, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.TypeSpec:
+				u.scanEmbeds(n)
+			case *ast.Field:
+				u.record(n.Names, u.stdType(n.Type))
+			case *ast.ValueSpec:
+				if n.Type != nil {
+					u.record(n.Names, u.stdType(n.Type))
+				} else if len(n.Names) == len(n.Values) {
+					for i, v := range n.Values {
+						u.record(n.Names[i:i+1], u.valueStd(v))
+					}
+				}
+			case *ast.AssignStmt:
+				if n.Tok == token.DEFINE && len(n.Lhs) == len(n.Rhs) {
+					for i, l := range n.Lhs {
+						if id, ok := l.(*ast.Ident); ok {
+							u.record([]*ast.Ident{id}, u.valueStd(n.Rhs[i]))
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+}
+
+func (u *goUnit) scanEmbeds(s *ast.TypeSpec) {
+	st, ok := s.Type.(*ast.StructType)
+	if !ok {
+		return
+	}
+	for _, f := range st.Fields.List {
+		if t := u.stdType(f.Type); len(f.Names) == 0 && t != "" {
+			u.embeds[s.Name.Name] = append(u.embeds[s.Name.Name], t)
+		}
+	}
+}
+
+func (u *goUnit) record(names []*ast.Ident, typ string) {
+	if typ == "" {
+		return
+	}
+	for _, n := range names {
+		u.std[n.Pos()] = typ
+	}
+}
+
+// stdType gives "path.T" for a type expression pkg.T or *pkg.T of a standard type that the facts use, else "".
+func (u *goUnit) stdType(e ast.Expr) string {
+	for {
+		switch x := e.(type) {
+		case *ast.StarExpr:
+			e = x.X
+			continue
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		}
+		break
+	}
+	t := u.pkgFunc(e)
+	switch t {
+	case "net/http.Client", "net/http.ServeMux", "net/http.Server", "net.Dialer",
+		"sync.Mutex", "sync.RWMutex", "sync.WaitGroup", "time.Ticker", "time.Timer":
+		return t
+	}
+	return ""
+}
+
+// valueStd gives the standard type of a value: pkg.T{}, &pkg.T{}, new(pkg.T) or a known constructor.
+func (u *goUnit) valueStd(e ast.Expr) string {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return u.valueStd(x.X)
+	case *ast.CompositeLit:
+		return u.stdType(x.Type)
+	case *ast.UnaryExpr:
+		if lit, ok := x.X.(*ast.CompositeLit); ok && x.Op == token.AND {
+			return u.stdType(lit.Type)
+		}
+	case *ast.CallExpr:
+		if id, ok := x.Fun.(*ast.Ident); ok && len(x.Args) == 1 {
+			if b, ok := u.info.Uses[id].(*types.Builtin); ok && b.Name() == "new" {
+				return u.stdType(x.Args[0])
+			}
+		}
+		switch u.pkgFunc(x.Fun) {
+		case "net/http.NewServeMux":
+			return "net/http.ServeMux"
+		case "time.NewTicker":
+			return "time.Ticker"
+		case "time.NewTimer":
+			return "time.Timer"
+		}
+	}
+	return ""
+}
+
+// recvStd gives the standard type of the receiver of a method call, or "". A value of a struct type of the unit
+// gives the embedded standard type that has the method.
+func (u *goUnit) recvStd(sel *ast.SelectorExpr) string {
+	if t := u.valueStd(sel.X); t != "" {
+		return t
+	}
+	if u.pkgFunc(sel.X) == "net/http.DefaultClient" {
+		return "net/http.Client"
+	}
+	var obj types.Object
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		obj = u.info.Uses[x]
+	case *ast.SelectorExpr:
+		obj = u.info.Uses[x.Sel]
+	}
+	v, ok := obj.(*types.Var)
+	if !ok {
+		return ""
+	}
+	if t := u.std[v.Pos()]; t != "" {
+		return t
+	}
+	if named := namedOf(v.Type()); named != nil && named.Obj().Pkg() == u.pkg {
+		for _, t := range u.embeds[named.Obj().Name()] {
+			if stdMethodKind(t, sel.Sel.Name) != "" {
+				return t
+			}
+		}
+	}
+	return ""
+}
+
+// stdCallKind gives the fact kind of a call of a standard package function, or "".
+func stdCallKind(pkgPath, name string) string {
+	switch pkgPath {
+	case "os", "io/ioutil", "path/filepath":
+		return diskCallKind(pkgPath, name)
+	case "net", "net/http":
+		return netCallKind(pkgPath, name)
+	case "os/exec":
+		return "proc"
+	case "time":
+		if slices.Contains([]string{"Sleep", "NewTicker", "Tick", "NewTimer", "After", "AfterFunc"}, name) {
+			return "wait"
+		}
+		return ""
+	}
+	return cpuCallKind(pkgPath, name)
+}
+
+func diskCallKind(pkgPath, name string) string {
+	var names []string
+	switch pkgPath {
+	case "os":
+		names = []string{
+			"ReadFile", "ReadDir", "Open", "Stat", "Lstat", "Create", "OpenFile", "WriteFile",
+			"Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll", "MkdirTemp", "CreateTemp",
+		}
+	case "io/ioutil":
+		names = []string{"ReadFile", "WriteFile", "ReadDir"}
+	case "path/filepath":
+		names = []string{"Walk", "WalkDir", "Glob"}
+	}
+	if slices.Contains(names, name) {
+		return "disk"
+	}
+	return ""
+}
+
+func netCallKind(pkgPath, name string) string {
+	in := []string{"Listen", "ListenPacket", "ListenTCP", "ListenUDP", "ListenUnix"}
+	out := []string{"Dial", "DialTimeout", "DialTCP", "DialUDP", "DialUnix"}
+	if pkgPath == "net/http" {
+		in = []string{"HandlerFunc", "NewServeMux", "Handle", "HandleFunc", "ListenAndServe", "ListenAndServeTLS", "Serve", "ServeTLS"}
+		out = []string{"Get", "Head", "Post", "PostForm", "NewRequest", "NewRequestWithContext"}
+	}
+	switch {
+	case slices.Contains(in, name):
+		return "in"
+	case slices.Contains(out, name):
+		return "out"
+	}
+	return ""
+}
+
+func cpuCallKind(pkgPath, name string) string {
+	var hit bool
+	switch pkgPath {
+	case "reflect":
+		hit = true
+	case "regexp":
+		hit = slices.Contains([]string{"Compile", "MustCompile", "CompilePOSIX", "MustCompilePOSIX"}, name)
+	case "sort":
+		hit = slices.Contains([]string{"Sort", "Stable", "Slice", "SliceStable", "Strings", "Ints", "Float64s"}, name)
+	case "slices":
+		hit = slices.Contains([]string{"Sort", "SortFunc", "SortStableFunc"}, name)
+	case "crypto/sha1", "crypto/sha256", "crypto/sha512", "crypto/md5":
+		hit = strings.HasPrefix(name, "Sum") || strings.HasPrefix(name, "New")
+	case "crypto/hmac":
+		hit = name == "New"
+	case "golang.org/x/crypto/bcrypt":
+		hit = name == "GenerateFromPassword" || name == "CompareHashAndPassword"
+	}
+	if hit {
+		return "cpu"
+	}
+	return ""
+}
+
+// stdMethodKind gives the fact kind of a method of a standard type ("net/http.Client"), or "".
+func stdMethodKind(typ, method string) string {
+	var names []string
+	kind := ""
+	switch typ {
+	case "net/http.ServeMux":
+		kind, names = "in", []string{"Handle", "HandleFunc"}
+	case "net/http.Server":
+		kind, names = "in", []string{"ListenAndServe", "ListenAndServeTLS", "Serve", "ServeTLS"}
+	case "net/http.Client":
+		kind, names = "out", []string{"Do", "Get", "Head", "Post", "PostForm"}
+	case "net.Dialer":
+		kind, names = "out", []string{"Dial", "DialContext"}
+	case "sync.Mutex":
+		kind, names = "conc", []string{"Lock"}
+	case "sync.RWMutex":
+		kind, names = "conc", []string{"Lock", "RLock"}
+	case "sync.WaitGroup":
+		kind, names = "conc", []string{"Wait"}
+	case "time.Ticker", "time.Timer":
+		kind, names = "wait", []string{"Reset"}
+	}
+	if slices.Contains(names, method) {
+		return kind
+	}
+	return ""
 }

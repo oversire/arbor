@@ -9,7 +9,7 @@
   "indexers": [
     {
       "lang": "go",
-      "version": 1
+      "version": 2
     }
   ],
   "sections": [
@@ -123,6 +123,13 @@
           "value": "events#Retention.Run",
           "line": 29,
           "src": "static"
+        },
+        {
+          "kind": "wait",
+          "value": "time.Sleep",
+          "line": 30,
+          "src": "static",
+          "in_loop": true
         }
       ]
     },

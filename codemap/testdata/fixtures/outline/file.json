@@ -38,6 +38,13 @@
           "value": "events#Retention.Run",
           "line": 29,
           "src": "static"
+        },
+        {
+          "kind": "wait",
+          "value": "time.Sleep",
+          "line": 30,
+          "src": "static",
+          "in_loop": true
         }
       ],
       "children": 1,

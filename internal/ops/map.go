@@ -41,6 +41,9 @@ type MapOutlineResult struct {
 	*codemap.Outline
 }
 
+// MapMarksResult is the output of `map marks`.
+type MapMarksResult struct{ *codemap.Marks }
+
 // MapImpactResult is the output of `map impact`.
 type MapImpactResult struct {
 	Worktree string `json:"worktree"`
@@ -89,6 +92,15 @@ func MapOps(maps *codemap.Store, sc *scan.Service, fs *files.Service, pub publis
 			Name: "map impact", Summary: "Show the symbols, files and sections that the changes touch", Kind: Read, Method: http.MethodGet, Path: "/v1/map/impact",
 			Args: []Arg{worktree, base},
 			Run:  m.impact,
+		},
+		{
+			Name: "map marks", Summary: "Show the marks of costly code: I/O, loops, waits, concurrency and CPU", Kind: Read, Method: http.MethodGet, Path: "/v1/map/marks",
+			Args: []Arg{
+				worktree, base,
+				{Name: "section", Type: TypeString, Help: "section id, default the root"},
+				{Name: "file", Type: TypeString, Help: "file path: the marks of its functions"},
+			},
+			Run: m.marks,
 		},
 	}
 }
@@ -207,6 +219,29 @@ func (m *mapper) impact(ctx context.Context, in Input) (any, error) {
 	return MapImpactResult{Worktree: wt.ID, Impact: impactOf(wi)}, nil
 }
 
+func (m *mapper) marks(ctx context.Context, in Input) (any, error) {
+	focus := codemap.Focus{Kind: codemap.FocusSection, ID: "."}
+	section, file := in.String("section"), in.String("file")
+	switch {
+	case section != "" && file != "":
+		return nil, fmt.Errorf("%w: give only one of section and file", ErrValidation)
+	case file != "":
+		focus = codemap.Focus{Kind: codemap.FocusFile, ID: file}
+	case section != "":
+		focus.ID = section
+	}
+	wt, wi, err := m.view(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	out, err := codemap.MarksOf(wi, impactOf(wi), focus)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	out.Worktree = wt.ID
+	return MapMarksResult{out}, nil
+}
+
 // Text prints one line about the index.
 func (r MapIndexResult) Text() string {
 	state := "found"
@@ -296,4 +331,50 @@ func (r MapImpactResult) Text() string {
 		return row
 	}))
 	return b.String()
+}
+
+// Text prints a header, the kind counts, and tables of the cells, the resources and the functions.
+func (r MapMarksResult) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s (base %s)%s, %s %s\n", r.Worktree, short(r.Commit), short(r.Base), map[bool]string{true: ", dirty"}[r.Dirty], r.Focus.Kind, r.Focus.ID)
+	counts := make([]string, len(r.Kinds))
+	for i, k := range r.Kinds {
+		counts[i] = fmt.Sprintf("%s %d (+%d ~%d -%d)", k.Kind, k.Count, k.New, k.Changed, k.Removed)
+	}
+	b.WriteString(strings.Join(counts, ", ") + "\n")
+	if len(r.Cells) > 0 {
+		b.WriteString("\n" + table(len(r.Cells), func(i int) []string {
+			c := r.Cells[i]
+			return []string{c.Kind, c.ID, fmt.Sprintf("~%d", c.Changed), markCounts(c.Marks)}
+		}))
+	}
+	if len(r.Resources) > 0 {
+		b.WriteString("\n" + table(len(r.Resources)+1, func(i int) []string {
+			if i == 0 {
+				return []string{"KIND", "NAME", "OPS", "FILES", "STATE"}
+			}
+			res := r.Resources[i-1]
+			name := res.Name
+			if res.Dir != "" {
+				name += " (" + res.Dir + ")"
+			}
+			return []string{res.Kind, name, strings.Join(res.Ops, ""), fmt.Sprint(len(res.Files)), res.State}
+		}))
+	}
+	for _, s := range r.Symbols {
+		fmt.Fprintf(&b, "\n%s:%d %s\n", s.Name, s.Line, s.Change)
+		b.WriteString(table(len(s.Marks), func(i int) []string {
+			mk := s.Marks[i]
+			return []string{"  " + mk.Kind, mk.Value, mk.Detail, fmt.Sprintf("line %d", mk.Line), mk.State}
+		}))
+	}
+	return b.String()
+}
+
+func markCounts(counts []codemap.MarkCount) string {
+	parts := make([]string, len(counts))
+	for i, c := range counts {
+		parts[i] = fmt.Sprintf("%s %d", c.Kind, c.Count)
+	}
+	return strings.Join(parts, ", ")
 }

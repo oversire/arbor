@@ -2,6 +2,7 @@ package codemap
 
 import (
 	"context"
+	"go/ast"
 	"os"
 	"path"
 	"path/filepath"
@@ -131,16 +132,20 @@ func TestGoIndexerFacts(t *testing.T) {
 		facts []Fact
 	}{
 		{"events#Retention.Run", []Fact{
-			{"db", "DELETE events", "DELETE FROM events WHERE at < ?", 37, "static"},
-			{"db", "SELECT events", "select id from events", 40, "static"},
+			{Kind: "db", Value: "DELETE events", Detail: "DELETE FROM events WHERE at < ?", Line: 37, Src: "static"},
+			{Kind: "db", Value: "SELECT events", Detail: "select id from events", Line: 40, Src: "static"},
 		}},
-		{"store#SQLStore.Serve", []Fact{{"net", "http.ListenAndServe", "", 34, "static"}}},
-		{"store#SQLStore.Append", []Fact{{"disk", "os.WriteFile", "", 29, "static"}}},
+		{"store#SQLStore.Serve", []Fact{{Kind: "in", Value: "http.ListenAndServe", Line: 34, Src: "static"}}},
+		{"store#SQLStore.Append", []Fact{{Kind: "disk", Value: "os.WriteFile", Line: 29, Src: "static"}}},
 		{"store#SQLStore.Backup", []Fact{
-			{"proc", "exec.Command", "", 40, "static"},
-			{"loop", "store#SQLStore.mark", "", 43, "static"},
+			{Kind: "proc", Value: "exec.Command", Detail: "tar", Line: 40, Src: "static", InLoop: true},
+			{Kind: "loop", Value: "store#SQLStore.mark", Line: 43, Src: "static"},
 		}},
-		{"events#Retention.Loop", []Fact{{"loop", "events#Retention.Run", "", 29, "static"}}},
+		{"events#Retention.Loop", []Fact{
+			{Kind: "loop", Value: "events#Retention.Run", Line: 29, Src: "static"},
+			{Kind: "wait", Value: "time.Sleep", Line: 30, Src: "static", InLoop: true},
+		}},
+		{"cmd#RunServe", []Fact{{Kind: "conc", Value: "go", Line: 19, Src: "static"}}},
 		{"events#Retention.Twice", nil},
 	}
 	for _, tc := range tests {
@@ -148,6 +153,110 @@ func TestGoIndexerFacts(t *testing.T) {
 		if !reflect.DeepEqual(s.Facts, tc.facts) {
 			t.Errorf("%s facts = %+v, want %+v", tc.id, s.Facts, tc.facts)
 		}
+	}
+}
+
+func TestGoIndexerMarkFacts(t *testing.T) {
+	t.Parallel()
+	const fn = "func F() {\n"
+	tests := []struct {
+		name, imports, body, id string
+		want                    []string
+	}{
+		{"file read", `"os"`, fn + `os.ReadFile("x")}`, "a#F", []string{"disk os.ReadFile"}},
+		{"net noise", `"net"; "net/http"`, fn + `_ = http.StatusText(200); _ = net.JoinHostPort("a", "b")}`, "a#F", nil},
+		{"handle func", `"net/http"`, fn + `http.HandleFunc("/x", nil)}`, "a#F", []string{"in http.HandleFunc /x"}},
+		{"http get", `"net/http"`, fn + `http.Get("https://a")}`, "a#F", []string{"out http.Get https://a"}},
+		{"client do", `"net/http"`, "func F(req *http.Request) {\nc := &http.Client{}\nc.Do(req)}", "a#F", []string{"out Client.Do"}},
+		{"default client", `"net/http"`, "func F(req *http.Request) {\nhttp.DefaultClient.Do(req)}", "a#F", []string{"out Client.Do"}},
+		{"mux", `"net/http"`, fn + "mux := http.NewServeMux()\n" + `mux.HandleFunc("/y", nil)}`, "a#F", []string{"in http.NewServeMux", "in ServeMux.HandleFunc /y"}},
+		{"server", `"net/http"`, fn + `_ = &http.Server{}}`, "a#F", []string{"in http.Server"}},
+		{"sleep", `"time"`, fn + `time.Sleep(1)}`, "a#F", []string{"wait time.Sleep"}},
+		{"ticker reset", `"time"`, fn + "t := time.NewTicker(1)\nt.Reset(2)}", "a#F", []string{"wait time.NewTicker", "wait Ticker.Reset"}},
+		{"go", ``, fn + `go F()}`, "a#F", []string{"conc go"}},
+		{"make chan", ``, fn + `_ = make(chan int)}`, "a#F", []string{"conc chan"}},
+		{"send and recv", ``, "func F(c chan int) {\nc <- 1\n<-c}", "a#F", []string{"conc send", "conc recv"}},
+		{"select", ``, "func F(c chan int) {\nselect {\ncase <-c:\n}}", "a#F", []string{"conc select", "conc recv"}},
+		{"range chan", ``, "func F(c chan int) {\nfor range c {}}", "a#F", []string{"conc range chan"}},
+		{"mutex field", `"sync"`, "type S struct{ mu sync.Mutex }\nfunc (s *S) F() {\ns.mu.Lock()}", "a#S.F", []string{"conc Mutex.Lock"}},
+		{"embedded mutex", `"sync"`, "type S struct{ sync.Mutex }\nfunc (s *S) F() {\ns.Lock()}", "a#S.F", []string{"conc Mutex.Lock"}},
+		{"wait group", `"sync"`, fn + "var wg sync.WaitGroup\nwg.Wait()}", "a#F", []string{"conc WaitGroup.Wait"}},
+		{"regexp", `"regexp"`, fn + `regexp.MustCompile("a")}`, "a#F", []string{"cpu regexp.MustCompile"}},
+		{"regexp in init", `"regexp"`, "func init() {\n" + `regexp.MustCompile("a")}`, "a#init@a.go", nil},
+		{"hash and sort", `"crypto/sha256"; "sort"`, fn + `sha256.Sum256(nil); sort.Slice(nil, nil)}`, "a#F", []string{"cpu sha256.Sum256", "cpu sort.Slice"}},
+		{"sql chain", `"database/sql"`, "func F(db *sql.DB, cols string) {\n" + `db.Query("SELECT "+cols+" FROM runs")}`, "a#F", []string{"db SELECT runs SELECT ? FROM runs"}},
+		{"exec in loop", `"os/exec"`, fn + `for i := 0; i < 2; i++ { exec.Command("git") }}`, "a#F", []string{"proc exec.Command git loop"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			part := indexSource(t, "package a\n\nimport ("+tc.imports+")\n\n"+tc.body+"\n")
+			s, ok := part.symbol(tc.id)
+			if !ok {
+				t.Fatalf("no symbol %s in %+v", tc.id, part.Symbols)
+			}
+			if got := factTexts(s.Facts); !slices.Equal(got, tc.want) {
+				t.Errorf("facts = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGoIndexerStdReceiver(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, src, id string
+		want          []string
+		call          string
+	}{
+		{
+			"own Lock method", "type M struct{}\n\nfunc (M) Lock() {}\n\nfunc F() {\nmu := M{}\nmu.Lock()\n}\n",
+			"a#F", nil, "a#M.Lock",
+		},
+		{
+			"shadowed client", "type other struct{}\n\nfunc (other) Do(*http.Request) {}\n\n" +
+				"func F(c *http.Client, req *http.Request) {\nif req != nil {\nc := other{}\nc.Do(req)\n}\n}\n",
+			"a#F", nil, "a#other.Do",
+		},
+		{"client parameter", "func F(c *http.Client, req *http.Request) {\nc.Do(req)\n}\n", "a#F", []string{"out Client.Do"}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			part := indexSource(t, "package a\n\nimport \"net/http\"\n\nvar _ http.Header\n\n"+tc.src)
+			s, _ := part.symbol(tc.id)
+			if got := factTexts(s.Facts); !slices.Equal(got, tc.want) {
+				t.Errorf("facts = %q, want %q", got, tc.want)
+			}
+			if tc.call != "" && !slices.ContainsFunc(part.Calls, func(c Call) bool { return c.From == tc.id && c.To == tc.call }) {
+				t.Errorf("no call to %s in %+v", tc.call, part.Calls)
+			}
+		})
+	}
+}
+
+func TestSQLText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, expr, want string
+		ok               bool
+	}{
+		{"constant", `"SELECT a FROM t"`, "SELECT a FROM t", true},
+		{"named constant", `q`, "DELETE FROM t", true},
+		{"chain", `"SELECT "+cols+" FROM runs"`, "SELECT ? FROM runs", true},
+		{"sprintf", `fmt.Sprintf("SELECT %s FROM t", cols)`, "SELECT %s FROM t", true},
+		{"variable", `cols`, "", false},
+		{"number", `1 + 2`, "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := "package a\n\nimport \"fmt\"\n\nconst q = \"DELETE FROM t\"\n\nvar _ = fmt.Sprint\n\nfunc F(cols string) any {\n\treturn " + tc.expr + "\n}\n"
+			got, ok := sqlTextOf(t, src)
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("sqlText(%s) = %q, %v; want %q, %v", tc.expr, got, ok, tc.want, tc.ok)
+			}
+		})
 	}
 }
 
@@ -206,23 +315,7 @@ func TestGoIndexerSkipsAndTags(t *testing.T) {
 		"_skip/s.go":        "package s\n\nfunc S() {}\n",
 		"a/ignore.go":       "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
 	}
-	dir := t.TempDir()
-	var tf []TreeFile
-	for p, c := range files {
-		full := filepath.Join(dir, filepath.FromSlash(p))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		tf = append(tf, TreeFile{Path: p, Hash: BlobHash([]byte(c)), Size: int64(len(c))})
-	}
-	dt, err := NewDirTree(dir, tf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dt.Close()
+	dt, tf := tempTree(t, files)
 	g := NewGoIndexer()
 	if got := g.Dirs(tf); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("dirs = %v", got)
@@ -254,6 +347,79 @@ func TestGoIndexerCancelled(t *testing.T) {
 	if _, err := g.Index(ctx, dt, files, g.Dirs(files)); err == nil {
 		t.Error("a cancelled context must give an error")
 	}
+}
+
+// tempTree writes the files into a temporary folder and gives a DirTree of it.
+func tempTree(t *testing.T, files map[string]string) (*DirTree, []TreeFile) {
+	t.Helper()
+	dir := t.TempDir()
+	var tf []TreeFile
+	for p, c := range files {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tf = append(tf, TreeFile{Path: p, Hash: BlobHash([]byte(c)), Size: int64(len(c))})
+	}
+	dt, err := NewDirTree(dir, tf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dt.Close() })
+	return dt, tf
+}
+
+// indexSource indexes one Go file a/a.go of the module example.com/t.
+func indexSource(t *testing.T, src string) *Part {
+	t.Helper()
+	dt, tf := tempTree(t, map[string]string{"go.mod": "module example.com/t\n", "a/a.go": src})
+	part, err := NewGoIndexer().Index(context.Background(), dt, tf, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(part.Errors) > 0 {
+		t.Fatalf("parse errors: %+v", part.Errors)
+	}
+	return part
+}
+
+// sqlTextOf checks a/a.go and gives sqlText of the result of the return statement of F.
+func sqlTextOf(t *testing.T, src string) (string, bool) {
+	t.Helper()
+	dt, tf := tempTree(t, map[string]string{"go.mod": "module example.com/t\n", "a/a.go": src})
+	r := NewGoIndexer().newRun(context.Background(), dt, tf)
+	files := r.dirFiles("a", false)
+	u := r.newUnit("a", "example.com/t/a", false, files, nil)
+	var ret *ast.ReturnStmt
+	ast.Inspect(files[0].ast, func(n ast.Node) bool {
+		if x, ok := n.(*ast.ReturnStmt); ok {
+			ret = x
+		}
+		return ret == nil
+	})
+	if ret == nil {
+		t.Fatal("no return statement")
+	}
+	return u.sqlText(ret.Results[0])
+}
+
+// factTexts gives "kind value [detail] [loop]" for each fact.
+func factTexts(facts []Fact) []string {
+	var out []string
+	for _, f := range facts {
+		text := f.Kind + " " + f.Value
+		if f.Detail != "" {
+			text += " " + f.Detail
+		}
+		if f.InLoop {
+			text += " loop"
+		}
+		out = append(out, text)
+	}
+	return out
 }
 
 func samplePart(t *testing.T) *Part {

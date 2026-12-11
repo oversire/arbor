@@ -175,6 +175,7 @@ func TestOutlineImpactShowFixturesRoundTrip(t *testing.T) {
 		{"show", func() any { return new(Show) }},
 		{"outline", func() any { return new(Outline) }},
 		{"impact", func() any { return new(Impact) }},
+		{"marks", func() any { return new(Marks) }},
 	} {
 		files, err := filepath.Glob(filepath.Join("testdata", "fixtures", tc.dir, "*.json"))
 		if err != nil || len(files) == 0 {

@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/marks.json",
+  "title": "Code map marks: the cost marks of a section or a file, compared with the base",
+  "x-codemap-schema": 1,
+  "$ref": "#/$defs/Marks",
+  "$defs": {
+    "Marks": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "worktree", "commit", "base", "dirty", "focus", "kinds", "cells", "resources", "nodes", "edges", "symbols"],
+      "properties": {
+        "schema": { "const": 1 },
+        "worktree": { "type": "string", "description": "The worktree id. The op that makes the document sets it." },
+        "commit": { "type": "string" },
+        "base": { "type": "string", "description": "The commit that the changes start from." },
+        "dirty": { "type": "boolean", "description": "True when the worktree has changes that are not committed." },
+        "focus": { "$ref": "outline.json#/$defs/Focus", "description": "A section or a file. The section . is the root." },
+        "kinds": { "type": "array", "items": { "$ref": "#/$defs/MarkCount" }, "description": "All 9 mark kinds in the fixed order, for the focus and its descendants." },
+        "cells": { "type": "array", "items": { "$ref": "#/$defs/MarkCell" }, "description": "The child sections and the own files of a section focus, sorted by id. Empty for a file focus." },
+        "resources": { "type": "array", "items": { "$ref": "#/$defs/Resource" }, "description": "Sorted by key." },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/FlowNode" }, "description": "The child sections at the root, else the functions with marks. Sorted by id." },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/FlowEdge" }, "description": "For the kinds sql, file, in, out and exe. Sorted by from and to." },
+        "symbols": { "type": "array", "items": { "$ref": "#/$defs/SymbolMarks" }, "description": "The functions of a file focus with marks, by line. Empty for a section focus." }
+      }
+    },
+    "MarkKind": { "enum": ["sql", "file", "in", "out", "exe", "loop", "wait", "conc", "cpu"] },
+    "MarkState": { "enum": ["new", "changed", "removed", "same"] },
+    "MarkCount": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "count", "new", "changed", "removed", "state"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/MarkKind" },
+        "count": { "type": "integer", "minimum": 0, "description": "The marks in head." },
+        "new": { "type": "integer", "minimum": 0 },
+        "changed": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "#/$defs/MarkState" }
+      }
+    },
+    "Mark": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "fact", "value", "line", "state"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/MarkKind" },
+        "fact": { "type": "string", "description": "The fact kind: db, disk, in, out, proc, loop, wait, conc, cpu or net." },
+        "value": { "type": "string" },
+        "detail": { "type": "string" },
+        "base": { "type": "string", "description": "The detail in the base, for a changed mark." },
+        "op": { "type": "string", "description": "One letter: C, R, U, D, S, W or X." },
+        "line": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "#/$defs/MarkState" },
+        "reach": { "type": "array", "items": { "$ref": "#/$defs/MarkKind" }, "description": "LOOP only: the I/O mark kinds that the callee reaches." }
+      }
+    },
+    "MarkCell": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "kind", "name", "lines", "changed", "marks"],
+      "properties": {
+        "id": { "type": "string", "description": "A section id or a file path." },
+        "kind": { "enum": ["section", "file"] },
+        "name": { "type": "string" },
+        "lines": { "type": "integer", "minimum": 0 },
+        "changed": { "type": "integer", "minimum": 0 },
+        "marks": { "type": "array", "items": { "$ref": "#/$defs/MarkCount" }, "description": "Only the kinds with marks." }
+      }
+    },
+    "Resource": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["key", "kind", "name", "ops", "count", "state", "files", "cells"],
+      "properties": {
+        "key": { "type": "string", "description": "<kind>:<name>, and sql:<table>@<dir> for sql. Unique in the document." },
+        "kind": { "$ref": "#/$defs/MarkKind" },
+        "name": { "type": "string" },
+        "dir": { "type": "string", "description": "sql only: the package dir of the functions." },
+        "ops": { "type": "array", "items": { "type": "string" }, "description": "Sorted letters." },
+        "count": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "#/$defs/MarkState" },
+        "files": { "type": "array", "items": { "type": "string" }, "description": "Sorted paths." },
+        "cells": { "type": "array", "items": { "type": "string" }, "description": "The ids of the cells that use it." }
+      }
+    },
+    "FlowNode": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "kind", "name", "state", "marks"],
+      "properties": {
+        "id": { "type": "string", "description": "A section id or a symbol id." },
+        "kind": { "enum": ["section", "symbol"] },
+        "name": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "state": { "$ref": "#/$defs/MarkState" },
+        "marks": { "type": "array", "items": { "$ref": "#/$defs/MarkCount" } }
+      }
+    },
+    "FlowEdge": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["from", "to", "ops", "state"],
+      "properties": {
+        "from": { "type": "string", "description": "A resource key for kind in, else a node id." },
+        "to": { "type": "string" },
+        "ops": { "type": "array", "items": { "type": "string" } },
+        "state": { "$ref": "#/$defs/MarkState" }
+      }
+    },
+    "SymbolMarks": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "name", "line", "marks"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "change": { "enum": ["added", "modified", "removed"] },
+        "marks": { "type": "array", "items": { "$ref": "#/$defs/Mark" } }
+      }
+    }
+  }
+}

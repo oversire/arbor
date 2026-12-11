@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write the expected output of the fixtur
 func TestSchemaFilesHaveVersion(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("schema/*.json")
-	if err != nil || len(files) != 6 {
+	if err != nil || len(files) != 7 {
 		t.Fatalf("schema files = %v, %v", files, err)
 	}
 	for _, f := range files {
@@ -60,6 +60,14 @@ func TestSchemaMatchesTypes(t *testing.T) {
 		{"outline.json", "SymbolChange", reflect.TypeFor[SymbolChange]()},
 		{"outline.json", "Row", reflect.TypeFor[Row]()},
 		{"show.json", "Show", reflect.TypeFor[Show]()},
+		{"marks.json", "Marks", reflect.TypeFor[Marks]()},
+		{"marks.json", "MarkCount", reflect.TypeFor[MarkCount]()},
+		{"marks.json", "Mark", reflect.TypeFor[Mark]()},
+		{"marks.json", "MarkCell", reflect.TypeFor[MarkCell]()},
+		{"marks.json", "Resource", reflect.TypeFor[Resource]()},
+		{"marks.json", "FlowNode", reflect.TypeFor[FlowNode]()},
+		{"marks.json", "FlowEdge", reflect.TypeFor[FlowEdge]()},
+		{"marks.json", "SymbolMarks", reflect.TypeFor[SymbolMarks]()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.def, func(t *testing.T) {
@@ -102,7 +110,7 @@ func TestSchemaMatchesTypes(t *testing.T) {
 
 func TestSchemaConstAndRefs(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"index.json", "layout.json", "show.json", "outline.json", "impact.json"} {
+	for _, name := range []string{"index.json", "layout.json", "show.json", "outline.json", "impact.json", "marks.json"} {
 		m := readSchema(t, name)
 		props := m["properties"]
 		if root, ok := m["$ref"].(string); ok {

@@ -109,6 +109,18 @@ func TestMapOps(t *testing.T) {
 		mustMap(t, ops, "map outline", map[string]any{"worktree": "solo", "section": "."})
 	})
 
+	t.Run("marks of the root and of a file", func(t *testing.T) {
+		out, _ := mustMap(t, ops, "map marks", g1)
+		root := out.(MapMarksResult)
+		if root.Focus != (codemap.Focus{Kind: codemap.FocusSection, ID: "."}) || len(root.Kinds) != 9 || root.Worktree != ".wt/g1/solo" {
+			t.Errorf("root marks = %+v", root.Marks)
+		}
+		file, _ := mustMap(t, ops, "map marks", map[string]any{"worktree": ".wt/g1/solo", "file": "a/a.go"})
+		if f := file.(MapMarksResult); f.Focus.Kind != codemap.FocusFile || len(f.Symbols) > 2 || len(f.Cells) != 0 {
+			t.Errorf("file marks = %+v", f.Marks)
+		}
+	})
+
 	t.Run("show gives the symbols of a file", func(t *testing.T) {
 		out, _ := mustMap(t, ops, "map show", map[string]any{"worktree": ".wt/g1/solo", "file": "a/a.go"})
 		show := out.(MapShowResult)
@@ -139,6 +151,9 @@ func TestMapOpsErrors(t *testing.T) {
 		{"map show", map[string]any{"worktree": "solo", "file": "nope.go"}, ErrNotFound},
 		{"map show", map[string]any{"worktree": "solo", "base": "nope"}, ErrNotFound},
 		{"map impact", map[string]any{"worktree": "nope"}, ErrNotFound},
+		{"map marks", map[string]any{"worktree": "solo", "section": ".", "file": "a/a.go"}, ErrValidation},
+		{"map marks", map[string]any{"worktree": "solo", "section": "nope"}, ErrNotFound},
+		{"map marks", map[string]any{"worktree": "solo", "file": "nope.go"}, ErrNotFound},
 		{"map index", map[string]any{"worktree": "solo", "commit": "nope"}, ErrNotFound},
 		{"map index", map[string]any{"worktree": "nope"}, ErrNotFound},
 	}

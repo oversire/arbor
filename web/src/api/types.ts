@@ -1,4 +1,4 @@
-import type { Impact, IndexResult, Outline, Show } from '../codemap/types'
+import type { Impact, IndexResult, Marks, Outline, Show } from '../codemap/types'
 import type { OpName } from './ops.gen'
 
 // Output types of the ops. They follow the JSON tags of the Go structs.
@@ -295,6 +295,7 @@ export interface OpOutputs {
   'map outline': Outline
   'map impact': Impact
   'map index': IndexResult
+  'map marks': Marks
 }
 
 export type OpOutput<N extends OpName> = N extends keyof OpOutputs ? OpOutputs[N] : unknown

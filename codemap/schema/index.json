@@ -114,11 +114,12 @@
       "additionalProperties": true,
       "required": ["kind", "value", "line", "src"],
       "properties": {
-        "kind": { "type": "string", "description": "db, net, proc, disk or loop. A later kind keeps schema 1." },
+        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. net comes from Go indexer 1 only. A later kind keeps schema 1." },
         "value": { "type": "string" },
         "detail": { "type": "string" },
         "line": { "type": "integer", "minimum": 0 },
-        "src": { "type": "string", "description": "static now. A later source (ai, runtime) keeps schema 1." }
+        "src": { "type": "string", "description": "static now. A later source (ai, runtime) keeps schema 1." },
+        "in_loop": { "type": "boolean", "description": "True when the call is in a for or range body." }
       }
     },
     "IndexError": {
