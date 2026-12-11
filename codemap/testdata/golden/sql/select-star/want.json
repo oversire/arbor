@@ -1,0 +1,91 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "sql",
+      "version": 1,
+      "analyzer": "polyglot/0.14.5+lite.1"
+    }
+  ],
+  "files": [
+    {
+      "path": "star.sql",
+      "lang": "sql",
+      "lines": 3,
+      "bytes": 95,
+      "hash": "a61141de461060f6d973bb5e05f39c77d4a506b5",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 3,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "star.sql#star",
+      "kind": "script",
+      "name": "star",
+      "file": "star.sql",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "SELECT * FROM events WHERE id = 1",
+      "section": ".",
+      "exported": false,
+      "hash": "62f0698a8ed93227",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT events",
+          "detail": "SELECT * FROM events WHERE id = 1",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "star",
+          "value": "*",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT users",
+          "detail": "SELECT u.* FROM users u JOIN orders o ON o.user_id = u.id",
+          "line": 3,
+          "src": "static"
+        },
+        {
+          "kind": "join",
+          "value": "orders",
+          "detail": "inner",
+          "line": 3,
+          "src": "static",
+          "cols": [
+            "orders.user_id",
+            "users.id"
+          ]
+        },
+        {
+          "kind": "star",
+          "value": "users",
+          "line": 3,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": []
+}
+

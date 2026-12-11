@@ -1,0 +1,47 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [],
+  "files": [
+    {
+      "path": "dbt_project.yml",
+      "lang": "yaml",
+      "lines": 2,
+      "bytes": 28,
+      "hash": "c1db6eab93c9f922f1dd6430ec61feb032bfe76d",
+      "section": "."
+    },
+    {
+      "path": "models/a.sql",
+      "lang": "sql",
+      "lines": 1,
+      "bytes": 22,
+      "hash": "2d29cc06c547ceee43e6b690e098c19027647c09",
+      "section": "models"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 2,
+      "lines": 3,
+      "symbols": 0
+    },
+    {
+      "id": "models",
+      "parent": ".",
+      "name": "models",
+      "files": 1,
+      "lines": 1,
+      "symbols": 0
+    }
+  ],
+  "symbols": [],
+  "calls": []
+}
+

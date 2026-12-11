@@ -1,0 +1,3 @@
+SELECT a.id FROM a, b WHERE a.id = b.id;
+
+SELECT a.id FROM a, b;

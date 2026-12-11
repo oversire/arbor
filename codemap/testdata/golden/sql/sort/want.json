@@ -1,0 +1,116 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "sql",
+      "version": 1,
+      "analyzer": "polyglot/0.14.5+lite.1"
+    }
+  ],
+  "files": [
+    {
+      "path": "sort.sql",
+      "lang": "sql",
+      "lines": 9,
+      "bytes": 342,
+      "hash": "9fff950eefc733c02c4849f472cb394f8bb08ff7",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 9,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "sort.sql#sort",
+      "kind": "script",
+      "name": "sort",
+      "file": "sort.sql",
+      "lines": [
+        1,
+        9
+      ],
+      "signature": "SELECT id FROM users WHERE id > 1 ORDER BY created_at DESC",
+      "section": ".",
+      "exported": false,
+      "hash": "84adc9f9af885605",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT users",
+          "detail": "SELECT id FROM users WHERE id > 1 ORDER BY created_at DESC",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "sort",
+          "value": "order",
+          "detail": "created_at",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT users",
+          "detail": "SELECT DISTINCT country FROM users WHERE id > 1",
+          "line": 3,
+          "src": "static"
+        },
+        {
+          "kind": "sort",
+          "value": "distinct",
+          "detail": "country",
+          "line": 3,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT a",
+          "detail": "SELECT id FROM a WHERE id > 1 UNION SELECT id FROM b WHERE id > 1",
+          "line": 5,
+          "src": "static"
+        },
+        {
+          "kind": "sort",
+          "value": "union",
+          "line": 5,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT a",
+          "detail": "SELECT id FROM a WHERE id > 1 UNION ALL SELECT id FROM b WHERE id > 1",
+          "line": 7,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT players",
+          "detail": "SELECT id, row_number() OVER (PARTITION BY team ORDER BY score) FROM players WHERE id > 1",
+          "line": 9,
+          "src": "static"
+        },
+        {
+          "kind": "sort",
+          "value": "window",
+          "detail": "score",
+          "line": 9,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": []
+}
+

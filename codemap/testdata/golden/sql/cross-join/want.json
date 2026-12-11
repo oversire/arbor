@@ -1,0 +1,85 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "sql",
+      "version": 1,
+      "analyzer": "polyglot/0.14.5+lite.1"
+    }
+  ],
+  "files": [
+    {
+      "path": "pairs.sql",
+      "lang": "sql",
+      "lines": 3,
+      "bytes": 52,
+      "hash": "b628ad50f8ba0c54aad0e4c034dcc9dc489ce6dc",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 3,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "pairs.sql#pairs",
+      "kind": "script",
+      "name": "pairs",
+      "file": "pairs.sql",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "SELECT a.id, b.id",
+      "section": ".",
+      "exported": false,
+      "hash": "556d88592b149d1a",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT sizes",
+          "detail": "SELECT a.id, b.id FROM sizes a CROSS JOIN colors b",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "join",
+          "value": "colors",
+          "detail": "cross",
+          "line": 1,
+          "src": "static",
+          "flags": [
+            "cross"
+          ]
+        },
+        {
+          "kind": "scan",
+          "value": "colors",
+          "detail": "no filter",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "scan",
+          "value": "sizes",
+          "detail": "no filter",
+          "line": 1,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": []
+}
+

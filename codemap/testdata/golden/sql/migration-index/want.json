@@ -1,0 +1,188 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "sql",
+      "version": 1,
+      "analyzer": "polyglot/0.14.5+lite.1"
+    }
+  ],
+  "files": [
+    {
+      "path": "001.sql",
+      "lang": "sql",
+      "lines": 12,
+      "bytes": 193,
+      "hash": "fa175067b6bd8cde1fa2065e1b3ba65bdd6329c8",
+      "section": "."
+    },
+    {
+      "path": "002.sql",
+      "lang": "sql",
+      "lines": 2,
+      "bytes": 103,
+      "hash": "cb14f5090f93c0f7e57a1f52416708ad3eef9126",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 2,
+      "lines": 14,
+      "symbols": 2
+    }
+  ],
+  "symbols": [
+    {
+      "id": "001.sql#001",
+      "kind": "script",
+      "name": "001",
+      "file": "001.sql",
+      "lines": [
+        1,
+        12
+      ],
+      "signature": "CREATE TABLE users (",
+      "section": ".",
+      "exported": false,
+      "hash": "679dcfca008370e2",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "CREATE users",
+          "detail": "CREATE TABLE users ( id bigint PRIMARY KEY, email text NOT NULL )",
+          "line": 2,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "CREATE orders",
+          "detail": "CREATE TABLE orders ( id bigint, user_id bigint NOT NULL, total numeric, PRIMARY KEY (id) )",
+          "line": 7,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "002.sql#002",
+      "kind": "script",
+      "name": "002",
+      "file": "002.sql",
+      "lines": [
+        1,
+        2
+      ],
+      "signature": "CREATE INDEX orders_user ON orders (user_id)",
+      "section": ".",
+      "exported": false,
+      "hash": "a98b242a915a7427",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "CREATE",
+          "detail": "CREATE INDEX orders_user ON orders (user_id)",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "CREATE",
+          "detail": "CREATE UNIQUE INDEX users_email ON users (lower(email))",
+          "line": 2,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": [],
+  "tables": [
+    {
+      "name": "orders",
+      "kind": "table",
+      "file": "001.sql",
+      "line": 7,
+      "symbol": "001.sql#001",
+      "columns": [
+        "id",
+        "user_id",
+        "total"
+      ],
+      "indexes": [
+        {
+          "name": "primary",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "file": "001.sql",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "name": "orders",
+      "kind": "",
+      "file": "002.sql",
+      "line": 1,
+      "symbol": "002.sql#002",
+      "indexes": [
+        {
+          "name": "orders_user",
+          "columns": [
+            "user_id"
+          ],
+          "file": "002.sql",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "kind": "table",
+      "file": "001.sql",
+      "line": 2,
+      "symbol": "001.sql#001",
+      "columns": [
+        "id",
+        "email"
+      ],
+      "indexes": [
+        {
+          "name": "primary",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "file": "001.sql",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "kind": "",
+      "file": "002.sql",
+      "line": 2,
+      "symbol": "002.sql#002",
+      "indexes": [
+        {
+          "name": "users_email",
+          "columns": [
+            "?"
+          ],
+          "unique": true,
+          "file": "002.sql",
+          "line": 2
+        }
+      ]
+    }
+  ]
+}
+
