@@ -22,20 +22,40 @@ import (
 
 // Store reads and writes the index files in <git common dir>/codemap and makes worktree indexes.
 // An index that it returns is shared. Do not change it.
+// A worktree index builds in a job of the store. A request that stops does not stop the job.
 type Store struct {
-	git   Git
-	build *Builder
-	log   *slog.Logger
+	git     Git
+	build   *Builder
+	log     *slog.Logger
+	onBuilt func(ctx context.Context, dir string)
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
 	order []string
+
+	jmu       sync.Mutex
+	jobs      map[string]*buildJob      // the running jobs, by cache key
+	last      map[string]*WorktreeIndex // the last index of each worktree and base
+	lastOrder []string
+
+	bg     context.Context //nolint:containedctx // the store owns its background builds
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// StoreOptions holds the options of a Store.
+// OnBuilt gets the store context and the top folder of a worktree. It runs when a build ends that a stale answer
+// served. Nil is valid.
+type StoreOptions struct {
+	OnBuilt func(ctx context.Context, dir string)
 }
 
 // Worktree names a worktree folder and the base commit-ish of its changes.
+// Stale permits the last index of the same Dir and Base while a build runs. Without it, the call waits for the build.
 type Worktree struct {
-	Dir  string
-	Base string
+	Dir   string
+	Base  string
+	Stale bool
 }
 
 // Change is one changed file. Added holds the new line ranges and Removed the old ones, from git diff -U0.
@@ -46,11 +66,25 @@ type Change struct {
 
 // WorktreeIndex is the index of a worktree with the commit index that it builds on.
 // Dirty is true when the worktree has changes that are not committed.
+// Stale is true only on a copy that Store.Worktree gives while a build runs.
 type WorktreeIndex struct {
 	Index   *Index
 	Base    *Index
 	Changes []Change
 	Dirty   bool
+	Stale   bool
+}
+
+// buildJob builds one worktree index. key is the cache key, last the key of the last index, top the worktree folder.
+// done closes when wi and err are set. staleRead is true when a caller got a stale answer.
+type buildJob struct {
+	key, last, top string
+	run            func(ctx context.Context) (*WorktreeIndex, error)
+
+	done      chan struct{}
+	wi        *WorktreeIndex
+	err       error
+	staleRead bool
 }
 
 // cacheEntry holds a decoded index. A file entry stays valid while the size and time of its file stay the same.
@@ -64,12 +98,18 @@ type cacheEntry struct {
 
 const (
 	cacheSize  = 8
+	lastSize   = 32
 	keepIndex  = 64
 	lockFolder = "codemap"
 )
 
-func NewStore(git Git, build *Builder) *Store {
-	return &Store{git: git, build: build, log: slog.Default().With("source", "codemap"), cache: map[string]cacheEntry{}}
+func NewStore(git Git, build *Builder, o StoreOptions) *Store {
+	bg, cancel := context.WithCancel(context.Background())
+	return &Store{
+		git: git, build: build, log: slog.Default().With("source", "codemap"), onBuilt: o.OnBuilt,
+		cache: map[string]cacheEntry{}, jobs: map[string]*buildJob{}, last: map[string]*WorktreeIndex{},
+		bg: bg, cancel: cancel,
+	}
 }
 
 // Commit gives the index of a commit. It reads the file in the common dir, or builds and writes it.
@@ -87,6 +127,7 @@ func (s *Store) Rebuild(ctx context.Context, dir, rev string) (*Index, error) {
 
 // Worktree gives the index of the files of a worktree: the changes against the merge base of HEAD and wt.Base,
 // committed, staged, unstaged and untracked. It writes no file. A call with the same file content gives the same pointer.
+// The build runs in a job of the store. Calls with the same key join the job. A cancelled ctx does not stop it.
 func (s *Store) Worktree(ctx context.Context, wt Worktree) (*WorktreeIndex, error) {
 	top, err := s.line(ctx, wt.Dir, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -100,11 +141,7 @@ func (s *Store) Worktree(ctx context.Context, wt Worktree) (*WorktreeIndex, erro
 	if err != nil {
 		return nil, err
 	}
-	base, err := s.Commit(ctx, top, mb)
-	if err != nil {
-		return nil, err
-	}
-	changes, err := s.changes(ctx, top, base.Commit)
+	changes, err := s.changes(ctx, top, mb)
 	if err != nil {
 		return nil, err
 	}
@@ -112,31 +149,37 @@ func (s *Store) Worktree(ctx context.Context, wt Worktree) (*WorktreeIndex, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(changes) == 0 {
-		return &WorktreeIndex{Index: base, Base: base, Dirty: dirty}, nil
+	var added []TreeFile
+	var hash string
+	if len(changes) > 0 {
+		dt, err := NewDirTree(top, nil)
+		if err != nil {
+			return nil, err
+		}
+		added, hash, err = s.changedFiles(ctx, dt, changes)
+		if cerr := dt.Close(); err == nil && cerr != nil {
+			err = fmt.Errorf("close %s: %w", top, cerr)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	dt, err := NewDirTree(top, nil)
-	if err != nil {
-		return nil, err
+	j := &buildJob{
+		key: top + "\x00" + mb + "\x00" + head + "\x00" + hash, last: top + "\x00" + wt.Base, top: top,
+		run: func(ctx context.Context) (*WorktreeIndex, error) {
+			return s.buildWorktree(ctx, top, head, mb, changes, added, dirty)
+		},
 	}
-	defer dt.Close()
-	list, hash, err := s.listChanged(ctx, dt, base, changes)
-	if err != nil {
-		return nil, err
-	}
-	key := top + "\x00" + base.Commit + "\x00" + head + "\x00" + hash
-	if wi := s.cached(key); wi != nil {
-		return wi, nil
-	}
-	dt.files = list
-	ix, err := s.build.Overlay(ctx, base, dt, changes)
-	if err != nil {
-		return nil, err
-	}
-	ix.Kind, ix.Base, ix.Commit = "worktree", base.Commit, head
-	wi := &WorktreeIndex{Index: ix, Base: base, Changes: changes, Dirty: dirty}
-	s.remember(key, cacheEntry{wi: wi})
-	return wi, nil
+	return s.await(ctx, j, wt.Stale)
+}
+
+// Close cancels the running jobs and waits for them. A later Worktree call that needs a build gives context.Canceled.
+func (s *Store) Close() error {
+	s.jmu.Lock()
+	s.cancel()
+	s.jmu.Unlock()
+	s.wg.Wait()
+	return nil
 }
 
 // Path gives the path of the index file of a commit. The file may not exist.
@@ -191,6 +234,106 @@ func (s *Store) Prune(ctx context.Context, dir string, keep int) (int, error) {
 		removed++
 	}
 	return removed, nil
+}
+
+// await gives the cached index of j.key, or joins the running job of j.key, or starts j.
+// With stale set and a last index of j.last, it gives a copy of that index while the job runs.
+// Else it waits for the job or for ctx.
+func (s *Store) await(ctx context.Context, j *buildJob, stale bool) (*WorktreeIndex, error) {
+	s.jmu.Lock()
+	if wi := s.cached(j.key); wi != nil {
+		s.keepLast(j.last, wi)
+		s.jmu.Unlock()
+		return wi, nil
+	}
+	lastKey := j.last
+	if running, ok := s.jobs[j.key]; ok {
+		j = running
+	} else {
+		if err := s.bg.Err(); err != nil {
+			s.jmu.Unlock()
+			return nil, err
+		}
+		j.done = make(chan struct{})
+		s.jobs[j.key] = j
+		s.wg.Go(func() { s.runJob(j) })
+	}
+	// A job in jobs is not done: it closes done and leaves jobs under jmu.
+	if last := s.last[lastKey]; stale && last != nil {
+		j.staleRead = true
+		s.jmu.Unlock()
+		cp := *last
+		cp.Stale = true
+		return &cp, nil
+	}
+	s.jmu.Unlock()
+	select {
+	case <-j.done:
+		return j.wi, j.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// runJob runs a job with the store context and gives its result to the waiters.
+// After a stale answer, it calls OnBuilt, or it logs the error: no waiter gets it.
+func (s *Store) runJob(j *buildJob) {
+	wi, err := j.run(s.bg)
+	if err == nil {
+		s.remember(j.key, cacheEntry{wi: wi})
+	}
+	s.jmu.Lock()
+	j.wi, j.err = wi, err
+	if err == nil {
+		s.keepLast(j.last, wi)
+	}
+	delete(s.jobs, j.key)
+	close(j.done)
+	staleRead := j.staleRead
+	s.jmu.Unlock()
+	switch {
+	case !staleRead || s.bg.Err() != nil:
+	case err != nil:
+		s.log.Warn("build the worktree index", "dir", j.top, "err", err)
+	case s.onBuilt != nil:
+		s.onBuilt(s.bg, j.top)
+	}
+}
+
+// keepLast keeps the last index of a worktree and base. At most lastSize entries stay: the oldest one goes first.
+// The caller holds jmu.
+func (s *Store) keepLast(key string, wi *WorktreeIndex) {
+	if _, ok := s.last[key]; ok {
+		s.lastOrder = slices.DeleteFunc(s.lastOrder, func(k string) bool { return k == key })
+	}
+	s.last[key] = wi
+	s.lastOrder = append(s.lastOrder, key)
+	for len(s.lastOrder) > lastSize {
+		delete(s.last, s.lastOrder[0])
+		s.lastOrder = s.lastOrder[1:]
+	}
+}
+
+// buildWorktree builds the index of the worktree top on the index of its merge base mb.
+func (s *Store) buildWorktree(ctx context.Context, top, head, mb string, changes []Change, added []TreeFile, dirty bool) (*WorktreeIndex, error) {
+	base, err := s.Commit(ctx, top, mb)
+	if err != nil {
+		return nil, err
+	}
+	if len(changes) == 0 {
+		return &WorktreeIndex{Index: base, Base: base, Dirty: dirty}, nil
+	}
+	dt, err := NewDirTree(top, treeList(base, changes, added))
+	if err != nil {
+		return nil, err
+	}
+	defer dt.Close()
+	ix, err := s.build.Overlay(ctx, base, dt, changes)
+	if err != nil {
+		return nil, err
+	}
+	ix.Kind, ix.Base, ix.Commit = "worktree", base.Commit, head
+	return &WorktreeIndex{Index: ix, Base: base, Changes: changes, Dirty: dirty}, nil
 }
 
 func (s *Store) commit(ctx context.Context, dir, rev string, force bool) (*Index, error) {
@@ -445,15 +588,11 @@ func (s *Store) dirty(ctx context.Context, top string) (bool, error) {
 	return len(bytes.TrimSpace(out)) > 0, nil
 }
 
-// listChanged builds the file list of the worktree tree: the base files without the changed paths, plus the changed
-// files that exist now. It also gives a hash of the changed content for the cache key.
+// changedFiles reads the changed files that exist now. It also gives a hash of the changed content for the cache key.
 // A changed path that is not a readable file (a deleted file, a submodule) is not in the list.
-func (s *Store) listChanged(ctx context.Context, dt *DirTree, base *Index, changes []Change) ([]TreeFile, string, error) {
-	changed := make(map[string]bool, len(changes))
+func (s *Store) changedFiles(ctx context.Context, dt *DirTree, changes []Change) (added []TreeFile, hash string, err error) {
 	sum := sha256.New()
-	var added []TreeFile
 	for _, c := range changes {
-		changed[c.Path] = true
 		b, err := dt.Read(ctx, c.Path)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -466,15 +605,7 @@ func (s *Store) listChanged(ctx context.Context, dt *DirTree, base *Index, chang
 		fmt.Fprintf(sum, "%s:%s\n", c.Path, h)
 		added = append(added, TreeFile{Path: c.Path, Hash: h, Size: int64(len(b))})
 	}
-	list := make([]TreeFile, 0, len(base.Files)+len(added))
-	for _, f := range base.Files {
-		if !changed[f.Path] {
-			list = append(list, TreeFile{Path: f.Path, Hash: f.Hash, Size: int64(f.Bytes)})
-		}
-	}
-	list = append(list, added...)
-	slices.SortFunc(list, func(a, b TreeFile) int { return strings.Compare(a.Path, b.Path) })
-	return list, hex.EncodeToString(sum.Sum(nil)), nil
+	return added, hex.EncodeToString(sum.Sum(nil)), nil
 }
 
 func (s *Store) cached(key string) *WorktreeIndex {
@@ -504,6 +635,24 @@ func (s *Store) remember(key string, ce cacheEntry) {
 		delete(s.cache, s.order[0])
 		s.order = s.order[1:]
 	}
+}
+
+// treeList gives the file list of the worktree tree: the base files without the changed paths, plus the changed
+// files that exist now (added), sorted by path.
+func treeList(base *Index, changes []Change, added []TreeFile) []TreeFile {
+	changed := make(map[string]bool, len(changes))
+	for _, c := range changes {
+		changed[c.Path] = true
+	}
+	list := make([]TreeFile, 0, len(base.Files)+len(added))
+	for _, f := range base.Files {
+		if !changed[f.Path] {
+			list = append(list, TreeFile{Path: f.Path, Hash: f.Hash, Size: int64(f.Bytes)})
+		}
+	}
+	list = append(list, added...)
+	slices.SortFunc(list, func(a, b TreeFile) int { return strings.Compare(a.Path, b.Path) })
+	return list
 }
 
 // writeIndex writes the file through a temporary file and a rename, so a reader never sees half a file.

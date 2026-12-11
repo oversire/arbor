@@ -96,7 +96,7 @@ func TestStoreLockSerializes(t *testing.T) {
 	for range 2 {
 		wg.Go(func() {
 			b := NewBuilder(BuilderOptions{Now: func() time.Time { builds.Add(1); return fixedNow() }, Frontends: []Frontend{NewGoIndexer()}})
-			_, err := NewStore(ExecGit{}, b).Commit(context.Background(), dir, commit)
+			_, err := NewStore(ExecGit{}, b, StoreOptions{}).Commit(context.Background(), dir, commit)
 			errs <- err
 		})
 	}
@@ -555,10 +555,152 @@ func TestParseNameStatusAndHunks(t *testing.T) {
 	}
 }
 
+func TestStoreServesLastWhileBuilding(t *testing.T) {
+	t.Parallel()
+	dir, f, s, built := blockStore(t)
+	ctx := context.Background()
+	f.gate <- struct{}{}
+	first, err := s.Worktree(ctx, Worktree{Dir: dir, Stale: true})
+	if err != nil || first.Stale {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	write(t, dir, "a.fk", "two\n")
+	second, err := s.Worktree(ctx, Worktree{Dir: dir, Stale: true})
+	if err != nil || !second.Stale || second.Index != first.Index || first.Stale {
+		t.Fatalf("second must be a stale copy of first: %+v, %v", second, err)
+	}
+	f.gate <- struct{}{}
+	select {
+	case got := <-built:
+		if top := gitIn(t, dir, "rev-parse", "--show-toplevel"); got != top {
+			t.Errorf("OnBuilt dir = %s, want %s", got, top)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnBuilt was not called")
+	}
+	third, err := s.Worktree(ctx, Worktree{Dir: dir, Stale: true})
+	if err != nil || third.Stale || third.Index == first.Index || symbolHash(t, third) != BlobHash([]byte("two\n")) {
+		t.Fatalf("third must be the new index: %+v, %v", third, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(built) != 0 {
+		t.Errorf("OnBuilt must run once, %d more calls", len(built))
+	}
+}
+
+func TestStoreWaitsWithoutLast(t *testing.T) {
+	t.Parallel()
+	dir, f, s, _ := blockStore(t)
+	res := worktreeAsync(context.Background(), s, Worktree{Dir: dir, Stale: true})
+	waitStarted(t, f, 1)
+	notYet(t, res)
+	f.gate <- struct{}{}
+	if r := receive(t, res); r.err != nil || r.wi.Stale || symbolHash(t, r.wi) != BlobHash([]byte("one\n")) {
+		t.Fatalf("result = %+v, %v", r.wi, r.err)
+	}
+}
+
+func TestStoreWaitsWhenNotStale(t *testing.T) {
+	t.Parallel()
+	dir, f, s, built := blockStore(t)
+	ctx := context.Background()
+	f.gate <- struct{}{}
+	if _, err := s.Worktree(ctx, Worktree{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "a.fk", "two\n")
+	res := worktreeAsync(ctx, s, Worktree{Dir: dir})
+	waitStarted(t, f, 2)
+	notYet(t, res)
+	f.gate <- struct{}{}
+	if r := receive(t, res); r.err != nil || r.wi.Stale || symbolHash(t, r.wi) != BlobHash([]byte("two\n")) {
+		t.Fatalf("result = %+v, %v", r.wi, r.err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(built) != 0 {
+		t.Error("OnBuilt must not run without a stale answer")
+	}
+}
+
+func TestStoreRequestCancelKeepsBuild(t *testing.T) {
+	t.Parallel()
+	dir, f, s, _ := blockStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	res := worktreeAsync(ctx, s, Worktree{Dir: dir})
+	waitStarted(t, f, 1)
+	cancel()
+	if r := receive(t, res); !errors.Is(r.err, context.Canceled) {
+		t.Fatalf("cancelled caller: %+v, %v", r.wi, r.err)
+	}
+	later := worktreeAsync(context.Background(), s, Worktree{Dir: dir})
+	f.gate <- struct{}{}
+	if r := receive(t, later); r.err != nil || r.wi == nil {
+		t.Fatalf("later caller: %v", r.err)
+	}
+	if n := f.started.Load(); n != 1 {
+		t.Errorf("Index calls = %d, want 1", n)
+	}
+}
+
+func TestStoreJoinsJob(t *testing.T) {
+	t.Parallel()
+	dir, f, s, _ := blockStore(t)
+	ctx := context.Background()
+	a := worktreeAsync(ctx, s, Worktree{Dir: dir})
+	b := worktreeAsync(ctx, s, Worktree{Dir: dir})
+	waitStarted(t, f, 1)
+	f.gate <- struct{}{}
+	ra, rb := receive(t, a), receive(t, b)
+	if ra.err != nil || rb.err != nil || ra.wi != rb.wi {
+		t.Fatalf("results = %p %v, %p %v", ra.wi, ra.err, rb.wi, rb.err)
+	}
+	if n := f.started.Load(); n != 1 {
+		t.Errorf("Index calls = %d, want 1", n)
+	}
+}
+
+func TestStoreClose(t *testing.T) {
+	t.Parallel()
+	dir, f, s, _ := blockStore(t)
+	res := worktreeAsync(context.Background(), s, Worktree{Dir: dir})
+	waitStarted(t, f, 1)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if r := receive(t, res); !errors.Is(r.err, context.Canceled) {
+		t.Errorf("running call: %v", r.err)
+	}
+	if _, err := s.Worktree(context.Background(), Worktree{Dir: dir}); !errors.Is(err, context.Canceled) {
+		t.Errorf("call after Close: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("second Close: %v", err)
+	}
+}
+
+func TestTreeList(t *testing.T) {
+	t.Parallel()
+	base := &Index{Files: []File{
+		{Path: "a.go", Hash: "ha", Bytes: 1},
+		{Path: "b.go", Hash: "hb", Bytes: 2},
+		{Path: "c.go", Hash: "hc", Bytes: 3},
+	}}
+	changes := []Change{{Path: "b.go", Status: "M"}, {Path: "c.go", Status: "D"}, {Path: "0.go", Status: "A"}}
+	added := []TreeFile{{Path: "b.go", Hash: "hb2", Size: 4}, {Path: "0.go", Hash: "h0", Size: 5}}
+	want := []TreeFile{{Path: "0.go", Hash: "h0", Size: 5}, {Path: "a.go", Hash: "ha", Size: 1}, {Path: "b.go", Hash: "hb2", Size: 4}}
+	if got := treeList(base, changes, added); !reflect.DeepEqual(got, want) {
+		t.Errorf("treeList = %+v", got)
+	}
+}
+
 func newCountingStore() (*Store, *atomic.Int32) {
 	var builds atomic.Int32
 	b := NewBuilder(BuilderOptions{Now: func() time.Time { builds.Add(1); return fixedNow() }, Frontends: []Frontend{NewGoIndexer()}})
-	return NewStore(ExecGit{}, b), &builds
+	return NewStore(ExecGit{}, b, StoreOptions{}), &builds
 }
 
 func commonDirOf(t *testing.T, dir string) string {
@@ -630,4 +772,97 @@ func filterCalls(calls []Call, drop string) []Call {
 		}
 	}
 	return out
+}
+
+// blockFront is a fakeFront for *.fk files. Index counts its calls and waits for a token on gate or for ctx.
+type blockFront struct {
+	*fakeFront
+	gate    chan struct{}
+	started atomic.Int32
+}
+
+func (f *blockFront) Index(ctx context.Context, t Tree, files []TreeFile, units []string) (*Part, error) {
+	f.started.Add(1)
+	select {
+	case <-f.gate:
+		return f.fakeFront.Index(ctx, t, files, units)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// blockStore gives a repo with the file a.fk, a store with only a blockFront, and the folders that OnBuilt gets.
+func blockStore(t *testing.T) (dir string, f *blockFront, s *Store, built chan string) {
+	t.Helper()
+	dir = t.TempDir()
+	write(t, dir, "a.fk", "one\n")
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "first")
+	f = &blockFront{fakeFront: &fakeFront{lang: "fk", exts: []string{".fk"}}, gate: make(chan struct{}, 4)}
+	built = make(chan string, 4)
+	b := NewBuilder(BuilderOptions{Now: time.Now, Frontends: []Frontend{f}, PartCache: -1})
+	s = NewStore(ExecGit{}, b, StoreOptions{OnBuilt: func(_ context.Context, dir string) { built <- dir }})
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir, f, s, built
+}
+
+// worktreeAsync calls Worktree in a goroutine and gives the result on a channel.
+func worktreeAsync(ctx context.Context, s *Store, wt Worktree) <-chan worktreeResult {
+	ch := make(chan worktreeResult, 1)
+	go func() {
+		wi, err := s.Worktree(ctx, wt)
+		ch <- worktreeResult{wi, err}
+	}()
+	return ch
+}
+
+type worktreeResult struct {
+	wi  *WorktreeIndex
+	err error
+}
+
+// waitStarted waits until the front end started n Index calls.
+func waitStarted(t *testing.T, f *blockFront, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for f.started.Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("Index calls = %d, want %d", f.started.Load(), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func receive(t *testing.T, ch <-chan worktreeResult) worktreeResult {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(10 * time.Second):
+		t.Fatal("no result")
+		return worktreeResult{}
+	}
+}
+
+func notYet(t *testing.T, ch <-chan worktreeResult) {
+	t.Helper()
+	select {
+	case r := <-ch:
+		t.Fatalf("the call must wait for the build, got %+v", r)
+	case <-time.After(20 * time.Millisecond):
+	}
+}
+
+func symbolHash(t *testing.T, wi *WorktreeIndex) string {
+	t.Helper()
+	sym, ok := wi.Index.Symbol("a.fk#main")
+	if !ok {
+		t.Fatal("no symbol a.fk#main")
+	}
+	return sym.Hash
 }

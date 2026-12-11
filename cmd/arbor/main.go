@@ -179,7 +179,7 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	sql := sqlfront.New(sqlfront.Options{Lib: a.lib, Cache: codemap.NewDiskCache(h.CacheDir(), sqlCacheLimit)})
 	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
 		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), sql}, Queries: sql,
-	}))
+	}), codemap.StoreOptions{})
 	for _, op := range ops.MapOps(cm, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
 	}

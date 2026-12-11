@@ -196,7 +196,7 @@ func mapEnv(t *testing.T) (map[string]Op, *recordPublisher, string) {
 	g := gittest.Runner(t)
 	pub := &recordPublisher{}
 	sc := scan.NewService(root, 4, g)
-	store := codemap.NewStore(g, codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}))
+	store := codemap.NewStore(g, codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}), codemap.StoreOptions{})
 	out := map[string]Op{}
 	for _, op := range MapOps(store, sc, files.NewService(g, files.DefaultLimits(), nil, nil), pub) {
 		out[op.Name] = op

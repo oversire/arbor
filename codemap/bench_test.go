@@ -77,7 +77,7 @@ func BenchmarkStoreWorktree(b *testing.B) {
 	benchGit(b, dir, "commit", "-q", "-m", "base")
 	ctx := context.Background()
 	bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
-	if _, err := NewStore(ExecGit{}, bl).Commit(ctx, dir, "HEAD"); err != nil {
+	if _, err := NewStore(ExecGit{}, bl, StoreOptions{}).Commit(ctx, dir, "HEAD"); err != nil {
 		b.Fatal(err)
 	}
 	if err := corpus.Mutate(dir, paths[:20], 9); err != nil {
@@ -86,7 +86,7 @@ func BenchmarkStoreWorktree(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		wi, err := NewStore(ExecGit{}, bl).Worktree(ctx, Worktree{Dir: dir})
+		wi, err := NewStore(ExecGit{}, bl, StoreOptions{}).Worktree(ctx, Worktree{Dir: dir})
 		if err != nil {
 			b.Fatal(err)
 		}
