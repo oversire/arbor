@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest'
+import {
+  cellItems,
+  litIds,
+  markKindOf,
+  mergeCounts,
+  PRESETS,
+  pillFit,
+  presetOf,
+  signOf,
+  visibleCounts,
+} from './marks'
+import { ROOT_FILES, ROOT_ID } from './sections'
+import type { MarkCell, MarkCount, MarkKind, MarkState, Marks } from './types'
+
+function mc(
+  kind: MarkKind,
+  count: number,
+  state: MarkState = 'same',
+  over: Partial<MarkCount> = {},
+): MarkCount {
+  return { kind, count, new: 0, changed: 0, removed: 0, state, ...over }
+}
+
+function cell(id: string, kind: 'section' | 'file', lines: number, marks: MarkCount[] = []): MarkCell {
+  return { id, kind, name: id, lines, changed: 0, marks }
+}
+
+describe('presetOf', () => {
+  const table: [boolean, readonly MarkKind[], string][] = [
+    [true, PRESETS.cost, 'cost'],
+    [true, PRESETS.io, 'io'],
+    [true, PRESETS.all, 'all'],
+    [true, [], 'none'],
+    [true, ['sql', 'conc'], 'custom'],
+    [false, PRESETS.cost, 'off'],
+  ]
+  for (const [on, kinds, want] of table) {
+    it(`gives ${want}`, () => {
+      expect(presetOf(on, new Set(kinds))).toBe(want)
+    })
+  }
+})
+
+describe('visibleCounts', () => {
+  const counts = [mc('sql', 2), mc('file', 0), mc('exe', 0, 'removed', { removed: 1 }), mc('conc', 1, 'new')]
+  it('drops kinds that are off and empty counts', () => {
+    expect(visibleCounts(counts, new Set(PRESETS.cost), false).map((c) => c.kind)).toEqual(['sql', 'exe'])
+  })
+  it('keeps only changed counts in change-only mode', () => {
+    expect(visibleCounts(counts, new Set(PRESETS.all), true).map((c) => c.kind)).toEqual(['exe', 'conc'])
+  })
+})
+
+describe('signOf', () => {
+  it('gives a sign for each state', () => {
+    expect(['new', 'changed', 'removed', 'same'].map((s) => signOf(s as MarkState))).toEqual([
+      '+',
+      '~',
+      '−',
+      '',
+    ])
+  })
+})
+
+describe('markKindOf', () => {
+  const table: [string, MarkKind | undefined][] = [
+    ['db', 'sql'],
+    ['disk', 'file'],
+    ['in', 'in'],
+    ['out', 'out'],
+    ['net', 'out'],
+    ['proc', 'exe'],
+    ['loop', 'loop'],
+    ['wait', 'wait'],
+    ['conc', 'conc'],
+    ['cpu', 'cpu'],
+    ['later', undefined],
+    ['', undefined],
+    ['toString', undefined],
+  ]
+  for (const [fact, want] of table) {
+    it(`maps "${fact}"`, () => {
+      expect(markKindOf({ kind: fact, value: '', line: 1, src: '' })).toBe(want)
+    })
+  }
+})
+
+describe('mergeCounts', () => {
+  it('adds the counts and gives the strongest state', () => {
+    const got = mergeCounts([
+      [mc('sql', 1), mc('file', 1, 'changed', { changed: 1 })],
+      [mc('sql', 2, 'new', { new: 1 }), mc('exe', 1)],
+    ])
+    expect(got).toEqual([
+      mc('sql', 3, 'new', { new: 1 }),
+      mc('file', 1, 'changed', { changed: 1 }),
+      mc('exe', 1),
+    ])
+  })
+
+  it('gives removed when no head mark is left', () => {
+    const got = mergeCounts([
+      [mc('sql', 0, 'removed', { removed: 1 })],
+      [mc('sql', 0, 'removed', { removed: 2 })],
+    ])
+    expect(got[0]).toMatchObject({ count: 0, removed: 3, state: 'removed' })
+  })
+})
+
+describe('cellItems', () => {
+  const cells = [
+    cell('Events', 'section', 90, [mc('sql', 2)]),
+    cell('main.go', 'file', 10, [mc('exe', 1)]),
+    cell('util.go', 'file', 5, [mc('exe', 1, 'new', { new: 1 })]),
+  ]
+  it('merges the own files of the root into "Root files"', () => {
+    const items = cellItems(cells, true)
+    expect(items.map((i) => [i.id, i.name, i.value, i.kind])).toEqual([
+      ['Events', 'Events', 90, 'section'],
+      [ROOT_ID, ROOT_FILES, 15, 'files'],
+    ])
+    expect(items[1]?.marks).toEqual([mc('exe', 2, 'new', { new: 1 })])
+  })
+  it('keeps each file below the root', () => {
+    expect(cellItems(cells, false).map((i) => i.kind)).toEqual(['section', 'file', 'file'])
+  })
+})
+
+describe('litIds', () => {
+  const m = {
+    cells: [cell('Events', 'section', 1), cell('main.go', 'file', 1)],
+    resources: [{ key: 'exe:tar', cells: ['main.go'], files: ['main.go'] }],
+  } as unknown as Marks
+  it('lights the cells and the root files cell', () => {
+    expect([...litIds(m, 'exe:tar', true)].sort()).toEqual(['.', 'main.go'])
+    expect(litIds(m, 'none', true).size).toBe(0)
+    expect(litIds(m, undefined, true).size).toBe(0)
+  })
+})
+
+describe('pillFit', () => {
+  const marks = [mc('sql', 1, 'new'), mc('file', 1), mc('exe', 1, 'changed'), mc('loop', 1, 'removed')]
+  it('gives pills in a wide cell', () => {
+    const fit = pillFit(300, 60, marks)
+    expect(fit.mode).toBe('pills')
+    if (fit.mode !== 'pills') return
+    expect(fit.more).toBe(0)
+    expect(fit.pills.map((p) => p.text)).toEqual(['+SQL', 'FILE', '~EXE', '−LOOP'])
+    expect(fit.pills[1]?.x).toBeGreaterThan(fit.pills[0]?.x ?? 0)
+  })
+  it('gives fewer pills and a rest in a narrow cell', () => {
+    const fit = pillFit(90, 60, marks)
+    expect(fit.mode).toBe('pills')
+    if (fit.mode !== 'pills') return
+    expect(fit.more).toBeGreaterThan(0)
+    expect(fit.pills.length + fit.more).toBe(4)
+  })
+  it('gives a square in a small cell', () => {
+    expect(pillFit(30, 20, marks)).toEqual({ mode: 'square', state: 'new' })
+  })
+  it('gives none without marks', () => {
+    expect(pillFit(300, 60, [])).toEqual({ mode: 'none' })
+  })
+})

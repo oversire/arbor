@@ -13,6 +13,7 @@ import { applyUrl, syncUrl } from './state/url'
 import { CleanView } from './views/CleanView'
 import { codeMapView } from './views/codemap/CodeMapPanel'
 import { MapStatus } from './views/codemap/MapStatus'
+import { MarksModel } from './views/codemap/marksModel'
 import { MapModel } from './views/codemap/model'
 import { Explorer } from './views/Explorer'
 import { ExplorerModel } from './views/explorerModel'
@@ -41,9 +42,23 @@ async function start(host: HTMLElement): Promise<void> {
   const active = new ActiveEditor()
   const notes = new NotesModel(api, store, explorer)
   const map = new MapModel(api, store, explorer, { storage: localStorage })
+  const marks = new MarksModel(api, store, map, { storage: localStorage })
   const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
   const clean = new CleanModel({ api, store })
-  const services: Services = { api, store, registry, ops, explorer, palette, active, notes, map, edit, clean }
+  const services: Services = {
+    api,
+    store,
+    registry,
+    ops,
+    explorer,
+    palette,
+    active,
+    notes,
+    map,
+    marks,
+    edit,
+    clean,
+  }
 
   registry.addView({
     id: 'explorer',
@@ -79,6 +94,7 @@ async function start(host: HTMLElement): Promise<void> {
   explorer.start()
   notes.start()
   map.start()
+  marks.start()
   edit.start(window)
   render(
     <WorkbenchContext.Provider value={services}>

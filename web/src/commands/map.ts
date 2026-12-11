@@ -1,3 +1,4 @@
+import type { PresetName } from '../codemap/marks'
 import type { MapScope } from '../views/codemap/model'
 import type { Command, Services } from '../workbench/registry'
 
@@ -7,6 +8,13 @@ const SCOPES: { scope: MapScope; title: string }[] = [
   { scope: 'file', title: 'Code map: show the entry functions of the file' },
   { scope: 'section', title: 'Code map: show the entry functions of the section' },
   { scope: 'change', title: 'Code map: show the change' },
+]
+
+const PRESETS: { preset: PresetName; title: string }[] = [
+  { preset: 'cost', title: 'Code map: show the cost marks' },
+  { preset: 'io', title: 'Code map: show the I/O marks only' },
+  { preset: 'all', title: 'Code map: show all marks' },
+  { preset: 'none', title: 'Code map: show no mark kind' },
 ]
 
 // The commands of the code map. Each one that reads or writes data names its op.
@@ -24,6 +32,18 @@ export function mapCommands(sv: Services): Command[] {
       id: `map.scope.${scope}`,
       title,
       run: () => show(scope),
+    })),
+    {
+      id: 'map.marks',
+      title: 'Code map: show or hide the marks',
+      op: 'map marks',
+      run: () => sv.marks.setOn(!sv.marks.on.peek()),
+    },
+    ...PRESETS.map<Command>(({ preset, title }) => ({
+      id: `map.marks.${preset}`,
+      title,
+      op: 'map marks',
+      run: () => sv.marks.setPreset(preset),
     })),
     {
       id: 'map.impact',

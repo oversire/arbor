@@ -1,7 +1,7 @@
 import { computed, effect, type ReadonlySignal, type Signal, signal } from '@preact/signals'
 import { type ApiClient, ApiError } from '../../api/client'
 import type { ArborEvent } from '../../api/types'
-import { folderSection, topSection } from '../../codemap/sections'
+import { childOn, folderSection, ROOT_ID, topSection } from '../../codemap/sections'
 import { displayName, symbolAt } from '../../codemap/symbols'
 import type { CodeSymbol, Impact, Outline, OutlineRow, Show } from '../../codemap/types'
 import type { Loadable, MapFocus, Store } from '../../state/store'
@@ -40,6 +40,48 @@ function isAbort(err: unknown): boolean {
 
 type Deps = { storage: Storage; delay?: number }
 
+// Runs loads into signals. The old data stays while the same question loads again.
+export class Fetcher {
+  private readonly seen = new Map<Signal<unknown>, string>()
+
+  // Starts a load into target. It gives a function that stops the load.
+  into<T>(
+    target: Signal<Loadable<T>>,
+    key: string,
+    run: (o: { signal: AbortSignal }) => Promise<T>,
+    delay = 0,
+  ): () => void {
+    const ac = new AbortController()
+    const same = this.seen.get(target) === key && target.peek().state === 'ready'
+    if (!same) target.value = { state: 'loading' }
+    this.seen.set(target, key)
+    const go = () =>
+      run({ signal: ac.signal }).then(
+        (value) => {
+          if (!ac.signal.aborted) target.value = { state: 'ready', value }
+        },
+        (error: unknown) => {
+          if (ac.signal.aborted || isAbort(error)) return
+          target.value = {
+            state: 'error',
+            error: error instanceof ApiError ? error : new ApiError('internal', messageOf(error), 0),
+          }
+        },
+      )
+    const timer = delay > 0 ? setTimeout(() => void go(), delay) : undefined
+    if (timer === undefined) void go()
+    return () => {
+      clearTimeout(timer)
+      ac.abort()
+    }
+  }
+
+  // Forgets the last question of target, so the next load does not keep its data.
+  forget(target: Signal<unknown>): void {
+    this.seen.delete(target)
+  }
+}
+
 // The state of the code map panel. It follows the editor (Follow) or a pinned focus (Pinned).
 export class MapModel {
   readonly mapScope: Signal<MapScope>
@@ -60,16 +102,19 @@ export class MapModel {
   readonly focusSection: ReadonlySignal<string | undefined>
   readonly effectiveScope: ReadonlySignal<EffectiveScope>
   readonly indexState: ReadonlySignal<IndexState>
+  // The section that the treemap shows. Only a click on a cell or on the crumb changes it.
+  readonly zoom = signal(ROOT_ID)
+  // Counts the change hints, so each load runs again.
+  readonly loads: ReadonlySignal<number>
   private readonly fileWorktree: ReadonlySignal<string>
   private readonly filePath: ReadonlySignal<string>
   private readonly watched: ReadonlySignal<string>
   private readonly request: ReadonlySignal<Request | undefined>
   private readonly requestKey: ReadonlySignal<string>
-  // Counts the change hints, so each load runs again.
   private readonly tick = signal(0)
   private readonly delay: number
   private readonly storage: Storage
-  private readonly seen = new Map<Signal<unknown>, string>()
+  private readonly fetcher = new Fetcher()
   private readonly pending = new Set<string>()
   private reloadTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -81,6 +126,7 @@ export class MapModel {
   ) {
     this.delay = deps.delay ?? DEBOUNCE_MS
     this.storage = deps.storage
+    this.loads = this.tick
     this.mapScope = signal(loadScope(deps.storage))
     const only = (t = store.activeTab.value) =>
       t && t.target.kind === 'code' && !t.target.ref && t.target.path ? t.target : undefined
@@ -157,7 +203,14 @@ export class MapModel {
 
   // Loads the data and loads it again when a hint comes. It gives a stop function.
   start(): () => void {
+    let worktree = this.focusWorktree.peek()
     const stops = [
+      effect(() => {
+        const now = this.focusWorktree.value
+        if (now === worktree) return
+        worktree = now
+        this.zoom.value = ROOT_ID
+      }),
       effect(() => {
         const s = this.cursorSymbol.value
         this.store.symbol.value = s ? displayName(s) : undefined
@@ -186,7 +239,7 @@ export class MapModel {
       this.fileSymbols.value = { state: 'idle' }
       return undefined
     }
-    return this.fetchInto(this.fileSymbols, `file|${worktree}|${file}`, (opts) =>
+    return this.fetcher.into(this.fileSymbols, `file|${worktree}|${file}`, (opts) =>
       this.api.call('map show', { worktree, file }, opts),
     )
   }
@@ -198,7 +251,7 @@ export class MapModel {
       this.show.value = { state: 'idle' }
       return undefined
     }
-    return this.fetchInto(this.show, `show|${worktree}`, (opts) =>
+    return this.fetcher.into(this.show, `show|${worktree}`, (opts) =>
       this.api.call('map show', { worktree }, opts),
     )
   }
@@ -220,7 +273,7 @@ export class MapModel {
     const target = req.scope === 'change' ? this.impact : this.outline
     const other = req.scope === 'change' ? this.outline : this.impact
     other.value = { state: 'idle' }
-    const stop = this.fetchInto(
+    const stop = this.fetcher.into(
       target as Signal<Loadable<Outline | Impact>>,
       key,
       (opts) =>
@@ -239,38 +292,6 @@ export class MapModel {
   // Subscribes the running effect to a signal.
   private depend(s: ReadonlySignal<unknown>): void {
     void s.value
-  }
-
-  // Runs a load into a signal. The old data stays while the same question loads again. It gives a function that stops the load.
-  private fetchInto<T>(
-    target: Signal<Loadable<T>>,
-    key: string,
-    run: (opts: { signal: AbortSignal }) => Promise<T>,
-    delay = 0,
-  ): () => void {
-    const ac = new AbortController()
-    const same = this.seen.get(target) === key && target.peek().state === 'ready'
-    if (!same) target.value = { state: 'loading' }
-    this.seen.set(target, key)
-    const go = () =>
-      run({ signal: ac.signal }).then(
-        (value) => {
-          if (!ac.signal.aborted) target.value = { state: 'ready', value }
-        },
-        (error: unknown) => {
-          if (ac.signal.aborted || isAbort(error)) return
-          target.value = {
-            state: 'error',
-            error: error instanceof ApiError ? error : new ApiError('internal', messageOf(error), 0),
-          }
-        },
-      )
-    const timer = delay > 0 ? setTimeout(() => void go(), delay) : undefined
-    if (timer === undefined) void go()
-    return () => {
-      clearTimeout(timer)
-      ac.abort()
-    }
   }
 
   private onEvent(ev: ArborEvent): void {
@@ -323,6 +344,20 @@ export class MapModel {
     this.setMapScope('section')
   }
 
+  // Shows a section in the treemap and pins it.
+  zoomTo(id: string): void {
+    this.zoom.value = id
+    this.pinSection(id)
+  }
+
+  // Pins a file of the zoom section and shows the file scope.
+  pinFile(path: string): void {
+    const f = this.store.focus.peek()
+    if (!f) return
+    this.store.pinMap({ worktree: f.worktree, path, section: this.zoom.peek() })
+    this.setMapScope('file')
+  }
+
   // Flips the open state of a row. wasOpen is the state that the user sees now.
   toggleRow(key: string, wasOpen: boolean): void {
     this.expanded.value = new Map(this.expanded.peek()).set(key, !wasOpen)
@@ -357,10 +392,16 @@ export class MapModel {
     if (!this.store.panels.peek().right) this.store.toggle('right')
   }
 
-  // The top-level section of the focus, for the frame of the treemap.
-  currentCell(): string | undefined {
+  // The cell of the treemap that holds the focus. In a zoomed section, an own file of the section is a cell.
+  cellOf(): string | undefined {
     const show = this.show.value
-    return show.state === 'ready' ? topSection(show.value.sections, this.focusSection.value) : undefined
+    if (show.state !== 'ready') return undefined
+    const zoom = this.zoom.value
+    const section = this.focusSection.value
+    if (zoom === ROOT_ID) return topSection(show.value.sections, section)
+    const path = this.focusPath.value
+    if (section === zoom && path !== undefined) return path
+    return childOn(show.value.sections, zoom, section)
   }
 
   worktreeName(id: string): string {

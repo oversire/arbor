@@ -1,9 +1,10 @@
+import { signal } from '@preact/signals'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../../api/client'
 import type { ArborEvent } from '../../api/types'
 import type { Outline, OutlineRow, Show } from '../../codemap/types'
-import { createStore } from '../../state/store'
-import { MapModel, type MapScope, resolveScope } from './model'
+import { createStore, type Loadable } from '../../state/store'
+import { Fetcher, MapModel, type MapScope, resolveScope } from './model'
 
 const load = (name: string) => {
   const files = import.meta.glob('../../../../codemap/testdata/fixtures/**/*.json', {
@@ -298,5 +299,64 @@ describe('expand rows', () => {
     expect(env.map.expanded.value.get('k')).toBe(false)
     env.map.toggleRow('k', false)
     expect(env.map.expanded.value.get('k')).toBe(true)
+  })
+})
+
+describe('zoom', () => {
+  it('zooms to a section, pins it and sets the scope section', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    expect(env.map.zoom.value).toBe('Events')
+    expect(env.store.pin.value).toEqual({ worktree: 'sample', section: 'Events' })
+    expect(env.map.mapScope.value).toBe('section')
+  })
+
+  it('pins a file of the zoom section with the scope file', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events/Retention')
+    env.map.pinFile(FILE)
+    expect(env.store.focus.value).toMatchObject({
+      worktree: 'sample',
+      path: FILE,
+      section: 'Events/Retention',
+    })
+    expect(env.map.mapScope.value).toBe('file')
+    expect(env.map.effectiveScope.value).toBe('file')
+  })
+
+  it('gives the cell of the focus at each zoom', async () => {
+    await openFile(40)
+    expect(env.map.cellOf()).toBe('Events')
+    env.map.zoom.value = 'Events'
+    expect(env.map.cellOf()).toBe('Events/Retention')
+    env.map.zoom.value = 'Events/Retention'
+    expect(env.map.cellOf()).toBe(FILE)
+    env.map.zoom.value = 'Store'
+    expect(env.map.cellOf()).toBeUndefined()
+  })
+
+  it('goes back to the root when the worktree changes', async () => {
+    await openFile(40)
+    env.map.zoomTo('Store')
+    env.store.pinMap({ worktree: 'other', section: 'S' })
+    expect(env.map.zoom.value).toBe('.')
+  })
+})
+
+describe('Fetcher', () => {
+  it('keeps the old data while the same key loads again', async () => {
+    const f = new Fetcher()
+    const target = signal<Loadable<number>>({ state: 'idle' })
+    f.into(target, 'k', async () => 1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(target.value).toEqual({ state: 'ready', value: 1 })
+    let done: (v: number) => void = () => {}
+    f.into(target, 'k', () => new Promise<number>((r) => (done = r)))
+    expect(target.value).toEqual({ state: 'ready', value: 1 })
+    done(2)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(target.value).toEqual({ state: 'ready', value: 2 })
+    f.into(target, 'other', () => new Promise<number>(() => {}))
+    expect(target.value.state).toBe('loading')
   })
 })

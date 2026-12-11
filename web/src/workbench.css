@@ -1116,7 +1116,7 @@ kbd {
   flex: none;
 }
 .mtm {
-  height: 104px;
+  height: var(--tmh, 104px);
   margin: 0 10px 8px;
   flex: none;
 }
@@ -1162,6 +1162,55 @@ kbd {
   stroke-width: 1;
   opacity: 0.35;
 }
+.tmc.nm .bg {
+  stroke-dasharray: 3 2;
+}
+.tmc.dim {
+  opacity: 0.35;
+}
+.tmc.hl .bg {
+  stroke: var(--blu);
+  stroke-width: 2;
+}
+.tmc .pill rect {
+  stroke: none;
+}
+.tmc .pill text,
+.tmc text.more {
+  font: 10.5px var(--mono);
+}
+.tmc text.more {
+  fill: var(--mute);
+}
+.pill.s-new rect {
+  fill: var(--add);
+}
+.tmc .pill.s-new text {
+  fill: #fff;
+  font-weight: 700;
+}
+.pill.s-changed rect {
+  fill: var(--org);
+}
+.tmc .pill.s-changed text {
+  fill: #10172a;
+}
+.pill.s-removed rect {
+  fill: var(--ver);
+}
+.tmc .pill.s-removed text {
+  fill: #fff;
+  font-weight: 700;
+}
+.pill.s-same rect {
+  fill: var(--panel);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+.tmc .pill.s-same text {
+  fill: var(--ink);
+}
+
 .mbody {
   flex: 1;
   overflow: auto;
@@ -1288,6 +1337,219 @@ kbd {
   font-size: 12px;
   color: var(--mute);
   padding: 0 0 8px 26px;
+}
+
+/* code map marks */
+.mbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px 4px;
+  font-size: 12.5px;
+  flex: none;
+}
+.mon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mmw {
+  position: relative;
+}
+.mmenu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  width: 300px;
+  max-width: 80vw;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  padding: 4px 0 8px;
+}
+.mmenu .mseg {
+  padding: 6px 10px;
+}
+.mmenu fieldset:not(.mseg) {
+  border: 0;
+  border-top: 1px solid var(--soft);
+  margin: 4px 0 0;
+  padding: 4px 10px 0;
+}
+.mmenu legend {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mute);
+  padding: 4px 0 2px;
+}
+.mmk {
+  display: grid;
+  grid-template-columns: auto 44px 1fr auto;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  font-size: 12.5px;
+}
+.mmk b {
+  font: 600 11.5px var(--mono);
+}
+.mmt {
+  color: var(--mute);
+}
+.mmc {
+  font: 12px var(--mono);
+  color: var(--mute);
+}
+.mkcs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 0;
+  border: 0;
+  padding: 0 10px 6px;
+  flex: none;
+}
+.mkc {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 0 8px;
+  min-height: 22px;
+  font: 11.5px var(--mono);
+}
+.mkc[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.mcb {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--blu);
+  cursor: pointer;
+}
+.mcb:hover {
+  text-decoration: underline;
+}
+.mcb[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.touch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: none;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.touch:hover {
+  background: var(--soft);
+}
+.touch[aria-pressed="true"] {
+  border-color: var(--blu);
+  background: var(--soft);
+}
+.touch .tk {
+  font: 600 11.5px var(--mono);
+  min-width: 36px;
+}
+.touch .tn {
+  flex: 1;
+  font-family: var(--mono);
+}
+.touch .op,
+.fxc .op {
+  font: 11.5px var(--mono);
+  color: var(--mute);
+}
+.sg {
+  font: 700 13px var(--mono);
+}
+.sg.s-new {
+  color: var(--add);
+}
+.sg.s-changed {
+  color: var(--mod);
+}
+.sg.s-removed {
+  color: var(--ver);
+}
+.tfiles {
+  margin: 2px 0 6px 48px;
+  padding: 0;
+  list-style: none;
+  font: 12px var(--mono);
+  color: var(--mute);
+}
+.mkps {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.mkp {
+  font: 11px / 16px var(--mono);
+  border-radius: 3px;
+  padding: 0 5px;
+  border: 1px solid var(--ink);
+  background: var(--panel);
+}
+.mkp.s-new,
+.fxc.s-new b {
+  background: var(--add);
+  color: #fff;
+  font-weight: 700;
+  border-color: var(--add);
+}
+.mkp.s-changed,
+.fxc.s-changed b {
+  background: var(--org);
+  color: #10172a;
+  border-color: var(--org);
+}
+.mkp.s-removed,
+.fxc.s-removed b {
+  background: var(--ver);
+  color: #fff;
+  font-weight: 700;
+  border-color: var(--ver);
+}
+.fxc.s-new b,
+.fxc.s-changed b,
+.fxc.s-removed b {
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.fmr {
+  padding: 0 0 4px;
+}
+.fmr.c .mgo {
+  background: var(--magsoft);
+}
+.sqlx {
+  margin: 2px 6px 6px;
+  padding: 4px 8px;
+  font: 12px / 1.45 var(--mono);
+  white-space: pre-wrap;
+  background: var(--soft);
+  border-left: 3px solid var(--add);
+  border-radius: 4px;
+}
+.sqlx.s-changed {
+  border-left-color: var(--org);
 }
 
 /* edit mode */

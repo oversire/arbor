@@ -1,8 +1,14 @@
 import type { JSX } from 'preact'
+import { ROOT_ID } from '../../codemap/sections'
+import type { Marks } from '../../codemap/types'
 import type { Loadable } from '../../state/store'
 import { useServices } from '../../workbench/registry'
+import { FileMarks } from './FileMarks'
 import { ImpactBody } from './ImpactBody'
+import type { EffectiveScope } from './model'
 import { OutlineBody } from './OutlineBody'
+import { RootMarks } from './RootMarks'
+import { TouchesBody } from './TouchesBody'
 
 // The message for a load that is not ready: an error with a retry button, or a loading line.
 export function waiting(l: Loadable<unknown>, retry: () => void, loading: string): JSX.Element {
@@ -25,10 +31,21 @@ export function waiting(l: Loadable<unknown>, retry: () => void, loading: string
   )
 }
 
+// The marks part above the body, for the scope that is shown.
+function marksPart(scope: EffectiveScope, section: string | undefined, m: Marks): JSX.Element | null {
+  if (scope === 'change') return <TouchesBody marks={m} />
+  if (scope === 'file') return <FileMarks marks={m} />
+  if (scope !== 'section') return null
+  return section === ROOT_ID ? <RootMarks marks={m} /> : <TouchesBody marks={m} />
+}
+
 // The part below the treemap, for the scope that is shown.
 export function MapBody(): JSX.Element {
-  const { map, explorer, store } = useServices()
+  const { map, marks, explorer, store } = useServices()
   const scope = map.effectiveScope.value
+  const detail = marks.detail.value
+  const top =
+    marks.on.value && detail.state === 'ready' ? marksPart(scope, map.focusSection.value, detail.value) : null
   const retry = () => map.reload()
   let body: JSX.Element
   if (scope === 'change') {
@@ -51,5 +68,10 @@ export function MapBody(): JSX.Element {
         waiting(outline, retry, 'Loading.')
       )
   }
-  return <div class="mbody">{body}</div>
+  return (
+    <div class="mbody">
+      {top}
+      {body}
+    </div>
+  )
 }

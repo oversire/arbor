@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { folderSection, ROOT_FILES, SECTION_COLORS, sectionColor, topSection, treemapItems } from './sections'
+import {
+  childOn,
+  folderSection,
+  ROOT_FILES,
+  SECTION_COLORS,
+  sectionColor,
+  sectionPath,
+  topSection,
+  treemapItems,
+} from './sections'
 import type { ShowSection } from './types'
 
 function sec(id: string, parent: string, lines: number, changed = 0): ShowSection {
@@ -41,6 +50,20 @@ describe('sections', () => {
     expect(topSection(sections, '.')).toBe('.')
     expect(topSection(sections, 'none')).toBeUndefined()
     expect(topSection(sections, undefined)).toBeUndefined()
+  })
+
+  it('finds the child of a zoom section on the path to a section', () => {
+    expect(childOn(sections, 'internal', 'internal/ops')).toBe('internal/ops')
+    expect(childOn(sections, '.', 'internal/ops')).toBe('internal')
+    expect(childOn(sections, 'internal', 'internal')).toBe('internal')
+    expect(childOn(sections, 'internal', 'cmd')).toBeUndefined()
+    expect(childOn(sections, 'internal', undefined)).toBeUndefined()
+  })
+
+  it('gives the path from the root to a section', () => {
+    expect(sectionPath(sections, 'internal/ops').map((s) => s.id)).toEqual(['.', 'internal', 'internal/ops'])
+    expect(sectionPath(sections, '.').map((s) => s.id)).toEqual(['.'])
+    expect(sectionPath(sections, 'none')).toEqual([])
   })
 
   it('finds the folder section of a file', () => {

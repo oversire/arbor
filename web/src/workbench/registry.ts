@@ -8,6 +8,7 @@ import type { EditorExtension } from '../editors/extensions'
 import type { CleanModel } from '../state/clean'
 import type { EditModel } from '../state/edit'
 import type { Store, Target } from '../state/store'
+import type { MarksModel } from '../views/codemap/marksModel'
 import type { MapModel } from '../views/codemap/model'
 import type { ExplorerModel } from '../views/explorerModel'
 import type { NotesModel } from '../views/notes'
@@ -109,6 +110,7 @@ export type Services = {
   active: ActiveEditor
   notes: NotesModel
   map: MapModel
+  marks: MarksModel
   edit: EditModel
   clean: CleanModel
 }
