@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals'
 import type { ApiClient } from '../api/client'
 import type { Catalog } from '../api/types'
 import { rank, rankCommands } from '../commands/commands'
-import type { Store } from '../state/store'
+import { isFileTarget, type Store } from '../state/store'
 import type { Registry } from './registry'
 
 export type PaletteItem = {
@@ -74,7 +74,7 @@ export class PaletteModel {
   // The worktree that the quick open lists: the one of the active tab, else the root of a repo.
   private worktree(): string | undefined {
     const tab = this.store.activeTab.peek()
-    if (tab && tab.target.kind !== 'clean') return tab.target.worktree
+    if (tab && isFileTarget(tab.target)) return tab.target.worktree
     return this.store.root.peek()?.kind === 'repo' ? '.' : undefined
   }
 

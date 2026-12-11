@@ -4,7 +4,7 @@ import type { ArborEvent } from '../../api/types'
 import { childOn, folderSection, ROOT_ID, topSection } from '../../codemap/sections'
 import { displayName, symbolAt } from '../../codemap/symbols'
 import type { CodeSymbol, Impact, Outline, OutlineRow, Show } from '../../codemap/types'
-import type { Loadable, MapFocus, Store } from '../../state/store'
+import type { Loadable, MapFocus, Store, Target } from '../../state/store'
 import type { ExplorerModel } from '../explorerModel'
 
 export type MapScope = 'auto' | 'symbol' | 'file' | 'section' | 'change'
@@ -12,6 +12,10 @@ export type EffectiveScope = Exclude<MapScope, 'auto'>
 export type IndexState = 'none' | 'indexing' | 'indexed' | 'folders' | 'error'
 
 export const SCOPES: readonly MapScope[] = ['auto', 'symbol', 'file', 'section', 'change']
+
+// The page tabs of the map. They have no file, so the worktree and the path are fixed names.
+export const FLOW_TARGET: Target = { kind: 'flow', worktree: '.', path: 'flow-map' }
+export const MAP_TARGET: Target = { kind: 'map', worktree: '.', path: 'code-map' }
 
 const SCOPE_KEY = 'arbor.mapScope'
 const DEBOUNCE_MS = 120
@@ -128,13 +132,13 @@ export class MapModel {
     this.storage = deps.storage
     this.loads = this.tick
     this.mapScope = signal(loadScope(deps.storage))
-    const only = (t = store.activeTab.value) =>
+    const only = (t = store.fileTab.value) =>
       t && t.target.kind === 'code' && !t.target.ref && t.target.path ? t.target : undefined
     this.fileWorktree = computed(() => only()?.worktree ?? '')
     this.filePath = computed(() => only()?.path ?? '')
     this.cursorSymbol = computed(() => {
       const fs = this.fileSymbols.value
-      const line = store.cursor.value?.line
+      const line = store.cursor.value?.line ?? store.fileTab.value?.target.line
       if (fs.state !== 'ready' || line === undefined) return undefined
       return symbolAt(
         (fs.value.symbols ?? []).filter((s) => s.file === this.filePath.value),
@@ -390,6 +394,27 @@ export class MapModel {
   reveal(): void {
     this.store.rightView.value = 'codemap'
     if (!this.store.panels.peek().right) this.store.toggle('right')
+  }
+
+  // Opens the flow map or the code map in an editor tab.
+  openTab(kind: 'flow' | 'map'): void {
+    this.store.open(kind === 'flow' ? FLOW_TARGET : MAP_TARGET)
+  }
+
+  // The name of what the map shows: the file, the section, the change, or the worktree at the root.
+  scopeName(): string {
+    const worktree = this.focusWorktree.value
+    if (worktree === undefined) return 'no file'
+    const scope = this.effectiveScope.value
+    if (scope === 'change') return 'Change'
+    const path = this.focusPath.value
+    if ((scope === 'file' || scope === 'symbol') && path !== undefined)
+      return path.split('/').filter(Boolean).pop() ?? path
+    const section = this.focusSection.value
+    if (section === undefined || section === ROOT_ID) return this.worktreeName(worktree)
+    const show = this.show.value
+    const own = show.state === 'ready' ? show.value.sections.find((s) => s.id === section) : undefined
+    return own?.name ?? section
   }
 
   // The cell of the treemap that holds the focus. In a zoomed section, an own file of the section is a cell.

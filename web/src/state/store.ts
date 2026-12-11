@@ -50,6 +50,14 @@ export function tabId(t: Target): TabId {
   return `${t.kind}|${t.worktree}|${t.ref ?? ''}|${t.path}`
 }
 
+// The titles of the page tabs: tabs with no file.
+const PAGE_TITLES: Record<string, string> = { clean: 'Clean up', flow: 'Flows', map: 'Code map' }
+
+// A file tab shows a file. The other tabs are pages: clean up, flow map, code map.
+export function isFileTarget(t: Target | undefined): boolean {
+  return t?.kind === 'code' || t?.kind === 'diff'
+}
+
 function baseName(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
 }
@@ -95,7 +103,10 @@ export class Store {
   readonly symbolId = signal<string | undefined>(undefined)
   readonly message = signal('')
   readonly activeTab: ReadonlySignal<Tab | undefined>
+  // The active tab when it is a file tab, else the last active file tab that is open. A page tab keeps the map focus.
+  readonly fileTab: ReadonlySignal<Tab | undefined>
   readonly focus: ReadonlySignal<MapFocus | undefined>
+  private readonly lastFile = signal<TabId | undefined>(undefined)
   private readonly stop: () => void
   private closeGuard: (id: TabId) => boolean = () => true
 
@@ -104,6 +115,11 @@ export class Store {
     this.sizes = signal(load(storage, SIZES_KEY, isSizes, {}))
     this.panels = signal(load(storage, PANELS_KEY, isPanels, DEFAULT_PANELS))
     this.activeTab = computed(() => this.tabs.value.find((t) => t.id === this.active.value))
+    this.fileTab = computed(() => {
+      const tab = this.activeTab.value
+      if (tab && isFileTarget(tab.target)) return tab
+      return this.tabs.value.find((t) => t.id === this.lastFile.value)
+    })
     this.focus = computed(() => (this.follow.value ? fromCursor(this) : this.pin.value))
     this.stop = effect(() => {
       const sizes = JSON.stringify(this.sizes.value)
@@ -134,7 +150,7 @@ export class Store {
       this.activate(id)
       return
     }
-    const title = t.kind === 'clean' ? 'Clean up' : baseName(t.path)
+    const title = PAGE_TITLES[t.kind] ?? baseName(t.path)
     const tab: Tab = { id, target: t, title, preview }
     const at = preview ? tabs.findIndex((x) => x.preview) : -1
     if (at >= 0) this.tabs.value = tabs.map((x, i) => (i === at ? tab : x))
@@ -156,8 +172,15 @@ export class Store {
     this.tabs.value = rest
     if (this.active.peek() !== id) return
     const next = rest[i] ?? rest[i - 1]
+    const file = this.fileTab.peek()?.id
     this.active.value = next?.id
+    if (next && isFileTarget(next.target)) this.lastFile.value = next.id
     this.cursor.value = lineCursor(next)
+    if (this.fileTab.peek()?.id !== file) this.clearSymbol()
+  }
+
+  // The symbol of the map focus. It stays while the file of the focus stays.
+  private clearSymbol(): void {
     this.symbol.value = undefined
     this.symbolId.value = undefined
   }
@@ -172,11 +195,9 @@ export class Store {
     }
     const tab = tabs.find((x) => x.id === id)
     if (!tab) return
-    if (prev !== id) {
-      this.symbol.value = undefined
-      this.symbolId.value = undefined
-    }
+    if (isFileTarget(tab.target) && this.fileTab.peek()?.id !== id) this.clearSymbol()
     this.active.value = id
+    if (isFileTarget(tab.target)) this.lastFile.value = id
     this.cursor.value = lineCursor(tab)
   }
 
@@ -245,10 +266,10 @@ export function createStore(deps: { storage: Storage }): Store {
 }
 
 export function fromCursor(s: Store): MapFocus | undefined {
-  const tab = s.activeTab.value
-  if (!tab || tab.target.kind === 'clean') return undefined
+  const tab = s.fileTab.value
+  if (!tab) return undefined
   const focus: MapFocus = { worktree: tab.target.worktree, path: tab.target.path }
-  const line = s.cursor.value?.line ?? tab.target.line
+  const line = tab === s.activeTab.value ? (s.cursor.value?.line ?? tab.target.line) : tab.target.line
   if (line !== undefined) focus.line = line
   const symbol = s.symbolId.value
   if (symbol !== undefined) focus.symbol = symbol

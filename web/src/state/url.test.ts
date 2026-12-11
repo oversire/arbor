@@ -81,6 +81,16 @@ describe('url', () => {
     expect(fromUrl('?scope=nope', '').scope).toBeUndefined()
   })
 
+  it.each(['flow', 'map'])('opens the page tab %s again', (kind) => {
+    const target: Target = { kind, worktree: '.', path: `${kind}-page` }
+    const url = toUrl(stateOf('folder', target))
+    expect(fromUrl(url.slice(url.indexOf('?')), '').target).toEqual(target)
+  })
+
+  it('gives code for an unknown kind', () => {
+    expect(fromUrl('?wt=w&f=a.go&kind=nope', '').target?.kind).toBe('code')
+  })
+
   it('keeps unknown keys', () => {
     const url = toUrl(stateOf('folder'), '?map=abc&scope=worktrees&x=1')
     expect(url).toBe('/?scope=folder&map=abc&x=1')

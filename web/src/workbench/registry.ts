@@ -31,6 +31,8 @@ export interface EditorKind {
   title: string
   canOpen(t: Target): boolean
   component: ComponentType<{ target: Target }>
+  // The live title of the tab. A page tab uses it.
+  label?(t: Target, sv: Services): string
 }
 
 export interface Command {

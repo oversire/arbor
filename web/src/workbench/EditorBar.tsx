@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import type { EditSession } from '../state/edit'
-import { DEFAULT_DIFF, type DiffSpec, type Tab } from '../state/store'
+import { DEFAULT_DIFF, type DiffSpec, isFileTarget, type Tab } from '../state/store'
 import { Breadcrumb } from './Breadcrumb'
 import { useServices } from './registry'
 
@@ -70,10 +70,10 @@ export function EditorBar(): JSX.Element | null {
   const tab = store.activeTab.value
   if (!tab) return null
   const { target } = tab
-  if (target.kind === 'clean')
+  if (!isFileTarget(target))
     return (
       <div class="xbar">
-        <span class="crumb">Clean up</span>
+        <span class="crumb">{registry.editorFor(target)?.title ?? tab.title}</span>
       </div>
     )
   const diff = target.kind === 'diff'

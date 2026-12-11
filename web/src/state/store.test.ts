@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createStore, type Target } from './store'
+import { createStore, isFileTarget, type Target } from './store'
 
 function memory(init: Record<string, string> = {}): Storage {
   const data = new Map(Object.entries(init))
@@ -111,6 +111,59 @@ describe('Store focus', () => {
     expect(s.focus.value).toEqual({ worktree: 'x', symbol: 'Run' })
     s.setFollow(true)
     expect(s.focus.value?.worktree).toBe('w')
+  })
+})
+
+describe('Store page tabs', () => {
+  const flow: Target = { kind: 'flow', worktree: '.', path: 'flow-map' }
+  const map: Target = { kind: 'map', worktree: '.', path: 'code-map' }
+
+  it('opens one tab for each page, with its title', () => {
+    const s = createStore({ storage: memory() })
+    s.open(flow)
+    s.open(map)
+    s.open(flow)
+    expect(s.tabs.value.map((t) => t.title)).toEqual(['Flows', 'Code map'])
+  })
+
+  it('keeps the file tab and the focus while a page tab is active', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', 'w'))
+    s.setCursor({ line: 7, col: 1 })
+    s.symbolId.value = 'p#Run'
+    s.open(flow)
+    expect(s.activeTab.value?.target.kind).toBe('flow')
+    expect(s.fileTab.value?.target.path).toBe('a.go')
+    expect(s.focus.value).toEqual({ worktree: 'w', path: 'a.go', line: 7, symbol: 'p#Run' })
+    s.activate(s.tabs.value[0]?.id ?? '')
+    expect(s.focus.value).toEqual({ worktree: 'w', path: 'a.go', line: 7, symbol: 'p#Run' })
+  })
+
+  it('clears the symbol when another file tab becomes active', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', 'w'))
+    s.symbolId.value = 'p#Run'
+    s.open(flow)
+    s.open(code('b.go', 'w'))
+    expect(s.symbolId.value).toBeUndefined()
+    expect(s.fileTab.value?.target.path).toBe('b.go')
+  })
+
+  it('loses the file tab when the file closes while a page tab is active', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go', 'w'))
+    s.open(flow)
+    s.close(s.tabs.value[0]?.id ?? '')
+    expect(s.activeTab.value?.target.kind).toBe('flow')
+    expect(s.fileTab.value).toBeUndefined()
+    expect(s.focus.value).toBeUndefined()
+  })
+
+  it('tells a file target from a page target', () => {
+    expect(
+      ['code', 'diff', 'clean', 'flow', 'map'].map((kind) => isFileTarget({ ...code('a'), kind })),
+    ).toEqual([true, true, false, false, false])
+    expect(isFileTarget(undefined)).toBe(false)
   })
 })
 

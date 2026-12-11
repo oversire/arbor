@@ -2,7 +2,7 @@ import { computed, effect, type ReadonlySignal, signal } from '@preact/signals'
 import { type ApiClient, ApiError } from '../api/client'
 import type { OpInputs } from '../api/ops.gen'
 import type { ArborEvent, Branch, Snapshot, Tree, TreeEntry, Worktree } from '../api/types'
-import type { Loadable, Root, Scope, Store, Target } from '../state/store'
+import { isFileTarget, type Loadable, type Root, type Scope, type Store, type Target } from '../state/store'
 
 export type NodeKind = 'dir' | 'file' | 'symlink' | 'repo' | 'worktree' | 'group' | 'branch'
 
@@ -322,7 +322,7 @@ export class ExplorerModel {
       for (const r of this.rows.value)
         if (r.expanded && r.node.worktree && !r.node.ref) ids.add(r.node.worktree)
       const tab = this.store.activeTab.value
-      if (tab && tab.target.kind !== 'clean') ids.add(tab.target.worktree)
+      if (tab && isFileTarget(tab.target)) ids.add(tab.target.worktree)
       return [...ids].sort()
     })
     const stops = [

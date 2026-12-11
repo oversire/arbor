@@ -4,7 +4,7 @@ import { ApiClient } from '../../api/client'
 import type { ArborEvent } from '../../api/types'
 import type { Outline, OutlineRow, Show } from '../../codemap/types'
 import { createStore, type Loadable } from '../../state/store'
-import { Fetcher, MapModel, type MapScope, resolveScope } from './model'
+import { Fetcher, FLOW_TARGET, MapModel, type MapScope, resolveScope } from './model'
 
 const load = (name: string) => {
   const files = import.meta.glob('../../../../codemap/testdata/fixtures/**/*.json', {
@@ -340,6 +340,40 @@ describe('zoom', () => {
     env.map.zoomTo('Store')
     env.store.pinMap({ worktree: 'other', section: 'S' })
     expect(env.map.zoom.value).toBe('.')
+  })
+})
+
+describe('page tabs', () => {
+  it('opens the flow map tab', () => {
+    env.map.openTab('flow')
+    expect(env.store.activeTab.value?.target).toEqual(FLOW_TARGET)
+    expect(env.store.activeTab.value?.title).toBe('Flows')
+  })
+
+  it('keeps the focus and makes no request while the flow tab is active', async () => {
+    await openFile(40)
+    const files = () => env.calls.filter((u) => u.searchParams.get('file')).length
+    const before = { files: files(), outline: env.outlineCalls().length, focus: env.store.focus.value }
+    env.map.openTab('flow')
+    await env.flush()
+    expect(files()).toBe(before.files)
+    expect(env.outlineCalls()).toHaveLength(before.outline)
+    expect(env.store.focus.value).toEqual(before.focus)
+    expect(env.map.effectiveScope.value).toBe('symbol')
+    env.store.activate(env.store.fileTab.value?.id ?? '')
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(before.outline)
+  })
+
+  it('names the scope of the map', async () => {
+    await openFile(40)
+    expect(env.map.scopeName()).toBe('retention.go')
+    env.map.pinSection('Events/Retention')
+    expect(env.map.scopeName()).toBe('Retention')
+    env.map.pinSection('.')
+    expect(env.map.scopeName()).toBe('sample')
+    env.map.setMapScope('change')
+    expect(env.map.scopeName()).toBe('Change')
   })
 })
 

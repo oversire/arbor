@@ -1552,6 +1552,166 @@ kbd {
   border-left-color: var(--org);
 }
 
+/* code map tab and flow map tab */
+.mfl {
+  margin-left: auto;
+}
+.cmtab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.cmtools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 10px 0;
+  flex: none;
+}
+.cmap.wide {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.flow {
+  flex: 1;
+  overflow: auto;
+  padding: 10px 16px 16px;
+  min-height: 0;
+}
+.flheads {
+  position: relative;
+  height: 24px;
+}
+.flh {
+  position: absolute;
+  top: 0;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.flcv {
+  position: relative;
+}
+.flcv svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.flc {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 8px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12.5px;
+  overflow: hidden;
+}
+.flc:disabled {
+  cursor: default;
+}
+.flc:hover:not(:disabled) {
+  background: var(--soft);
+}
+.flc[aria-pressed="true"] {
+  outline: 2px solid var(--blu);
+  outline-offset: 1px;
+}
+.flc.s-new {
+  border-left-color: var(--add);
+}
+.flc.s-changed {
+  border-left-color: var(--org);
+  border-left-style: dashed;
+}
+.flc.s-removed {
+  border-left-color: var(--ver);
+  border-left-style: dotted;
+}
+.flc.dim {
+  opacity: 0.35;
+}
+.flt {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fls {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fls .meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fls .op,
+.fls .mkp {
+  flex: none;
+}
+.fls .op {
+  font: 11.5px var(--mono);
+  color: var(--mute);
+}
+.fl {
+  fill: none;
+  stroke-width: 1.75;
+}
+.fl.s-new {
+  stroke: var(--grn);
+}
+.fl.s-changed {
+  stroke: var(--org);
+  stroke-dasharray: 6 4;
+}
+.fl.s-removed {
+  stroke: var(--ver);
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+}
+.fl.s-same {
+  stroke: var(--mute);
+}
+.fl.dim {
+  opacity: 0.2;
+}
+.flmore {
+  margin: 8px 0 0;
+}
+.fllegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 16px 0 0;
+  padding: 8px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--soft);
+  font-size: 12px;
+}
+.fllegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* edit mode */
 .ed.editing {
   outline: 2px solid var(--mag);

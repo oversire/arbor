@@ -2,7 +2,7 @@ import { computed, effect, type ReadonlySignal, signal } from '@preact/signals'
 import { type ApiClient, ApiError } from '../api/client'
 import type { ArborEvent, Note, NoteBook, NoteKind } from '../api/types'
 import type { NotesBridge } from '../editors/notes'
-import { DEFAULT_DIFF, type DiffSpec, type Store } from '../state/store'
+import { DEFAULT_DIFF, type DiffSpec, isFileTarget, type Store } from '../state/store'
 import type { ExplorerModel } from './explorerModel'
 
 export type NoteView = Note & { worktree: string }
@@ -110,7 +110,7 @@ export class NotesModel {
   ) {
     this.worktree = computed(() => {
       const t = this.store.activeTab.value?.target
-      return t?.kind === 'clean' ? undefined : t?.worktree
+      return isFileTarget(t) ? t?.worktree : undefined
     })
     this.grouped = computed(() => {
       const w = this.worktree.value

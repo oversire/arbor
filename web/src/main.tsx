@@ -4,7 +4,9 @@ import { bindKeys, coreCommands } from './commands/commands'
 import { ActiveEditor } from './editors/activeEditor'
 import { cleanPlanKind } from './editors/CleanPlanEditor'
 import { codeKind } from './editors/CodeEditor'
+import { codeMapKind } from './editors/CodeMapEditor'
 import { diffKind } from './editors/DiffEditor'
+import { flowMapKind } from './editors/FlowMapEditor'
 import { notesExtension } from './editors/notes'
 import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
@@ -86,6 +88,8 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditor(codeKind)
   registry.addEditor(diffKind)
   registry.addEditor(cleanPlanKind)
+  registry.addEditor(flowMapKind)
+  registry.addEditor(codeMapKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   applyUrl(store, window)

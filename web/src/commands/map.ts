@@ -46,6 +46,19 @@ export function mapCommands(sv: Services): Command[] {
       run: () => sv.marks.setPreset(preset),
     })),
     {
+      id: 'map.flow',
+      title: 'Code map: open the flow map',
+      op: 'map marks',
+      when: hasFocus,
+      run: () => map.openTab('flow'),
+    },
+    {
+      id: 'map.tab',
+      title: 'Code map: open the code map in a tab',
+      when: hasFocus,
+      run: () => map.openTab('map'),
+    },
+    {
       id: 'map.impact',
       title: 'Show what this worktree changes',
       op: 'map impact',
