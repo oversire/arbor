@@ -17,6 +17,7 @@ import (
 	"github.com/oversire/arbor/codemap"
 	"github.com/oversire/arbor/codemap/dbt"
 	"github.com/oversire/arbor/codemap/polyglot"
+	"github.com/oversire/arbor/codemap/script"
 	"github.com/oversire/arbor/codemap/sqlfront"
 	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
@@ -185,8 +186,16 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		dbtOpts.HomeProfilesDir = filepath.Join(home, ".dbt")
 	}
 	dbtFront := dbt.New(dbtOpts)
+	jsCat, err := script.EmbeddedCatalog("js")
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
+	js, err := script.NewJavaScript(jsCat)
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
 	a.maps = codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
-		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql}, Queries: sql,
+		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js}, Queries: sql,
 	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
 	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
 		a.reg.Add(op)

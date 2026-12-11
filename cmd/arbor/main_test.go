@@ -447,6 +447,25 @@ func TestMapBuiltPublishes(t *testing.T) {
 	}
 }
 
+// TestNoGrammarRegistry checks that the binary links only the grammars that it uses, not the registry of all grammars.
+func TestNoGrammarRegistry(t *testing.T) {
+	t.Parallel()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "github.com/odvcencio/gotreesitter/grammars"
+	allowed := []string{"javascript", "typescript", "tsx", "python", "runtime", "grammar_blobs", "internal/pythonruntime"}
+	for p := range strings.SplitSeq(string(out), "\n") {
+		if p == prefix {
+			t.Errorf("the binary links the grammar registry %s", p)
+		}
+		if rest, ok := strings.CutPrefix(p, prefix+"/"); ok && !slices.Contains(allowed, rest) {
+			t.Errorf("the binary links the grammar %s", p)
+		}
+	}
+}
+
 // opsTable renders one row for each op: command, route, kind and summary.
 func opsTable(a *app) string {
 	var b strings.Builder
