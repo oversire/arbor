@@ -2,6 +2,7 @@
 package corpus
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,11 +24,41 @@ type Spec struct {
 	Seed                              int64
 }
 
+// Repo is one real repo of the benchmarks.
+type Repo struct{ Name, Dir string }
+
 const groupSize = 10 // files in one folder
 
 type gen struct {
 	s   Spec
 	rng *rand.Rand
+}
+
+// Repos lists the repos of listFile that are in the folder ARBOR_BENCH_REPOS, and the paths of ARBOR_BENCH_LOCAL
+// (separated by ":"). A line of listFile is "name url commit". Without both variables it gives none.
+func Repos(listFile string, getenv func(string) string) []Repo {
+	var out []Repo
+	if root := getenv("ARBOR_BENCH_REPOS"); root != "" {
+		if f, err := os.Open(listFile); err == nil {
+			defer f.Close()
+			sc := bufio.NewScanner(f)
+			for sc.Scan() {
+				fields := strings.Fields(sc.Text())
+				if len(fields) < 3 || strings.HasPrefix(fields[0], "#") {
+					continue
+				}
+				if dir := filepath.Join(root, fields[0]); isDir(dir) {
+					out = append(out, Repo{fields[0], dir})
+				}
+			}
+		}
+	}
+	for p := range strings.SplitSeq(getenv("ARBOR_BENCH_LOCAL"), ":") {
+		if p != "" && isDir(p) {
+			out = append(out, Repo{filepath.Base(p), p})
+		}
+	}
+	return out
 }
 
 // Write writes the corpus under dir and gives the sorted slash paths of the source files, relative to dir.
@@ -290,4 +321,9 @@ func put(dir, rel, body string) error {
 		return fmt.Errorf("write corpus: %w", err)
 	}
 	return nil
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }

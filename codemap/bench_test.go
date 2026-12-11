@@ -1,7 +1,6 @@
 package codemap
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io/fs"
@@ -14,9 +13,6 @@ import (
 	"github.com/oversire/arbor/codemap/internal/corpus"
 )
 
-// benchRepo is one real repo of the benchmarks.
-type benchRepo struct{ name, dir string }
-
 // BenchmarkBuildFull times a full index of a tree. The generated trees are Go. The real trees read each blob through git.
 func BenchmarkBuildFull(b *testing.B) {
 	for _, n := range []int{200, 1000} {
@@ -24,13 +20,13 @@ func BenchmarkBuildFull(b *testing.B) {
 			benchFull(b, genTree(b, b.TempDir(), n))
 		})
 	}
-	for _, r := range benchRepos(b) {
-		b.Run("real/"+r.name, func(b *testing.B) {
-			head, err := ExecGit{}.Read(context.Background(), r.dir, "rev-parse", "HEAD")
+	for _, r := range corpus.Repos(filepath.Join("testdata", "bench-repos.txt"), os.Getenv) {
+		b.Run("real/"+r.Name, func(b *testing.B) {
+			head, err := ExecGit{}.Read(context.Background(), r.Dir, "rev-parse", "HEAD")
 			if err != nil {
 				b.Skip("not a git repo:", err)
 			}
-			benchFull(b, NewCommitTree(ExecGit{}, r.dir, strings.TrimSpace(string(head))))
+			benchFull(b, NewCommitTree(ExecGit{}, r.Dir, strings.TrimSpace(string(head))))
 		})
 	}
 }
@@ -105,41 +101,6 @@ func benchGit(b *testing.B, dir string, args ...string) {
 	if _, err := (ExecGit{}).Read(context.Background(), dir, append([]string{"-c", "user.name=bench", "-c", "user.email=bench@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...); err != nil {
 		b.Fatal(err)
 	}
-}
-
-// benchRepos lists the repos of bench-repos.txt that are in ARBOR_BENCH_REPOS, and the paths of ARBOR_BENCH_LOCAL.
-// Without both variables it gives none, and the real/* benchmarks skip.
-func benchRepos(b *testing.B) []benchRepo {
-	b.Helper()
-	var out []benchRepo
-	if root := os.Getenv("ARBOR_BENCH_REPOS"); root != "" {
-		f, err := os.Open(filepath.Join("testdata", "bench-repos.txt"))
-		if err != nil {
-			b.Fatal(err)
-		}
-		defer f.Close()
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			fields := strings.Fields(sc.Text())
-			if len(fields) < 3 || strings.HasPrefix(fields[0], "#") {
-				continue
-			}
-			if dir := filepath.Join(root, fields[0]); isDir(dir) {
-				out = append(out, benchRepo{fields[0], dir})
-			}
-		}
-	}
-	for p := range strings.SplitSeq(os.Getenv("ARBOR_BENCH_LOCAL"), ":") {
-		if p != "" && isDir(p) {
-			out = append(out, benchRepo{filepath.Base(p), p})
-		}
-	}
-	return out
-}
-
-func isDir(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.IsDir()
 }
 
 // genTree writes a Go corpus and gives a DirTree of it.

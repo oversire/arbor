@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,30 @@ import (
 )
 
 var langs = []string{"go", "js", "ts", "tsx", "py", "sql", "dbt"}
+
+func TestCorpusRepos(t *testing.T) {
+	t.Parallel()
+	root, local := t.TempDir(), t.TempDir()
+	for _, d := range []string{"express", "flask"} {
+		if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := filepath.Join(t.TempDir(), "repos.txt")
+	body := "# name url commit\nexpress https://example.com/express.git abc\nflask https://example.com/flask.git def\nmissing https://example.com/m.git 123\nshort line\n"
+	if err := os.WriteFile(list, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"ARBOR_BENCH_REPOS": root, "ARBOR_BENCH_LOCAL": local + "::" + filepath.Join(local, "nope")}
+	got := Repos(list, func(k string) string { return env[k] })
+	want := []Repo{{"express", filepath.Join(root, "express")}, {"flask", filepath.Join(root, "flask")}, {filepath.Base(local), local}}
+	if !slices.Equal(got, want) {
+		t.Errorf("repos = %v, want %v", got, want)
+	}
+	if got := Repos(list, func(string) string { return "" }); len(got) != 0 {
+		t.Errorf("no variables: repos = %v", got)
+	}
+}
 
 func TestCorpusDeterministic(t *testing.T) {
 	t.Parallel()
