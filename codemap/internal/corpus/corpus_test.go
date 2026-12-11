@@ -46,6 +46,24 @@ func TestCorpusDeterministic(t *testing.T) {
 	}
 }
 
+func TestCorpusNoFormatErrors(t *testing.T) {
+	t.Parallel()
+	for _, lang := range langs {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if _, err := Write(dir, Spec{Lang: lang, Files: 30, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 3}); err != nil {
+				t.Fatal(err)
+			}
+			for p, body := range snapshot(t, dir) {
+				if strings.Contains(body, "%!") {
+					t.Errorf("%s has a format error", p)
+				}
+			}
+		})
+	}
+}
+
 func TestCorpusSeedChangesBytes(t *testing.T) {
 	t.Parallel()
 	a, b := t.TempDir(), t.TempDir()

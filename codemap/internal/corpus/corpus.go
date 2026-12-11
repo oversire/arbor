@@ -177,7 +177,9 @@ func (g *gen) scriptFile(f int) (string, string) {
 		fmt.Fprintf(&body, "\nexport async function f%04d_%d%s {\n", f, i, sig)
 		for range g.s.CallsPerFunc {
 			if tf, tj, ok := g.pick(f, i); ok {
-				imp.add(tf, tj)
+				if tf != f {
+					imp.add(tf, tj)
+				}
 				fmt.Fprintf(&body, "  await f%04d_%d(n)\n", tf, tj)
 			}
 		}
@@ -192,9 +194,9 @@ func (g *gen) scriptFile(f int) (string, string) {
 	if g.s.Lang == "tsx" {
 		fmt.Fprintf(&body, "\nexport function C%04d(props: { n: number }) {\n  return <div>{props.n}</div>\n}\n", f)
 	}
-	head, format := "const db = { query: async (q) => q }\n", "import { %s } from './f%[2]04d.js'\n"
+	head, format := "const db = { query: async (q) => q }\n", "import { %s } from './f%04[2]d.js'\n"
 	if ts {
-		head, format = "declare const db: { query(q: string): Promise<unknown> }\n", "import { %s } from './f%[2]04d'\n"
+		head, format = "declare const db: { query(q: string): Promise<unknown> }\n", "import { %s } from './f%04[2]d'\n"
 	}
 	return fmt.Sprintf("%s/f%04d.%s", dirOf(f), f, g.s.Lang), head + imp.lines(format, "f") + body.String()
 }
@@ -206,7 +208,9 @@ func (g *gen) pyFile(f int) (string, string) {
 		fmt.Fprintf(&body, "\n\ndef f%04d_%d(n):\n", f, i)
 		for range g.s.CallsPerFunc {
 			if tf, tj, ok := g.pick(f, i); ok {
-				imp.add(tf, tj)
+				if tf != f {
+					imp.add(tf, tj)
+				}
 				fmt.Fprintf(&body, "    f%04d_%d(n)\n", tf, tj)
 			}
 		}
@@ -218,7 +222,7 @@ func (g *gen) pyFile(f int) (string, string) {
 		}
 		body.WriteString("    return n\n")
 	}
-	return fmt.Sprintf("%s/f%04d.py", dirOf(f), f), "import requests\n\ncur = None\n" + imp.lines("from .f%[2]04d import %[1]s\n", "f") + body.String()
+	return fmt.Sprintf("%s/f%04d.py", dirOf(f), f), "import requests\n\ncur = None\n" + imp.lines("from .f%04[2]d import %[1]s\n", "f") + body.String()
 }
 
 // sqlFile makes one migration-like file: a table, an index and one query for each function.
