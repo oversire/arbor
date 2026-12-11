@@ -67,7 +67,7 @@ function diffOf(q: URLSearchParams, kind: string): DiffSpec | undefined {
   return diff
 }
 
-type UrlWindow = Pick<
+export type UrlWindow = Pick<
   Window,
   | 'location'
   | 'history'
@@ -91,7 +91,7 @@ export function syncUrl(store: Store, win: UrlWindow): () => void {
     frame = 0
     const url = toUrl(store.snapshot(), win.location.search)
     if (url !== win.location.pathname + win.location.search + win.location.hash) {
-      win.history.replaceState(null, '', url)
+      win.history.replaceState(win.history.state, '', url)
     }
   }
   const stop = effect(() => {

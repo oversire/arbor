@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type State, type Target, tabId } from './store'
-import { fromUrl, toUrl } from './url'
+import { createStore, type State, type Target, tabId } from './store'
+import { fromUrl, syncUrl, toUrl, type UrlWindow } from './url'
 
 function stateOf(scope: State['scope'], t?: Target, line?: number): State {
   const s: State = {
@@ -94,5 +94,31 @@ describe('url', () => {
   it('keeps unknown keys', () => {
     const url = toUrl(stateOf('folder'), '?map=abc&scope=worktrees&x=1')
     expect(url).toBe('/?scope=folder&map=abc&x=1')
+  })
+})
+
+describe('syncUrl', () => {
+  it('keeps the history state when it replaces the URL', () => {
+    const states: unknown[] = []
+    const frames: (() => void)[] = []
+    const win = {
+      location: { search: '', pathname: '/', hash: '' },
+      history: {
+        state: { arborMap: 3 },
+        replaceState: (state: unknown) => states.push(state),
+      },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      requestAnimationFrame: (fn: () => void) => frames.push(fn),
+      cancelAnimationFrame: () => undefined,
+    } as unknown as UrlWindow
+    const store = createStore({
+      storage: { getItem: () => null, setItem: () => undefined } as unknown as Storage,
+    })
+    store.open({ kind: 'code', worktree: 'w', path: 'a.go' })
+    const stop = syncUrl(store, win)
+    for (const f of frames.splice(0)) f()
+    stop()
+    expect(states).toEqual([{ arborMap: 3 }])
   })
 })
