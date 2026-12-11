@@ -5,3 +5,7 @@
 /web/dist/*
 !/web/dist/.gitkeep
 .DS_Store
+/codemap/internal/spike/**/target/
+/codemap/internal/spike/**/*.gz
+/codemap/internal/spike/**/*.dylib
+/codemap/internal/spike/**/*.so
