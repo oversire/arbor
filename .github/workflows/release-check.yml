@@ -102,7 +102,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go -C codemap test ./polyglot/... ./sqlfront/...
+      - run: go -C codemap test ./polyglot/... ./sqlfront/... ./dbt/...
         env:
           CGO_ENABLED: "0"
           ARBOR_REQUIRE_POLYGLOT: "1"

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/codemap/dbt"
 	"github.com/oversire/arbor/codemap/polyglot"
 	"github.com/oversire/arbor/codemap/sqlfront"
 	"github.com/oversire/arbor/internal/clean"
@@ -62,7 +63,7 @@ const (
 	defaultDepth = 4
 	gitLimit     = 8
 	hubInterval  = 2 * time.Second
-	// sqlCacheLimit is the size limit of the disk cache of the SQL analysis.
+	// sqlCacheLimit is the size limit of the disk cache of the SQL analysis and the dbt macros.
 	sqlCacheLimit = 200 << 20
 )
 
@@ -177,9 +178,15 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.CleanOps(planner) {
 		a.reg.Add(op)
 	}
-	sql := sqlfront.New(sqlfront.Options{Lib: a.lib, Cache: codemap.NewDiskCache(h.CacheDir(), sqlCacheLimit)})
+	cache := codemap.NewDiskCache(h.CacheDir(), sqlCacheLimit)
+	sql := sqlfront.New(sqlfront.Options{Lib: a.lib, Cache: cache})
+	dbtOpts := dbt.Options{Cache: cache, EnvProfilesDir: getenv("DBT_PROFILES_DIR")}
+	if home := getenv("HOME"); home != "" {
+		dbtOpts.HomeProfilesDir = filepath.Join(home, ".dbt")
+	}
+	dbtFront := dbt.New(dbtOpts)
 	a.maps = codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
-		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), sql}, Queries: sql,
+		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql}, Queries: sql,
 	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
 	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
