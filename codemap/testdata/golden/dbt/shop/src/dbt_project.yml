@@ -1,0 +1,13 @@
+name: shop
+version: '1.0'
+profile: shop
+model-paths: [models]
+macro-paths: [macros]
+seed-paths: [seeds]
+vars:
+  start_date: '2024-01-01'
+models:
+  shop:
+    +materialized: view
+    marts:
+      +materialized: table

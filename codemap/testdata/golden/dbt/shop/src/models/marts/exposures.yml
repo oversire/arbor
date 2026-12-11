@@ -1,0 +1,12 @@
+version: 2
+
+exposures:
+  - name: weekly_report
+    type: dashboard
+    url: https://example.com/weekly
+    owner:
+      name: Shop
+      email: shop@example.com
+    depends_on:
+      - ref('customer_orders')
+      - source('raw', 'orders')

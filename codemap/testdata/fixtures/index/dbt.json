@@ -1,0 +1,532 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-10T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "dbt",
+      "version": 1,
+      "dialect": "generic",
+      "dialect_from": "default"
+    }
+  ],
+  "files": [
+    {
+      "path": "analyses/top_customers.sql",
+      "lang": "sql",
+      "lines": 1,
+      "bytes": 73,
+      "hash": "c8d4bd2de666c4019c4763974169453c6c127950",
+      "section": "analyses"
+    },
+    {
+      "path": "dbt_project.yml",
+      "lang": "yaml",
+      "lines": 13,
+      "bytes": 215,
+      "hash": "25ce57291d8d23e43bcef6bb2e856bd9afc5b642",
+      "section": "."
+    },
+    {
+      "path": "macros/cents_to_dollars.sql",
+      "lang": "sql",
+      "lines": 7,
+      "bytes": 151,
+      "hash": "f7f99f9512e5e2d18dcc96374861e12198a9052f",
+      "section": "macros"
+    },
+    {
+      "path": "models/marts/customer_orders.sql",
+      "lang": "sql",
+      "lines": 4,
+      "bytes": 203,
+      "hash": "df30e54ca993e57e1604d43cfc9a62031ba92f66",
+      "section": "models/marts"
+    },
+    {
+      "path": "models/marts/exposures.yml",
+      "lang": "yaml",
+      "lines": 12,
+      "bytes": 240,
+      "hash": "71d879a2b56ed409025ed8f635a58d25b13cb70f",
+      "section": "models/marts"
+    },
+    {
+      "path": "models/marts/order_sizes.sql",
+      "lang": "sql",
+      "lines": 2,
+      "bytes": 116,
+      "hash": "3ba33ff246c8a3f263f78833764891a57468f7ec",
+      "section": "models/marts"
+    },
+    {
+      "path": "models/marts/orders_daily.sql",
+      "lang": "sql",
+      "lines": 13,
+      "bytes": 439,
+      "hash": "5e21fc19d0fc5f4a48d7e52d6af40764f2ac9657",
+      "section": "models/marts"
+    },
+    {
+      "path": "models/staging/sources.yml",
+      "lang": "yaml",
+      "lines": 7,
+      "bytes": 92,
+      "hash": "40acabe74363e29cd782e432dc13ba89ca2e16bd",
+      "section": "models/staging"
+    },
+    {
+      "path": "models/staging/stg_customers.sql",
+      "lang": "sql",
+      "lines": 2,
+      "bytes": 108,
+      "hash": "6efce30fdf0ed9f7b44efeb581aa0c7b216bbdf5",
+      "section": "models/staging"
+    },
+    {
+      "path": "models/staging/stg_orders.sql",
+      "lang": "sql",
+      "lines": 3,
+      "bytes": 132,
+      "hash": "067f2b6db08082d22694beffb4e74525ebee1c8d",
+      "section": "models/staging"
+    },
+    {
+      "path": "seeds/countries.csv",
+      "lang": "other",
+      "lines": 3,
+      "bytes": 38,
+      "hash": "c885706d8b3b8e2acf5bdb490ee2ce9d1f33e01f",
+      "section": "seeds"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 11,
+      "lines": 67,
+      "symbols": 11
+    },
+    {
+      "id": "analyses",
+      "parent": ".",
+      "name": "analyses",
+      "files": 1,
+      "lines": 1,
+      "symbols": 0
+    },
+    {
+      "id": "macros",
+      "parent": ".",
+      "name": "macros",
+      "files": 1,
+      "lines": 7,
+      "symbols": 2
+    },
+    {
+      "id": "models",
+      "parent": ".",
+      "name": "models",
+      "files": 7,
+      "lines": 43,
+      "symbols": 8
+    },
+    {
+      "id": "models/marts",
+      "parent": "models",
+      "name": "marts",
+      "files": 4,
+      "lines": 31,
+      "symbols": 4
+    },
+    {
+      "id": "models/staging",
+      "parent": "models",
+      "name": "staging",
+      "files": 3,
+      "lines": 12,
+      "symbols": 4
+    },
+    {
+      "id": "seeds",
+      "parent": ".",
+      "name": "seeds",
+      "files": 1,
+      "lines": 3,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "macros/cents_to_dollars.sql#cents_to_dollars",
+      "kind": "macro",
+      "name": "cents_to_dollars",
+      "file": "macros/cents_to_dollars.sql",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "macro cents_to_dollars(col)",
+      "section": "macros",
+      "exported": false,
+      "hash": "45c4f773a9485339"
+    },
+    {
+      "id": "macros/cents_to_dollars.sql#to_cents",
+      "kind": "macro",
+      "name": "to_cents",
+      "file": "macros/cents_to_dollars.sql",
+      "lines": [
+        5,
+        7
+      ],
+      "signature": "macro to_cents(col)",
+      "section": "macros",
+      "exported": false,
+      "hash": "660142bc64043840"
+    },
+    {
+      "id": "models/marts/customer_orders.sql#customer_orders",
+      "kind": "model",
+      "name": "customer_orders",
+      "file": "models/marts/customer_orders.sql",
+      "lines": [
+        1,
+        4
+      ],
+      "signature": "model customer_orders",
+      "section": "models/marts",
+      "exported": false,
+      "hash": "50a7e1b9ab5f11c6",
+      "facts": [
+        {
+          "kind": "mat",
+          "value": "table",
+          "line": 1,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "models/marts/exposures.yml#exposure:weekly_report",
+      "kind": "exposure",
+      "name": "weekly_report",
+      "file": "models/marts/exposures.yml",
+      "lines": [
+        4,
+        4
+      ],
+      "signature": "exposure weekly_report",
+      "section": "models/marts",
+      "exported": false,
+      "hash": "bbaad110e3f052a1"
+    },
+    {
+      "id": "models/marts/order_sizes.sql#order_sizes",
+      "kind": "model",
+      "name": "order_sizes",
+      "file": "models/marts/order_sizes.sql",
+      "lines": [
+        1,
+        2
+      ],
+      "signature": "model order_sizes",
+      "section": "models/marts",
+      "exported": false,
+      "hash": "0628d1c08dcccf39",
+      "facts": [
+        {
+          "kind": "mat",
+          "value": "table",
+          "line": 1,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "models/marts/orders_daily.sql#orders_daily",
+      "kind": "model",
+      "name": "orders_daily",
+      "file": "models/marts/orders_daily.sql",
+      "lines": [
+        1,
+        13
+      ],
+      "signature": "model orders_daily",
+      "section": "models/marts",
+      "exported": false,
+      "hash": "6f6d3589501dc749",
+      "facts": [
+        {
+          "kind": "mat",
+          "value": "incremental",
+          "line": 1,
+          "src": "static"
+        },
+        {
+          "kind": "jinja",
+          "value": "for status in ['paid', 'refunded']",
+          "line": 5,
+          "src": "static"
+        },
+        {
+          "kind": "incr",
+          "value": "is_incremental()",
+          "detail": "where created_at > (select max(day) from {{ this }})",
+          "line": 10,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "models/staging/sources.yml#source:raw.customers",
+      "kind": "source",
+      "name": "raw.customers",
+      "file": "models/staging/sources.yml",
+      "lines": [
+        7,
+        7
+      ],
+      "signature": "source raw.customers",
+      "section": "models/staging",
+      "exported": false,
+      "hash": "66c8f79b49b180bc"
+    },
+    {
+      "id": "models/staging/sources.yml#source:raw.orders",
+      "kind": "source",
+      "name": "raw.orders",
+      "file": "models/staging/sources.yml",
+      "lines": [
+        6,
+        6
+      ],
+      "signature": "source raw.orders",
+      "section": "models/staging",
+      "exported": false,
+      "hash": "cf0518b5dae8690d"
+    },
+    {
+      "id": "models/staging/stg_customers.sql#stg_customers",
+      "kind": "model",
+      "name": "stg_customers",
+      "file": "models/staging/stg_customers.sql",
+      "lines": [
+        1,
+        2
+      ],
+      "signature": "model stg_customers",
+      "section": "models/staging",
+      "exported": false,
+      "hash": "e48048c891e6c2ac",
+      "facts": [
+        {
+          "kind": "mat",
+          "value": "view",
+          "line": 1,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "models/staging/stg_orders.sql#stg_orders",
+      "kind": "model",
+      "name": "stg_orders",
+      "file": "models/staging/stg_orders.sql",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "model stg_orders",
+      "section": "models/staging",
+      "exported": false,
+      "hash": "8156ef91f214cbf5",
+      "facts": [
+        {
+          "kind": "mat",
+          "value": "view",
+          "line": 1,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "seeds/countries.csv#countries",
+      "kind": "seed",
+      "name": "countries",
+      "file": "seeds/countries.csv",
+      "lines": [
+        1,
+        3
+      ],
+      "signature": "seed countries",
+      "section": "seeds",
+      "exported": false,
+      "hash": "a77cd56a12089b7d"
+    }
+  ],
+  "calls": [
+    {
+      "from": "macros/cents_to_dollars.sql#to_cents",
+      "to": "macros/cents_to_dollars.sql#cents_to_dollars",
+      "line": 6,
+      "count": 1,
+      "via": "macro"
+    },
+    {
+      "from": "models/marts/customer_orders.sql#customer_orders",
+      "to": "models/staging/stg_customers.sql#stg_customers",
+      "line": 2,
+      "count": 1,
+      "via": "ref"
+    },
+    {
+      "from": "models/marts/customer_orders.sql#customer_orders",
+      "to": "models/staging/stg_orders.sql#stg_orders",
+      "line": 3,
+      "count": 1,
+      "via": "ref"
+    },
+    {
+      "from": "models/marts/customer_orders.sql#customer_orders",
+      "to": "seeds/countries.csv#countries",
+      "line": 4,
+      "count": 1,
+      "via": "ref"
+    },
+    {
+      "from": "models/marts/exposures.yml#exposure:weekly_report",
+      "to": "models/marts/customer_orders.sql#customer_orders",
+      "line": 11,
+      "count": 1,
+      "via": "ref"
+    },
+    {
+      "from": "models/marts/exposures.yml#exposure:weekly_report",
+      "to": "models/staging/sources.yml#source:raw.orders",
+      "line": 12,
+      "count": 1,
+      "via": "source"
+    },
+    {
+      "from": "models/marts/order_sizes.sql#order_sizes",
+      "to": "models/staging/stg_orders.sql#stg_orders",
+      "line": 1,
+      "count": 2,
+      "via": "ref",
+      "conf": "name"
+    },
+    {
+      "from": "models/marts/orders_daily.sql#orders_daily",
+      "to": "models/staging/stg_orders.sql#stg_orders",
+      "line": 9,
+      "count": 1,
+      "via": "ref"
+    },
+    {
+      "from": "models/staging/stg_customers.sql#stg_customers",
+      "to": "macros/cents_to_dollars.sql#cents_to_dollars",
+      "line": 1,
+      "count": 1,
+      "via": "macro"
+    },
+    {
+      "from": "models/staging/stg_customers.sql#stg_customers",
+      "to": "models/staging/sources.yml#source:raw.customers",
+      "line": 2,
+      "count": 1,
+      "via": "source"
+    },
+    {
+      "from": "models/staging/stg_orders.sql#stg_orders",
+      "to": "models/staging/sources.yml#source:raw.orders",
+      "line": 2,
+      "count": 1,
+      "via": "source"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": "models/marts/exposures.yml#exposure:weekly_report",
+      "kind": "exposure",
+      "route": "https://example.com/weekly",
+      "file": "models/marts/exposures.yml",
+      "line": 4
+    }
+  ],
+  "tables": [
+    {
+      "name": "countries",
+      "kind": "seed",
+      "file": "seeds/countries.csv",
+      "line": 1,
+      "symbol": "seeds/countries.csv#countries"
+    },
+    {
+      "name": "customer_orders",
+      "kind": "model",
+      "file": "models/marts/customer_orders.sql",
+      "line": 1,
+      "symbol": "models/marts/customer_orders.sql#customer_orders",
+      "mat": "table"
+    },
+    {
+      "name": "order_sizes",
+      "kind": "model",
+      "file": "models/marts/order_sizes.sql",
+      "line": 1,
+      "symbol": "models/marts/order_sizes.sql#order_sizes",
+      "mat": "table"
+    },
+    {
+      "name": "orders_daily",
+      "kind": "model",
+      "file": "models/marts/orders_daily.sql",
+      "line": 1,
+      "symbol": "models/marts/orders_daily.sql#orders_daily",
+      "mat": "incremental"
+    },
+    {
+      "name": "raw.customers",
+      "kind": "source",
+      "file": "models/staging/sources.yml",
+      "line": 7,
+      "symbol": "models/staging/sources.yml#source:raw.customers"
+    },
+    {
+      "name": "raw.orders",
+      "kind": "source",
+      "file": "models/staging/sources.yml",
+      "line": 6,
+      "symbol": "models/staging/sources.yml#source:raw.orders"
+    },
+    {
+      "name": "stg_customers",
+      "kind": "model",
+      "file": "models/staging/stg_customers.sql",
+      "line": 1,
+      "symbol": "models/staging/stg_customers.sql#stg_customers",
+      "mat": "view"
+    },
+    {
+      "name": "stg_orders",
+      "kind": "model",
+      "file": "models/staging/stg_orders.sql",
+      "line": 1,
+      "symbol": "models/staging/stg_orders.sql#stg_orders",
+      "mat": "view"
+    }
+  ],
+  "errors": [
+    {
+      "file": "models/marts/order_sizes.sql",
+      "line": 1,
+      "message": "render: needs a database (run_query, statement or adapter)"
+    }
+  ]
+}
+
