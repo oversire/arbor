@@ -98,6 +98,27 @@ func (c *CommitTree) Read(ctx context.Context, path string) ([]byte, error) {
 	return b, nil
 }
 
+// ReadOutside reads a file of the worktree folder, for example a file that git ignores.
+// A missing file, or a path that leaves the folder, gives ErrNotFound.
+func (c *CommitTree) ReadOutside(ctx context.Context, path string) ([]byte, error) {
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", c.dir, err)
+	}
+	defer root.Close()
+	return readIn(ctx, root, path)
+}
+
+// ListOutside lists the files under dir in the worktree folder, with a stamp of the size and the time as Hash.
+func (c *CommitTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, error) {
+	root, err := os.OpenRoot(c.dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", c.dir, err)
+	}
+	defer root.Close()
+	return listIn(ctx, root, dir)
+}
+
 func (c *CommitTree) list(ctx context.Context) ([]TreeFile, error) {
 	if c.files != nil {
 		return c.files, nil
@@ -156,25 +177,12 @@ func (d *DirTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, erro
 
 func (d *DirTree) Close() error { return d.root.Close() }
 
-// ReadOutside reads a file of the worktree folder, for example a file that git ignores.
-// A missing file, or a path that leaves the folder, gives ErrNotFound.
-func (c *CommitTree) ReadOutside(ctx context.Context, path string) ([]byte, error) {
-	root, err := os.OpenRoot(c.dir)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", c.dir, err)
-	}
-	defer root.Close()
-	return readIn(ctx, root, path)
-}
-
-// ListOutside lists the files under dir in the worktree folder, with a stamp of the size and the time as Hash.
-func (c *CommitTree) ListOutside(ctx context.Context, dir string) ([]TreeFile, error) {
-	root, err := os.OpenRoot(c.dir)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", c.dir, err)
-	}
-	defer root.Close()
-	return listIn(ctx, root, dir)
+// BlobHash gives the git blob SHA-1 of b, the same value as git hash-object.
+func BlobHash(b []byte) string {
+	h := sha1.New() //nolint:gosec // git names blobs by SHA-1
+	fmt.Fprintf(h, "blob %d\x00", len(b))
+	h.Write(b)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // readIn reads path in root. A missing file, or a path that leaves root, gives ErrNotFound.
@@ -229,12 +237,4 @@ func listIn(ctx context.Context, root *os.Root, dir string) ([]TreeFile, error) 
 	}
 	slices.SortFunc(out, func(a, b TreeFile) int { return strings.Compare(a.Path, b.Path) })
 	return out, nil
-}
-
-// BlobHash gives the git blob SHA-1 of b, the same value as git hash-object.
-func BlobHash(b []byte) string {
-	h := sha1.New() //nolint:gosec // git names blobs by SHA-1
-	fmt.Fprintf(h, "blob %d\x00", len(b))
-	h.Write(b)
-	return hex.EncodeToString(h.Sum(nil))
 }
