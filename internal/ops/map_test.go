@@ -114,7 +114,7 @@ func TestMapOps(t *testing.T) {
 	t.Run("marks of the root and of a file", func(t *testing.T) {
 		out, _ := mustMap(t, ops, "map marks", g1)
 		root := out.(MapMarksResult)
-		if root.Focus != (codemap.Focus{Kind: codemap.FocusSection, ID: "."}) || len(root.Kinds) != 13 || root.Worktree != ".wt/g1/solo" {
+		if root.Focus != (codemap.Focus{Kind: codemap.FocusSection, ID: "."}) || len(root.Kinds) != 14 || root.Worktree != ".wt/g1/solo" {
 			t.Errorf("root marks = %+v", root.Marks)
 		}
 		file, _ := mustMap(t, ops, "map marks", map[string]any{"worktree": ".wt/g1/solo", "file": "a/a.go"})
