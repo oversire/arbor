@@ -1,0 +1,8 @@
+# name url sha langs
+# Pinned heads, read by scripts/bench-repos.sh.
+express https://github.com/expressjs/express.git 43fca52d28a422c8be48fd489cbd4f2d6152bab6 js
+excalidraw https://github.com/excalidraw/excalidraw.git 02fbf77ded170d9405ca7c4b94f30c4652d8278a ts,tsx
+commerce https://github.com/vercel/commerce.git f7521d57d29f0eb3d23c1399cf9bb299d61fcd21 ts,tsx
+flask https://github.com/pallets/flask.git 49943b5a94413a530761350f04e896f76e8d620e py
+full-stack-fastapi-template https://github.com/fastapi/full-stack-fastapi-template.git a79cf1cd4c4b3884b24a9361844726736ae423fb py,ts,tsx
+jaffle-shop https://github.com/dbt-labs/jaffle-shop.git 5beb145b00f5465ec759cfcdd9745e858818cf95 dbt,sql
