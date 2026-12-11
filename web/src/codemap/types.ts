@@ -49,6 +49,7 @@ export type Call = {
   line: number
   count: number
   via: string
+  conf?: string
 }
 
 export type FileEntry = {

@@ -78,7 +78,7 @@
       "required": ["id", "kind", "name", "file", "lines", "signature", "section", "exported", "hash"],
       "properties": {
         "id": { "$ref": "#/$defs/SymbolID" },
-        "kind": { "type": "string", "description": "func, method, type for Go. script for a .sql file. Later front ends add more kinds." },
+        "kind": { "type": "string", "description": "func, method, type for Go. script for a .sql file. model, source, exposure, macro and seed for dbt. Later front ends add more kinds." },
         "name": { "type": "string" },
         "recv": { "type": "string" },
         "file": { "type": "string" },
@@ -112,7 +112,8 @@
         "to": { "$ref": "#/$defs/SymbolID" },
         "line": { "type": "integer", "minimum": 0, "description": "The first call line. 0 for an impl edge." },
         "count": { "type": "integer", "minimum": 1 },
-        "via": { "type": "string", "description": "static, interface, impl. Later front ends add more kinds." }
+        "via": { "type": "string", "description": "static, interface, impl. ref, source and macro for dbt. Later front ends add more kinds." },
+        "conf": { "type": "string", "description": "Empty for an exact edge, name for a match by name only." }
       }
     },
     "Fact": {
@@ -120,7 +121,7 @@
       "additionalProperties": true,
       "required": ["kind", "value", "line", "src"],
       "properties": {
-        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. The query facts are join, scan, star and sort. net comes from Go indexer 1 only. A later kind keeps schema 2." },
+        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. The query facts are join, scan, star and sort. dbt adds mat (the materialization), incr (an is_incremental block) and jinja (a Jinja for). net comes from Go indexer 1 only. A later kind keeps schema 2." },
         "value": { "type": "string" },
         "detail": { "type": "string" },
         "line": { "type": "integer", "minimum": 0 },
@@ -151,7 +152,7 @@
       "required": ["name", "kind", "file", "line"],
       "properties": {
         "name": { "type": "string" },
-        "kind": { "type": "string", "description": "table, view, model. Later front ends add more kinds." },
+        "kind": { "type": "string", "description": "table, view, model, source, seed. Later front ends add more kinds." },
         "file": { "type": "string" },
         "line": { "type": "integer", "minimum": 0 },
         "symbol": { "$ref": "#/$defs/SymbolID" },

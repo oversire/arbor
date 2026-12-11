@@ -113,6 +113,15 @@
       "removed": 0,
       "state": "same"
     }
+,
+    {
+      "kind": "mat",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    }
   ],
   "cells": [
     {

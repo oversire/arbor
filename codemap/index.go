@@ -90,12 +90,14 @@ type Symbol struct {
 	Facts     []Fact   `json:"facts,omitempty"`
 }
 
+// Call is an edge from one symbol to another. Conf is "" for an exact edge and "name" for a match by name only.
 type Call struct {
 	From  string `json:"from"`
 	To    string `json:"to"`
 	Line  int    `json:"line"`
 	Count int    `json:"count"`
 	Via   string `json:"via"`
+	Conf  string `json:"conf,omitempty"`
 }
 
 // Fact is a cost fact of a function: I/O, a loop call, a wait, concurrency or CPU work.

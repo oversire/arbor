@@ -24,7 +24,7 @@
         "symbols": { "type": "array", "items": { "$ref": "#/$defs/SymbolMarks" }, "description": "The functions of a file focus with marks, by line. Empty for a section focus." }
       }
     },
-    "MarkKind": { "type": "string", "description": "sql, file, in, out, exe, loop, wait, conc, cpu, join, scan, star, sort. Later front ends add more kinds." },
+    "MarkKind": { "type": "string", "description": "sql, file, in, out, exe, loop, wait, conc, cpu, join, scan, star, sort, mat. Later front ends add more kinds." },
     "MarkState": { "enum": ["new", "changed", "removed", "same"] },
     "MarkCount": {
       "type": "object",
@@ -45,7 +45,7 @@
       "required": ["kind", "fact", "value", "line", "state"],
       "properties": {
         "kind": { "$ref": "#/$defs/MarkKind" },
-        "fact": { "type": "string", "description": "The fact kind: db, disk, in, out, proc, loop, wait, conc, cpu or net." },
+        "fact": { "type": "string", "description": "The fact kind: db, disk, in, out, proc, loop, wait, conc, cpu, net, the query kinds, mat or jinja." },
         "value": { "type": "string" },
         "detail": { "type": "string" },
         "base": { "type": "string", "description": "The detail in the base, for a changed mark." },

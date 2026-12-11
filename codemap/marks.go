@@ -143,6 +143,7 @@ const (
 	MarkScan = "scan"
 	MarkStar = "star"
 	MarkSort = "sort"
+	MarkMat  = "mat"
 
 	StateNew     = "new"
 	StateChanged = "changed"
@@ -154,6 +155,7 @@ const (
 )
 
 // MarkKindOf gives the mark kind of a fact, or "". net comes from Go indexer 1 only and gives out.
+// A Jinja for (jinja) gives loop. incr gives "": it is a fact only.
 func MarkKindOf(f Fact) string {
 	switch f.Kind {
 	case "db":
@@ -166,7 +168,9 @@ func MarkKindOf(f Fact) string {
 		return MarkOut
 	case "proc":
 		return MarkExe
-	case MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort:
+	case "jinja":
+		return MarkLoop
+	case MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort, MarkMat:
 		return f.Kind
 	}
 	return ""
@@ -323,7 +327,7 @@ func (m *marker) place(s Symbol, marks []Mark) symMarks {
 }
 
 // symbolMarks gives the marks of the facts of one function. A loop fact gives a LOOP mark only when its callee
-// reaches I/O. An I/O fact in a loop body gives one more LOOP mark.
+// reaches I/O. A jinja fact gives a LOOP mark with no reach. An I/O fact in a loop body gives one more LOOP mark.
 func (m *marker) symbolMarks(ix *Index, s Symbol) []Mark {
 	var out []Mark
 	for _, f := range s.Facts {
@@ -331,7 +335,9 @@ func (m *marker) symbolMarks(ix *Index, s Symbol) []Mark {
 		switch kind {
 		case "":
 		case MarkLoop:
-			if r := m.reaches(ix, f.Value); len(r) > 0 {
+			if f.Kind != "loop" {
+				out = append(out, Mark{Kind: MarkLoop, Fact: f.Kind, Value: f.Value, Detail: f.Detail, Line: f.Line})
+			} else if r := m.reaches(ix, f.Value); len(r) > 0 {
 				out = append(out, Mark{Kind: MarkLoop, Fact: f.Kind, Value: f.Value, Line: f.Line, Reach: r})
 			}
 		default:
@@ -745,7 +751,7 @@ func isIOKind(k string) bool {
 
 // markKinds gives the mark kinds in the fixed order.
 func markKinds() []string {
-	return []string{MarkSQL, MarkFile, MarkIn, MarkOut, MarkExe, MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort}
+	return []string{MarkSQL, MarkFile, MarkIn, MarkOut, MarkExe, MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort, MarkMat}
 }
 
 func sortedKeys(set map[string]bool) []string {

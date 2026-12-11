@@ -13,6 +13,7 @@ func TestMarkKindOf(t *testing.T) {
 	tests := []struct{ fact, want string }{
 		{"db", MarkSQL}, {"disk", MarkFile}, {"in", MarkIn}, {"out", MarkOut}, {"net", MarkOut}, {"proc", MarkExe},
 		{"loop", MarkLoop}, {"wait", MarkWait}, {"conc", MarkConc}, {"cpu", MarkCPU}, {"later", ""}, {"", ""},
+		{"mat", MarkMat}, {"jinja", MarkLoop}, {"incr", ""},
 	}
 	for _, tc := range tests {
 		if got := MarkKindOf(Fact{Kind: tc.fact}); got != tc.want {
@@ -359,6 +360,39 @@ func TestMarkKindsQuery(t *testing.T) {
 	}
 	if len(out.Edges) != 0 {
 		t.Errorf("edges = %q, want none", edgeTexts(out.Edges))
+	}
+}
+
+func TestMarksJinjaLoop(t *testing.T) {
+	t.Parallel()
+	model := fn("m/a.sql#a", "m/a.sql",
+		Fact{Kind: "mat", Value: "incremental", Line: 1, Src: "static"},
+		Fact{Kind: "incr", Value: "is_incremental", Detail: "where x > 1", Line: 3, Src: "static"},
+		Fact{Kind: "jinja", Value: "for c in cols", Line: 5, Src: "static"},
+		Fact{Kind: "loop", Value: "m/a.sql#b", Line: 6, Src: "static"},
+	)
+	model.Kind = "model"
+	callee := fn("m/a.sql#b", "m/a.sql", Fact{Kind: "db", Value: "SELECT t", Line: 1, Src: "static"})
+	head := marksIndex(model, callee)
+	out, err := MarksOf(&WorktreeIndex{Index: head, Base: head}, nil, Focus{Kind: FocusFile, ID: "m/a.sql"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range out.Symbols {
+		if s.ID != model.ID {
+			continue
+		}
+		for _, mk := range s.Marks {
+			got = append(got, mk.Kind+" "+mk.Fact+" "+mk.Value+" "+strings.Join(mk.Reach, ","))
+		}
+	}
+	want := []string{"mat mat incremental ", "loop jinja for c in cols ", "loop loop m/a.sql#b sql"}
+	if !slices.Equal(got, want) {
+		t.Errorf("marks = %q, want %q", got, want)
+	}
+	if FactOp(Fact{Kind: "mat", Value: "table"}) != "" {
+		t.Error("FactOp(mat) is not empty")
 	}
 }
 

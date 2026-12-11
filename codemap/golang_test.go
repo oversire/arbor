@@ -91,13 +91,13 @@ func TestGoIndexerCalls(t *testing.T) {
 	t.Parallel()
 	part := samplePart(t)
 	want := []Call{
-		{"cmd#RunServe", "events#Retention.Loop", 19, 1, "static"},
-		{"cmd#RunServe", "lib#List.Add", 18, 1, "static"},
-		{"events#Retention.Loop", "events#Retention.Run", 29, 1, "static"},
-		{"events#Retention.Run", "store#Appender.Append", 43, 1, "interface"},
-		{"events#Retention.Twice", "events#Retention.walk", 48, 2, "static"},
-		{"events#Retention.walk", "events#Retention.walk", 55, 1, "static"},
-		{".#main", "cmd#RunServe", 6, 1, "static"},
+		{"cmd#RunServe", "events#Retention.Loop", 19, 1, "static", ""},
+		{"cmd#RunServe", "lib#List.Add", 18, 1, "static", ""},
+		{"events#Retention.Loop", "events#Retention.Run", 29, 1, "static", ""},
+		{"events#Retention.Run", "store#Appender.Append", 43, 1, "interface", ""},
+		{"events#Retention.Twice", "events#Retention.walk", 48, 2, "static", ""},
+		{"events#Retention.walk", "events#Retention.walk", 55, 1, "static", ""},
+		{".#main", "cmd#RunServe", 6, 1, "static", ""},
 	}
 	for _, w := range want {
 		if !slices.Contains(part.Calls, w) {
