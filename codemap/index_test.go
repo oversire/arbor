@@ -271,21 +271,75 @@ func TestClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ix.Symbols[1].Facts[0].Cols = []string{"t.a"}
 	c := ix.Clone()
 	if !reflect.DeepEqual(ix.Symbols, c.Symbols) || !reflect.DeepEqual(ix.Calls, c.Calls) {
 		t.Fatal("clone differs")
 	}
+	c.Symbols[1].Facts[0].Cols[0] = "changed"
 	c.Symbols[1].Facts[0].Value = "changed"
 	c.Symbols[1].Tests[0] = "changed"
 	c.Symbols[3].Methods[0] = "changed"
 	c.Files[0].Path = "changed"
 	c.Calls[0].Count = 9
-	if ix.Symbols[1].Facts[0].Value == "changed" || ix.Symbols[1].Tests[0] == "changed" ||
+	if ix.Symbols[1].Facts[0].Value == "changed" || ix.Symbols[1].Facts[0].Cols[0] == "changed" || ix.Symbols[1].Tests[0] == "changed" ||
 		ix.Symbols[3].Methods[0] == "changed" || ix.Files[0].Path == "changed" || ix.Calls[0].Count == 9 {
 		t.Error("the clone shares data with the original")
 	}
 	if got := c.Callers("store#Appender.Append"); len(got) != 1 || got[0].Count != 9 {
 		t.Errorf("the clone lookups do not use the clone data: %+v", got)
+	}
+}
+
+func TestSortFacts(t *testing.T) {
+	t.Parallel()
+	join := func(line int, cols ...string) Fact {
+		return Fact{Kind: "join", Value: "orders", Line: line, Src: "static", Cols: cols}
+	}
+	scan := Fact{Kind: "scan", Value: "users", Line: 1, Src: "static", Flags: []string{"fn-on-filter"}}
+	in := []Fact{join(2, "orders.id"), scan, join(2, "orders.id"), join(2, "orders.uid"), {Kind: "scan", Value: "users", Line: 1, Src: "static"}, scan}
+	got := sortFacts(in)
+	want := []Fact{scan, {Kind: "scan", Value: "users", Line: 1, Src: "static"}, scan, join(2, "orders.id"), join(2, "orders.uid")}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sortFacts =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestTableKey(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		`"Sales"."Orders"`: "orders", "`orders`": "orders", "[dbo].[Orders]": "orders", "db.s.T": "t",
+		`"a.b"`: "a.b", "users": "users", "": "",
+	}
+	for in, want := range tests {
+		if got := TableKey(in); got != want {
+			t.Errorf("TableKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestIndexTable(t *testing.T) {
+	t.Parallel()
+	ix := &Index{Tables: []Table{
+		{Name: "orders", File: "002.sql", Line: 1, Indexes: []TableIndex{{Name: "orders_uid", Columns: []string{"uid"}, File: "002.sql", Line: 1}}},
+		{Name: `"Sales"."Orders"`, Kind: "table", File: "001.sql", Line: 3, Symbol: "001.sql#001", Columns: []string{"id", "uid"},
+			Indexes: []TableIndex{{Name: "primary", Columns: []string{"id"}, Unique: true, File: "001.sql", Line: 3}}},
+		{Name: "Orders", Kind: "view", File: "003.sql", Line: 1, Columns: []string{"uid", "total"}},
+		{Name: "users", Kind: "table", File: "001.sql", Line: 9},
+	}}
+	got, ok := ix.Table("ORDERS")
+	want := Table{
+		Name: `"Sales"."Orders"`, Kind: "table", File: "001.sql", Line: 3, Symbol: "001.sql#001", Columns: []string{"id", "uid", "total"},
+		Indexes: []TableIndex{
+			{Name: "orders_uid", Columns: []string{"uid"}, File: "002.sql", Line: 1},
+			{Name: "primary", Columns: []string{"id"}, Unique: true, File: "001.sql", Line: 3},
+		},
+	}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("Table = %+v, %v\nwant %+v", got, ok, want)
+	}
+	if _, ok := ix.Table("nope"); ok {
+		t.Error("an unknown table gives true")
 	}
 }
 

@@ -22,6 +22,7 @@ type Builder struct {
 	now     func() time.Time
 	workers int
 	parts   *partCache
+	queries QueryAnalyzer
 }
 
 // BuilderOptions configures a Builder.
@@ -30,6 +31,7 @@ type BuilderOptions struct {
 	Frontends []Frontend       // in claim order: the first claim wins
 	Workers   int              // the size of the pool; 0 gives runtime.GOMAXPROCS(0)
 	PartCache int              // the cap of the Part LRU; 0 gives 4096; a negative value turns it off
+	Queries   QueryAnalyzer    // the analyzer of the Queries of the Parts; nil gives no query facts
 }
 
 // claimed is the claim of one front end. files is the list that the front end saw.
@@ -82,7 +84,7 @@ var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.\
 
 // NewBuilder keeps the front ends in their order. A second front end with the same Lang is ignored.
 func NewBuilder(o BuilderOptions) *Builder {
-	b := &Builder{now: o.Now, workers: o.Workers}
+	b := &Builder{now: o.Now, workers: o.Workers, queries: o.Queries}
 	if b.now == nil {
 		b.now = time.Now
 	}
@@ -142,9 +144,12 @@ func (b *Builder) Full(ctx context.Context, t Tree, commit, root string) (*Index
 	}
 	ix := &Index{
 		Schema: SchemaVersion, Kind: "commit", Commit: commit, Lens: lens.Name(), CreatedAt: b.now().UTC(),
-		Indexers: indexersOf(claims), Symbols: part.Symbols, Calls: part.Calls, Errors: part.Errors,
-		Entries: part.Entries, Tables: part.Tables,
+		Symbols: part.Symbols, Calls: part.Calls, Errors: part.Errors, Entries: part.Entries, Tables: part.Tables,
 	}
+	if err := b.analyzeQueries(ctx, ix, part.Queries); err != nil {
+		return nil, err
+	}
+	ix.Indexers = b.indexersOf(claims)
 	ix.Sections, ix.Files = lens.Assign(described)
 	b.finish(ix)
 	if err := ix.Validate(); err != nil {
@@ -181,10 +186,14 @@ func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Ch
 	if err := b.overlayFiles(ctx, ix, t, all, paths); err != nil {
 		return nil, err
 	}
-	if err := b.overlayUnits(ctx, ix, t, old, cur, b.changedUnits(old, cur, paths)); err != nil {
+	queries, err := b.overlayUnits(ctx, ix, t, old, cur, b.changedUnits(old, cur, paths))
+	if err != nil {
 		return nil, err
 	}
-	ix.Indexers = indexersOf(cur)
+	if err := b.analyzeQueries(ctx, ix, queries); err != nil {
+		return nil, err
+	}
+	ix.Indexers = b.indexersOf(cur)
 	lens, err := LensFor(ctx, t, root)
 	if err != nil {
 		return nil, err
@@ -200,7 +209,8 @@ func (b *Builder) Overlay(ctx context.Context, base *Index, t Tree, changes []Ch
 
 // Fresh tells whether a stored index is current for the front ends of the builder. It has no tree, so it asks
 // Owns with the file list of the index. A front end that owns files needs an IndexerInfo of its version or newer,
-// and of its catalog version or newer. An IndexerInfo of an unknown lang does not make the index stale.
+// and of its catalog version or newer. With an analyzer, a front end that makes queries needs the same Analyzer
+// value. An IndexerInfo of an unknown lang does not make the index stale.
 func (b *Builder) Fresh(ix *Index) bool {
 	files := treeFiles(ix.Files)
 	for _, f := range b.fronts {
@@ -212,6 +222,9 @@ func (b *Builder) Fresh(ix *Index) bool {
 			return false
 		}
 		if cv, ok := f.(CatalogVersioned); ok && ix.Indexers[i].Catalog < cv.CatalogVersion() {
+			return false
+		}
+		if b.queries != nil && makesQueries(f) && ix.Indexers[i].Analyzer != b.queries.Analyzer() {
 			return false
 		}
 	}
@@ -311,8 +324,110 @@ send:
 		out.Errors = append(out.Errors, p.Errors...)
 		out.Entries = append(out.Entries, p.Entries...)
 		out.Tables = append(out.Tables, p.Tables...)
+		out.Queries = append(out.Queries, p.Queries...)
 	}
 	return out, nil
+}
+
+// analyzeQueries adds the facts of the queries to their symbols and the tables to ix. It merges in query order,
+// so the pool size does not change the bytes. A query of an unknown symbol is dropped. Only ctx gives an error.
+func (b *Builder) analyzeQueries(ctx context.Context, ix *Index, queries []Query) error {
+	if b.queries == nil || len(queries) == 0 {
+		return nil
+	}
+	queries = slices.Clone(queries)
+	slices.SortFunc(queries, cmpQuery)
+	results, err := b.runQueries(ctx, queries)
+	if err != nil {
+		return err
+	}
+	bySymbol := make(map[string]int, len(ix.Symbols))
+	for i, s := range ix.Symbols {
+		bySymbol[s.ID] = i
+	}
+	changed := map[int]bool{}
+	for i, q := range queries {
+		si, ok := bySymbol[q.Symbol]
+		if !ok {
+			continue
+		}
+		if len(results[i].facts) > 0 {
+			ix.Symbols[si].Facts = append(ix.Symbols[si].Facts, results[i].facts...)
+			changed[si] = true
+		}
+		ix.Tables = append(ix.Tables, results[i].tables...)
+	}
+	for si := range changed {
+		ix.Symbols[si].Facts = sortFacts(ix.Symbols[si].Facts)
+	}
+	return nil
+}
+
+// queryResult is the output of the analyzer for one query.
+type queryResult struct {
+	facts  []Fact
+	tables []Table
+}
+
+// runQueries runs the analyzer on each query in a bounded pool. Each result goes to the slot of its query.
+// The first error stops the pool.
+func (b *Builder) runQueries(ctx context.Context, queries []Query) ([]queryResult, error) {
+	results := make([]queryResult, len(queries))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+	)
+	next := make(chan int)
+	for range min(b.workers, len(queries)) {
+		wg.Go(func() {
+			for i := range next {
+				facts, tables, err := b.queries.Analyze(ctx, queries[i])
+				if err != nil {
+					mu.Lock()
+					first = cmp.Or(first, err)
+					mu.Unlock()
+					cancel()
+					continue
+				}
+				results[i] = queryResult{facts, tables}
+			}
+		})
+	}
+send:
+	for i := range queries {
+		select {
+		case next <- i:
+		case <-ctx.Done():
+			break send
+		}
+	}
+	close(next)
+	wg.Wait()
+	if first != nil {
+		return nil, fmt.Errorf("analyze queries: %w", first)
+	}
+	return results, ctx.Err()
+}
+
+// cmpQuery orders queries by symbol, line and text. The other fields break a tie.
+func cmpQuery(a, b Query) int {
+	loop := func(q Query) int {
+		if q.InLoop {
+			return 1
+		}
+		return 0
+	}
+	return cmp.Or(strings.Compare(a.Symbol, b.Symbol), cmp.Compare(a.Line, b.Line), strings.Compare(a.Text, b.Text),
+		strings.Compare(a.File, b.File), strings.Compare(a.Dialect, b.Dialect), cmp.Compare(loop(a), loop(b)))
+}
+
+// makesQueries tells whether the Parts of a front end can hold Queries.
+func makesQueries(f Frontend) bool {
+	qs, ok := f.(QuerySource)
+	return ok && qs.MakesQueries()
 }
 
 // jobs splits the units of one front end into jobs. A unit with a Key goes alone, with its cache key.
@@ -391,8 +506,8 @@ func (b *Builder) changedUnits(old, cur []claimed, paths map[string]bool) map[st
 }
 
 // overlayUnits drops the data of the files of the stale units in the old claims, then indexes the stale units
-// that are in the new claims.
-func (b *Builder) overlayUnits(ctx context.Context, ix *Index, t Tree, old, cur []claimed, stale map[string]map[string]bool) error {
+// that are in the new claims. It gives the queries of the new Parts.
+func (b *Builder) overlayUnits(ctx context.Context, ix *Index, t Tree, old, cur []claimed, stale map[string]map[string]bool) ([]Query, error) {
 	files := map[string]bool{}
 	for _, c := range old {
 		for p, id := range c.unitOf {
@@ -420,14 +535,14 @@ func (b *Builder) overlayUnits(ctx context.Context, ix *Index, t Tree, old, cur 
 	}
 	part, err := b.indexUnits(ctx, t, cur, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ix.Symbols = append(ix.Symbols, part.Symbols...)
 	ix.Calls = append(ix.Calls, part.Calls...)
 	ix.Errors = append(ix.Errors, part.Errors...)
 	ix.Entries = append(ix.Entries, part.Entries...)
 	ix.Tables = append(ix.Tables, part.Tables...)
-	return nil
+	return part.Queries, nil
 }
 
 func (m *memoTree) Read(ctx context.Context, p string) ([]byte, error) {
@@ -510,8 +625,9 @@ func addedOrDeleted(old, cur []claimed, paths map[string]bool) bool {
 	return false
 }
 
-// indexersOf gives one IndexerInfo for each front end with units, sorted by lang.
-func indexersOf(claims []claimed) []IndexerInfo {
+// indexersOf gives one IndexerInfo for each front end with units, sorted by lang. A front end that makes queries
+// gets the Analyzer value of the analyzer. Call it after analyzeQueries: a failed load in this build gives none.
+func (b *Builder) indexersOf(claims []claimed) []IndexerInfo {
 	out := []IndexerInfo{}
 	for _, c := range claims {
 		if len(c.units) == 0 {
@@ -520,6 +636,9 @@ func indexersOf(claims []claimed) []IndexerInfo {
 		info := IndexerInfo{Lang: c.front.Lang(), Version: c.front.Version()}
 		if cv, ok := c.front.(CatalogVersioned); ok {
 			info.Catalog = cv.CatalogVersion()
+		}
+		if b.queries != nil && makesQueries(c.front) {
+			info.Analyzer = b.queries.Analyzer()
 		}
 		out = append(out, info)
 	}

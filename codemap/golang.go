@@ -19,11 +19,12 @@ import (
 	"log/slog"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // GoIndexerVersion is the version of the Go indexer. A stored index with an older version is built again.
-const GoIndexerVersion = 2
+const GoIndexerVersion = 3
 
 // GoIndexer finds the symbols and calls of Go packages. It uses go/parser and go/types only.
 // Imports from inside the repo are checked from the same Tree. Other imports are empty stubs.
@@ -60,6 +61,9 @@ func (g *GoIndexer) Units(_ context.Context, _ Tree, files []TreeFile) ([]Unit, 
 	return units, nil
 }
 
+// MakesQueries is true: a Go Part holds the SQL text of the calls of database/sql.
+func (g *GoIndexer) MakesQueries() bool { return true }
+
 // Global tells whether a change of the file makes all Go packages stale: a go.mod file.
 func (g *GoIndexer) Global(p string) bool {
 	return path.Base(p) == "go.mod"
@@ -82,6 +86,25 @@ func (g *GoIndexer) Index(ctx context.Context, t Tree, all []TreeFile, dirs []st
 		return cmpFileLine(a.File, a.Line, b.File, b.Line)
 	})
 	return part, nil
+}
+
+// SQLFact reads a statement that starts with an SQL keyword. The value is "<VERB> <table>".
+func SQLFact(stmt string) (value, detail string, ok bool) {
+	fields := strings.Fields(stmt)
+	if len(fields) == 0 {
+		return "", "", false
+	}
+	verb := strings.ToUpper(fields[0])
+	switch verb {
+	case "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "WITH", "REPLACE", "PRAGMA", "VACUUM":
+	default:
+		return "", "", false
+	}
+	value = verb
+	if table := sqlTable(verb, fields); table != "" {
+		value += " " + table
+	}
+	return value, limit(strings.Join(fields, " "), 160), true
 }
 
 // goSource tells whether the indexer reads the file: a .go file outside vendor, testdata and hidden folders.
@@ -109,9 +132,19 @@ func cmpFileLine(af string, al int, bf string, bl int) int {
 }
 
 // goModule is a module in the tree. paths holds its module path and the paths that a replace line gives it.
+// dialect is the SQL dialect of the driver that the module requires, when exactly one comes out.
 type goModule struct {
-	dir   string
-	paths []string
+	dir     string
+	paths   []string
+	dialect string
+}
+
+// goModFile is the part of a go.mod file that the indexer reads: the module path, the replace lines that point
+// to a local folder and the required module paths.
+type goModFile struct {
+	name     string
+	reps     map[string]string
+	requires []string
 }
 
 type goFile struct {
@@ -176,12 +209,12 @@ func (r *goRun) loadModules(gomods []string) {
 		if !ok {
 			continue
 		}
-		name, reps := parseGoMod(b)
+		mod := parseGoMod(b)
 		dir := path.Dir(p)
-		if name != "" {
-			r.mods[dir] = &goModule{dir: dir, paths: []string{name}}
+		if mod.name != "" {
+			r.mods[dir] = &goModule{dir: dir, paths: []string{mod.name}, dialect: oneDialect(mod.requires)}
 		}
-		for old, target := range reps {
+		for old, target := range mod.reps {
 			replaces[old] = path.Join(dir, target)
 		}
 	}
@@ -229,28 +262,68 @@ func (r *goRun) moduleOf(dir string) *goModule {
 	}
 }
 
-// parseGoMod reads the module path and the replace lines that point to a local folder.
-func parseGoMod(b []byte) (string, map[string]string) {
-	name := ""
-	reps := map[string]string{}
-	inReplace := false
+// parseGoMod reads the module path, the replace lines that point to a local folder and the require lines.
+func parseGoMod(b []byte) goModFile {
+	mod := goModFile{reps: map[string]string{}}
+	block := ""
 	for line := range strings.SplitSeq(string(b), "\n") {
 		line, _, _ = strings.Cut(line, "//")
 		line = strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(line, "module "):
-			name = strings.Trim(strings.TrimSpace(line[len("module "):]), `"`)
-		case strings.HasPrefix(line, "replace ("):
-			inReplace = true
-		case inReplace && line == ")":
-			inReplace = false
+			mod.name = strings.Trim(strings.TrimSpace(line[len("module "):]), `"`)
+		case line == "replace (" || line == "require (":
+			block = strings.TrimSuffix(line, " (")
+		case block != "" && line == ")":
+			block = ""
 		case strings.HasPrefix(line, "replace "):
-			addReplace(reps, line[len("replace "):])
-		case inReplace:
-			addReplace(reps, line)
+			addReplace(mod.reps, line[len("replace "):])
+		case strings.HasPrefix(line, "require "):
+			mod.addRequire(line[len("require "):])
+		case block == "replace":
+			addReplace(mod.reps, line)
+		case block == "require":
+			mod.addRequire(line)
 		}
 	}
-	return name, reps
+	return mod
+}
+
+func (m *goModFile) addRequire(s string) {
+	if f := strings.Fields(s); len(f) > 0 {
+		m.requires = append(m.requires, strings.Trim(f[0], `"`))
+	}
+}
+
+// driverDialect gives the polyglot dialect of an SQL driver import path, or "" for other paths.
+func driverDialect(importPath string) string {
+	under := func(prefix string) bool {
+		return importPath == prefix || strings.HasPrefix(importPath, prefix+"/")
+	}
+	switch {
+	case under("github.com/jackc/pgx"), under("github.com/lib/pq"):
+		return "postgresql"
+	case under("github.com/mattn/go-sqlite3"), under("modernc.org/sqlite"), under("github.com/ncruces/go-sqlite3"):
+		return "sqlite"
+	case under("github.com/go-sql-driver/mysql"):
+		return "mysql"
+	}
+	return ""
+}
+
+// oneDialect gives the dialect of the drivers in paths when exactly one comes out, else "".
+func oneDialect(paths []string) string {
+	found := ""
+	for _, p := range paths {
+		switch d := driverDialect(p); {
+		case d == "" || d == found:
+		case found == "":
+			found = d
+		default:
+			return ""
+		}
+	}
+	return found
 }
 
 func addReplace(reps map[string]string, s string) {
@@ -452,17 +525,19 @@ func stubName(p string) string {
 // goUnit is one package that the indexer checks and reads: a package with its tests, or an external test package.
 // std maps the name position of a variable, field or parameter to its declared standard type ("net/http.Client").
 // embeds maps a struct type name of the unit to the standard types that it embeds.
+// dialect is the SQL dialect of its queries: the driver imports of its files, then the requires of its module.
 type goUnit struct {
-	r      *goRun
-	dir    string
-	xtest  bool
-	files  []*goFile
-	pkg    *types.Package
-	info   *types.Info
-	inits  map[string]int
-	prefix string
-	std    map[token.Pos]string
-	embeds map[string][]string
+	r       *goRun
+	dir     string
+	xtest   bool
+	files   []*goFile
+	pkg     *types.Package
+	info    *types.Info
+	inits   map[string]int
+	prefix  string
+	std     map[token.Pos]string
+	embeds  map[string][]string
+	dialect string
 }
 
 func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own map[string]*types.Package) *goUnit {
@@ -471,8 +546,18 @@ func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own
 		u.prefix = "_test:"
 	}
 	asts := make([]*ast.File, len(files))
+	var imports []string
 	for i, f := range files {
 		asts[i] = f.ast
+		for _, spec := range f.ast.Imports {
+			if p, err := strconv.Unquote(spec.Path.Value); err == nil {
+				imports = append(imports, p)
+			}
+		}
+	}
+	u.dialect = oneDialect(imports)
+	if m := r.moduleOf(dir); u.dialect == "" && m != nil {
+		u.dialect = m.dialect
 	}
 	u.info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
 	cfg := &types.Config{Importer: goImporter{r: r, own: own}, FakeImportC: true, Error: func(error) {}}
@@ -542,9 +627,10 @@ func (u *goUnit) funcDecl(f *goFile, d *ast.FuncDecl, part *Part) {
 	sym.Signature = u.r.text(&sig)
 	sym.Purpose = firstSentence(d.Doc)
 	if d.Body != nil {
-		calls, facts := u.walkBody(sym.ID, d.Body)
-		part.Calls = append(part.Calls, calls...)
-		sym.Facts = facts
+		body := u.walkBody(sym.ID, f.path, d.Body)
+		part.Calls = append(part.Calls, body.calls...)
+		part.Queries = append(part.Queries, body.queries...)
+		sym.Facts = body.facts
 	}
 	part.Symbols = append(part.Symbols, sym)
 }
@@ -723,12 +809,21 @@ func firstSentence(doc *ast.CommentGroup) string {
 	return limit(s, 200)
 }
 
-// callState collects the edges and facts of one function.
+// callState collects the edges, facts and queries of one function.
 type callState struct {
-	u     *goUnit
-	from  string
-	calls map[string]*Call
-	facts []Fact
+	u       *goUnit
+	from    string
+	file    string
+	calls   map[string]*Call
+	facts   []Fact
+	queries []Query
+}
+
+// bodyFacts is what the walker finds in one function body.
+type bodyFacts struct {
+	calls   []Call
+	facts   []Fact
+	queries []Query
 }
 
 // callWalker walks a function body. loop is the depth of for and range bodies.
@@ -737,15 +832,15 @@ type callWalker struct {
 	loop int
 }
 
-func (u *goUnit) walkBody(from string, body *ast.BlockStmt) ([]Call, []Fact) {
-	st := &callState{u: u, from: from, calls: map[string]*Call{}}
+func (u *goUnit) walkBody(from, file string, body *ast.BlockStmt) bodyFacts {
+	st := &callState{u: u, from: from, file: file, calls: map[string]*Call{}}
 	ast.Walk(callWalker{st: st}, body)
 	calls := make([]Call, 0, len(st.calls))
 	for _, c := range st.calls {
 		calls = append(calls, *c)
 	}
 	slices.SortFunc(calls, cmpCall)
-	return calls, st.sortedFacts()
+	return bodyFacts{calls: calls, facts: sortFacts(st.facts), queries: st.queries}
 }
 
 func (w callWalker) Visit(n ast.Node) ast.Visitor {
@@ -951,44 +1046,14 @@ func (w callWalker) dbFact(n *ast.CallExpr, line int) {
 		if !ok {
 			continue
 		}
-		if value, detail, ok := sqlFact(text); ok {
+		if value, detail, ok := SQLFact(text); ok {
 			w.add(Fact{Kind: "db", Value: value, Detail: detail, Line: line})
+			w.st.queries = append(w.st.queries, Query{
+				Symbol: w.st.from, File: w.st.file, Line: line, Text: text, Dialect: w.st.u.dialect, InLoop: w.loop > 0,
+			})
 			return
 		}
 	}
-}
-
-// sortedFacts orders the facts by line and drops repeats of the same fact.
-func (st *callState) sortedFacts() []Fact {
-	slices.SortStableFunc(st.facts, func(a, b Fact) int {
-		if a.Line != b.Line {
-			return a.Line - b.Line
-		}
-		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
-	})
-	return slices.CompactFunc(st.facts, func(a, b Fact) bool {
-		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop &&
-			a.Conf == b.Conf && a.Op == b.Op && slices.Equal(a.Flags, b.Flags)
-	})
-}
-
-// sqlFact reads a statement that starts with an SQL keyword. The value is "<VERB> <table>".
-func sqlFact(stmt string) (value, detail string, ok bool) {
-	fields := strings.Fields(stmt)
-	if len(fields) == 0 {
-		return "", "", false
-	}
-	verb := strings.ToUpper(fields[0])
-	switch verb {
-	case "SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "WITH", "REPLACE", "PRAGMA", "VACUUM":
-	default:
-		return "", "", false
-	}
-	value = verb
-	if table := sqlTable(verb, fields); table != "" {
-		value += " " + table
-	}
-	return value, limit(strings.Join(fields, " "), 160), true
 }
 
 func sqlTable(verb string, fields []string) string {

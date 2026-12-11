@@ -274,9 +274,9 @@ func TestSQLFact(t *testing.T) {
 		{"", ""},
 	}
 	for _, tc := range tests {
-		value, _, ok := sqlFact(tc.in)
+		value, _, ok := SQLFact(tc.in)
 		if value != tc.value || ok != (tc.value != "") {
-			t.Errorf("sqlFact(%q) = %q, %v; want %q", tc.in, value, ok, tc.value)
+			t.Errorf("SQLFact(%q) = %q, %v; want %q", tc.in, value, ok, tc.value)
 		}
 	}
 }
@@ -367,6 +367,105 @@ func TestGoIndexerUnits(t *testing.T) {
 	}
 	if g.Lang() != "go" || g.Version() != GoIndexerVersion {
 		t.Errorf("lang %q version %d", g.Lang(), g.Version())
+	}
+}
+
+func TestGoQueries(t *testing.T) {
+	t.Parallel()
+	const loop = `package a
+
+import "database/sql"
+
+func F(db *sql.DB, id string) {
+	for i := 0; i < 3; i++ {
+		db.Exec("UPDATE t SET x = 1")
+	}
+	db.Query("SELECT a FROM t WHERE id = " + id)
+}
+`
+	index := func(t *testing.T, files map[string]string) *Part {
+		t.Helper()
+		dt, tf := tempTree(t, files)
+		part, err := NewGoIndexer().Index(context.Background(), dt, tf, []string{"a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return part
+	}
+	t.Run("loop and chain", func(t *testing.T) {
+		t.Parallel()
+		part := index(t, map[string]string{"go.mod": "module example.com/t\n", "a/a.go": loop})
+		want := []Query{
+			{Symbol: "a#F", File: "a/a.go", Line: 7, Text: "UPDATE t SET x = 1", InLoop: true},
+			{Symbol: "a#F", File: "a/a.go", Line: 9, Text: "SELECT a FROM t WHERE id = ?"},
+		}
+		if !reflect.DeepEqual(part.Queries, want) {
+			t.Errorf("queries = %+v", part.Queries)
+		}
+		sym, _ := part.symbol("a#F")
+		if got := factTexts(sym.Facts); !slices.Equal(got, []string{"db UPDATE t UPDATE t SET x = 1 loop", "db SELECT t SELECT a FROM t WHERE id = ?"}) {
+			t.Errorf("facts = %q", got)
+		}
+	})
+	dialects := []struct {
+		name, gomod, imp, want string
+	}{
+		{"driver import", "module example.com/t\n", `_ "github.com/jackc/pgx/v5/stdlib"`, "postgresql"},
+		{"module require", "module example.com/t\n\nrequire (\n\tmodernc.org/sqlite v1.30.0 // indirect\n)\n", "", "sqlite"},
+		{"two families", "module example.com/t\n\nrequire github.com/lib/pq v1.10.0\nrequire github.com/go-sql-driver/mysql v1.8.0\n", "", ""},
+		{"import wins", "module example.com/t\n\nrequire modernc.org/sqlite v1.30.0\n", `_ "github.com/go-sql-driver/mysql"`, "mysql"},
+	}
+	for _, tc := range dialects {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := strings.Replace(loop, `import "database/sql"`, "import (\n\t\"database/sql\"\n\t"+tc.imp+"\n)", 1)
+			part := index(t, map[string]string{"go.mod": tc.gomod, "a/a.go": src})
+			if len(part.Queries) != 2 || part.Queries[0].Dialect != tc.want || part.Queries[1].Dialect != tc.want {
+				t.Errorf("queries = %+v, want dialect %q", part.Queries, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseGoMod(t *testing.T) {
+	t.Parallel()
+	src := `module "example.com/m" // the module
+
+require example.com/one v1.0.0
+require (
+	example.com/two v1.0.0 // indirect
+	"example.com/three" v0.1.0
+)
+
+replace example.com/old => ./old
+replace (
+	example.com/far => ../far
+	example.com/remote => example.com/fork v1.0.0
+)
+`
+	mod := parseGoMod([]byte(src))
+	if mod.name != "example.com/m" {
+		t.Errorf("name = %q", mod.name)
+	}
+	if !slices.Equal(mod.requires, []string{"example.com/one", "example.com/two", "example.com/three"}) {
+		t.Errorf("requires = %q", mod.requires)
+	}
+	if want := map[string]string{"example.com/old": "./old", "example.com/far": "../far"}; !reflect.DeepEqual(mod.reps, want) {
+		t.Errorf("replaces = %v", mod.reps)
+	}
+}
+
+func TestDriverDialect(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		"github.com/jackc/pgx/v5": "postgresql", "github.com/jackc/pgx/v4/stdlib": "postgresql", "github.com/lib/pq": "postgresql",
+		"github.com/mattn/go-sqlite3": "sqlite", "modernc.org/sqlite": "sqlite", "github.com/ncruces/go-sqlite3/driver": "sqlite",
+		"github.com/go-sql-driver/mysql": "mysql", "github.com/lib/pqx": "", "database/sql": "",
+	}
+	for p, want := range tests {
+		if got := driverDialect(p); got != want {
+			t.Errorf("driverDialect(%q) = %q, want %q", p, got, want)
+		}
 	}
 }
 

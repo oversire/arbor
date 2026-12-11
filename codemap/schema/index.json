@@ -40,7 +40,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "catalog": { "type": "integer", "minimum": 1, "description": "The version of the cost catalog of the front end." },
         "dialect": { "type": "string", "description": "The SQL dialect." },
-        "dialect_from": { "type": "string", "description": "The source of the dialect: manifest, profiles or default." }
+        "dialect_from": { "type": "string", "description": "The source of the dialect: manifest, profiles or default." },
+        "analyzer": { "type": "string", "description": "The query analyzer and its version, or none." }
       }
     },
     "File": {
@@ -77,7 +78,7 @@
       "required": ["id", "kind", "name", "file", "lines", "signature", "section", "exported", "hash"],
       "properties": {
         "id": { "$ref": "#/$defs/SymbolID" },
-        "kind": { "type": "string", "description": "func, method, type for Go. Later front ends add more kinds." },
+        "kind": { "type": "string", "description": "func, method, type for Go. script for a .sql file. Later front ends add more kinds." },
         "name": { "type": "string" },
         "recv": { "type": "string" },
         "file": { "type": "string" },
@@ -119,7 +120,7 @@
       "additionalProperties": true,
       "required": ["kind", "value", "line", "src"],
       "properties": {
-        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. net comes from Go indexer 1 only. A later kind keeps schema 2." },
+        "kind": { "type": "string", "description": "db, disk, in, out, proc, loop, wait, conc, cpu. The query facts are join, scan, star and sort. net comes from Go indexer 1 only. A later kind keeps schema 2." },
         "value": { "type": "string" },
         "detail": { "type": "string" },
         "line": { "type": "integer", "minimum": 0 },
@@ -127,7 +128,8 @@
         "in_loop": { "type": "boolean", "description": "True when the call is in a for or range body." },
         "conf": { "type": "string", "description": "Empty for an exact fact, name for a match by name only, guess for a guess." },
         "op": { "type": "string", "description": "The operation letter, when the front end knows it." },
-        "flags": { "type": "array", "items": { "type": "string" } }
+        "flags": { "type": "array", "items": { "type": "string" }, "description": "Marks of the fact, for example cross (a join with no condition) and fn-on-filter (a function on a filter column)." },
+        "cols": { "type": "array", "items": { "type": "string" }, "description": "The columns of a join or a scan fact: table.column in lower case, sorted." }
       }
     },
     "Entry": {

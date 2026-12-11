@@ -139,6 +139,10 @@ const (
 	MarkWait = "wait"
 	MarkConc = "conc"
 	MarkCPU  = "cpu"
+	MarkJoin = "join"
+	MarkScan = "scan"
+	MarkStar = "star"
+	MarkSort = "sort"
 
 	StateNew     = "new"
 	StateChanged = "changed"
@@ -162,7 +166,7 @@ func MarkKindOf(f Fact) string {
 		return MarkOut
 	case "proc":
 		return MarkExe
-	case MarkLoop, MarkWait, MarkConc, MarkCPU:
+	case MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort:
 		return f.Kind
 	}
 	return ""
@@ -741,7 +745,7 @@ func isIOKind(k string) bool {
 
 // markKinds gives the mark kinds in the fixed order.
 func markKinds() []string {
-	return []string{MarkSQL, MarkFile, MarkIn, MarkOut, MarkExe, MarkLoop, MarkWait, MarkConc, MarkCPU}
+	return []string{MarkSQL, MarkFile, MarkIn, MarkOut, MarkExe, MarkLoop, MarkWait, MarkConc, MarkCPU, MarkJoin, MarkScan, MarkStar, MarkSort}
 }
 
 func sortedKeys(set map[string]bool) []string {

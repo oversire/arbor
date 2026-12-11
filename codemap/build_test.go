@@ -376,6 +376,100 @@ func TestFreshCatalogVersion(t *testing.T) {
 	}
 }
 
+func TestBuilderAttachesQueryFacts(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"go.mod": "module example.com/t\n",
+		"a/a.go": "package a\n\nfunc F(db interface{ Exec(string) }) {\n\tfor range 3 {\n\t\tdb.Exec(\"DELETE FROM b\")\n\t}\n\tdb.Exec(\"DELETE FROM a\")\n}\n\nfunc G(db interface{ Exec(string) }) {\n\tdb.Exec(\"DELETE FROM c\")\n}\n",
+	}
+	build := func(t *testing.T, workers int, q QueryAnalyzer) *Index {
+		t.Helper()
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}, Workers: workers, Queries: q})
+		return fullOf(t, b, files)
+	}
+	one := build(t, 1, fakeAnalyzer{"fake/1"})
+	f, _ := one.Symbol("a#F")
+	if got := factTexts(f.Facts); !slices.Equal(got, []string{"db DELETE b DELETE FROM b loop", "scan DELETE FROM b loop", "db DELETE a DELETE FROM a", "scan DELETE FROM a"}) {
+		t.Errorf("facts of F = %q", got)
+	}
+	if g, _ := one.Symbol("a#G"); !slices.Equal(factTexts(g.Facts), []string{"db DELETE c DELETE FROM c", "scan DELETE FROM c"}) {
+		t.Errorf("facts of G = %q", factTexts(g.Facts))
+	}
+	if len(one.Tables) != 3 || one.Indexers[0].Analyzer != "fake/1" {
+		t.Errorf("tables = %+v, indexers = %+v", one.Tables, one.Indexers)
+	}
+	if encode(t, build(t, 8, fakeAnalyzer{"fake/1"})) != encode(t, one) {
+		t.Error("8 workers give other bytes than 1 worker")
+	}
+	none := build(t, 4, nil)
+	if none.Indexers[0].Analyzer != "" || len(none.Tables) != 0 || strings.Contains(encode(t, none), `"kind":"scan"`) {
+		t.Errorf("a nil analyzer gives query data: %+v", none.Indexers)
+	}
+
+	t.Run("Part LRU", func(t *testing.T) {
+		t.Parallel()
+		front := &fakeFront{lang: "fake", exts: []string{".fk"}, keyed: true, queries: true}
+		b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{front}, Queries: fakeAnalyzer{"fake/1"}})
+		fk := map[string]string{"a.fk": "query x\nquery y", "b.fk": "b"}
+		first := encode(t, fullOf(t, b, fk))
+		if again := encode(t, fullOf(t, b, fk)); again != first || front.calls() != 2 {
+			t.Errorf("second Full: %d calls, same bytes %v", front.calls(), again == first)
+		}
+		if !strings.Contains(first, `"value":"y"`) {
+			t.Errorf("no query fact: %s", first)
+		}
+		for _, e := range b.parts.items {
+			for _, s := range e.Value.(*cachedPart).part.Symbols {
+				if len(s.Facts) > 0 {
+					t.Errorf("the cached Part of %s has facts %+v", s.ID, s.Facts)
+				}
+			}
+		}
+	})
+}
+
+func TestBuilderAnalyzerOverlay(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"a.fk": "query x\ncall b.fk", "b.fk": "query y", "c.fk": "c", "a/a.go": "package a\n"}
+	tests := map[string]map[string]string{
+		"edit":   {"a.fk": "query z\nquery x"},
+		"add":    {"d.fk": "query w"},
+		"delete": {"b.fk": ""},
+	}
+	for name, changes := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			front := &fakeFront{lang: "fake", exts: []string{".fk"}, keyed: true, queries: true}
+			b := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer(), front}, Queries: fakeAnalyzer{"fake/1"}})
+			got, want := overlayAndFull(t, b, fullOf(t, b, base), base, changes)
+			if got != want {
+				t.Errorf("Overlay differs from Full:\n%s\n%s", got, want)
+			}
+		})
+	}
+}
+
+func TestBuilderFreshAnalyzer(t *testing.T) {
+	t.Parallel()
+	front := &fakeFront{lang: "fake", exts: []string{".fk"}, queries: true}
+	plain := &fakeFront{lang: "plain", exts: []string{".pk"}}
+	files := []File{{Path: "a.fk"}, {Path: "a.pk"}}
+	at := func(analyzer string) *Index {
+		return &Index{Files: files, Indexers: []IndexerInfo{{Lang: "fake", Version: 1, Analyzer: analyzer}, {Lang: "plain", Version: 1}}}
+	}
+	with := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{front, plain}, Queries: fakeAnalyzer{"polyglot/x"}})
+	without := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{front, plain}})
+	if with.Fresh(at("none")) {
+		t.Error("an index of the fallback must be stale when the library is there")
+	}
+	if !with.Fresh(at("polyglot/x")) {
+		t.Error("the same analyzer must be fresh")
+	}
+	if !without.Fresh(at("none")) || !without.Fresh(at("polyglot/x")) {
+		t.Error("a builder with no analyzer must find both fresh")
+	}
+}
+
 func fixedNow() time.Time { return time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC) }
 
 func newTestBuilder() *Builder {
@@ -474,13 +568,15 @@ func sampleIndex(t *testing.T) *Index {
 
 // fakeFront claims the files with its extensions, one unit for each file. A unit gives the symbol <file>#main
 // with an entry and a table. A line "call <file>" adds a call to <file>#main, a line "loop <id>" adds a loop fact,
-// and a line "error" adds an index error. A change of the Global file makes all units stale.
+// a line "query <text>" adds a query, and a line "error" adds an index error. A change of the Global file makes all
+// units stale. queries is the value of MakesQueries.
 type fakeFront struct {
 	lang    string
 	exts    []string
 	global  string
 	keyed   bool
 	owns    bool
+	queries bool
 	version int
 
 	mu    sync.Mutex
@@ -526,6 +622,8 @@ func (f *fakeFront) Units(_ context.Context, _ Tree, files []TreeFile) ([]Unit, 
 
 func (f *fakeFront) Global(p string) bool { return f.global != "" && p == f.global }
 
+func (f *fakeFront) MakesQueries() bool { return f.queries }
+
 func (f *fakeFront) Index(ctx context.Context, t Tree, _ []TreeFile, units []string) (*Part, error) {
 	f.mu.Lock()
 	f.nCall++
@@ -538,9 +636,11 @@ func (f *fakeFront) Index(ctx context.Context, t Tree, _ []TreeFile, units []str
 			return nil, err
 		}
 		sym := Symbol{ID: id + "#main", Kind: "main", Name: f.lang, File: id, Lines: [2]int{1, 1}, Hash: BlobHash(b)}
-		for line := range strings.SplitSeq(string(b), "\n") {
+		for n, line := range strings.Split(string(b), "\n") {
 			verb, arg, _ := strings.Cut(line, " ")
 			switch verb {
+			case "query":
+				part.Queries = append(part.Queries, Query{Symbol: sym.ID, File: id, Line: n + 1, Text: arg})
 			case "call":
 				part.Calls = append(part.Calls, Call{From: sym.ID, To: arg + "#main", Line: 1, Count: 1, Via: "static"})
 			case "loop":
@@ -627,4 +727,17 @@ func symbolFiles(ix *Index) map[string]string {
 		out[s.File] = s.Name
 	}
 	return out
+}
+
+// fakeAnalyzer gives one scan fact and one table for each query, with the text as the value and the name.
+type fakeAnalyzer struct{ name string }
+
+func (a fakeAnalyzer) Analyzer() string { return a.name }
+
+func (a fakeAnalyzer) Analyze(ctx context.Context, q Query) ([]Fact, []Table, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f := Fact{Kind: "scan", Value: q.Text, Line: q.Line, Src: "static", InLoop: q.InLoop, Cols: []string{q.Text + ".id"}}
+	return []Fact{f}, []Table{{Name: q.Text, Kind: "table", File: q.File, Line: q.Line, Symbol: q.Symbol}}, nil
 }

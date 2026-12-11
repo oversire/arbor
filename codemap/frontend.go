@@ -33,6 +33,20 @@ type CatalogVersioned interface {
 	CatalogVersion() int
 }
 
+// QueryAnalyzer turns the SQL text of a Query into query facts and tables. The builder is its consumer.
+type QueryAnalyzer interface {
+	// Analyzer names the analyzer and its version, for example "polyglot/0.14.5+lite.1", or "none" for the fallback.
+	// It does no I/O.
+	Analyzer() string
+	// Analyze gives the facts and tables of q. Only ctx.Err() gives an error.
+	Analyze(ctx context.Context, q Query) ([]Fact, []Table, error)
+}
+
+// QuerySource is a front end whose Parts can hold Queries. The builder records the analyzer in its IndexerInfo.
+type QuerySource interface {
+	MakesQueries() bool
+}
+
 // Unit is the part of the tree that one Index call can index alone.
 // ID is the Go package folder, or the file path for the other front ends. Files holds the claimed files, sorted.
 // Key covers the files of the unit and the Global files that the Part depends on. An empty Key means "do not cache".

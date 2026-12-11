@@ -24,7 +24,7 @@
         "symbols": { "type": "array", "items": { "$ref": "#/$defs/SymbolMarks" }, "description": "The functions of a file focus with marks, by line. Empty for a section focus." }
       }
     },
-    "MarkKind": { "type": "string", "description": "sql, file, in, out, exe, loop, wait, conc, cpu. Later front ends add more kinds." },
+    "MarkKind": { "type": "string", "description": "sql, file, in, out, exe, loop, wait, conc, cpu, join, scan, star, sort. Later front ends add more kinds." },
     "MarkState": { "enum": ["new", "changed", "removed", "same"] },
     "MarkCount": {
       "type": "object",

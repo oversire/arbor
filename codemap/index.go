@@ -39,12 +39,14 @@ type Index struct {
 
 // IndexerInfo names a front end that made the index. Dialect is the SQL dialect and DialectFrom tells where it
 // comes from: manifest, profiles or default. Catalog is the version of the cost catalog of the front end.
+// Analyzer names the query analyzer and its version, or "none", for a front end that makes queries.
 type IndexerInfo struct {
 	Lang        string `json:"lang"`
 	Version     int    `json:"version"`
 	Catalog     int    `json:"catalog,omitempty"`
 	Dialect     string `json:"dialect,omitempty"`
 	DialectFrom string `json:"dialect_from,omitempty"`
+	Analyzer    string `json:"analyzer,omitempty"`
 }
 
 type File struct {
@@ -99,6 +101,7 @@ type Call struct {
 // Fact is a cost fact of a function: I/O, a loop call, a wait, concurrency or CPU work.
 // InLoop is true when the call is in a for or range body. Conf is "" for an exact fact, "name" for a match by
 // name only and "guess" for a guess. Op is the operation letter when the front end knows it.
+// Cols holds the columns of a join or a scan fact: "<TableKey>.<column>" in lower case, sorted, with no repeats.
 type Fact struct {
 	Kind   string   `json:"kind"`
 	Value  string   `json:"value"`
@@ -109,6 +112,7 @@ type Fact struct {
 	Conf   string   `json:"conf,omitempty"`
 	Op     string   `json:"op,omitempty"`
 	Flags  []string `json:"flags,omitempty"`
+	Cols   []string `json:"cols,omitempty"`
 }
 
 // Entry is a way into the code: a main function, an HTTP route, a page or an exposure.
@@ -292,6 +296,64 @@ func (ix *Index) Clone() *Index {
 	return &c
 }
 
+// Table merges the rows whose TableKey equals that of name. The first row with a Kind gives Name, Kind, File,
+// Line, Symbol and Mat. Columns and Indexes are the unions. No row gives false.
+func (ix *Index) Table(name string) (Table, bool) {
+	key := TableKey(name)
+	var out Table
+	found, named := false, false
+	for _, t := range ix.Tables {
+		if TableKey(t.Name) != key {
+			continue
+		}
+		if !found || (!named && t.Kind != "") {
+			cols, idx := out.Columns, out.Indexes
+			out = t
+			out.Columns, out.Indexes = cols, idx
+			named = t.Kind != ""
+		}
+		found = true
+		for _, c := range t.Columns {
+			if !slices.Contains(out.Columns, c) {
+				out.Columns = append(out.Columns, c)
+			}
+		}
+		for _, in := range t.Indexes {
+			if !slices.ContainsFunc(out.Indexes, func(o TableIndex) bool { return equalIndex(o, in) }) {
+				in.Columns = slices.Clone(in.Columns)
+				out.Indexes = append(out.Indexes, in)
+			}
+		}
+	}
+	slices.SortStableFunc(out.Indexes, func(a, b TableIndex) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
+	})
+	return out, found
+}
+
+// TableKey gives the last dot part of a table name, with the quotes removed, in lower case.
+// "Sales"."Orders" gives orders. A dot inside quotes does not split.
+func TableKey(name string) string {
+	start := 0
+	var quote byte
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '`':
+			quote = c
+		case c == '[':
+			quote = ']'
+		case c == '.':
+			start = i + 1
+		}
+	}
+	return strings.ToLower(strings.Trim(name[start:], "\"`[] "))
+}
+
 // cloneSymbols makes a deep copy of the symbols. A nil slice stays nil.
 func cloneSymbols(in []Symbol) []Symbol {
 	if in == nil {
@@ -304,10 +366,29 @@ func cloneSymbols(in []Symbol) []Symbol {
 		s.Facts = slices.Clone(s.Facts)
 		for j := range s.Facts {
 			s.Facts[j].Flags = slices.Clone(s.Facts[j].Flags)
+			s.Facts[j].Cols = slices.Clone(s.Facts[j].Cols)
 		}
 		out[i] = s
 	}
 	return out
+}
+
+func equalIndex(a, b TableIndex) bool {
+	return a.Name == b.Name && a.Unique == b.Unique && a.File == b.File && a.Line == b.Line && slices.Equal(a.Columns, b.Columns)
+}
+
+// sortFacts orders the facts by line, then by kind and value, and drops a fact that equals the one before it.
+func sortFacts(facts []Fact) []Fact {
+	slices.SortStableFunc(facts, func(a, b Fact) int {
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return strings.Compare(a.Kind+a.Value, b.Kind+b.Value)
+	})
+	return slices.CompactFunc(facts, func(a, b Fact) bool {
+		return a.Kind == b.Kind && a.Value == b.Value && a.Detail == b.Detail && a.InLoop == b.InLoop &&
+			a.Conf == b.Conf && a.Op == b.Op && slices.Equal(a.Flags, b.Flags) && slices.Equal(a.Cols, b.Cols)
+	})
 }
 
 // cloneTables makes a deep copy of the tables. A nil slice stays nil.

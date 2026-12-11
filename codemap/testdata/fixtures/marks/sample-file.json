@@ -80,6 +80,38 @@
       "changed": 0,
       "removed": 0,
       "state": "same"
+    },
+    {
+      "kind": "join",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "scan",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "star",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "sort",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
     }
   ],
   "cells": [],

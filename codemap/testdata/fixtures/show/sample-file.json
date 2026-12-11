@@ -9,7 +9,7 @@
   "indexers": [
     {
       "lang": "go",
-      "version": 2
+      "version": 3
     }
   ],
   "sections": [

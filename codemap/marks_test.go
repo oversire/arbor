@@ -320,6 +320,48 @@ func TestMarksGolden(t *testing.T) {
 	}
 }
 
+func TestMarkKindsQuery(t *testing.T) {
+	t.Parallel()
+	facts := []Fact{
+		{Kind: "join", Value: "orders", Detail: "inner", Line: 2, Src: "static", Cols: []string{"orders.uid", "users.id"}},
+		{Kind: "scan", Value: "users", Detail: "no filter", Line: 2, Src: "static"},
+		{Kind: "star", Value: "*", Line: 2, Src: "static"},
+		{Kind: "sort", Value: "order", Detail: "name", Line: 2, Src: "static"},
+	}
+	for _, f := range facts {
+		if got := MarkKindOf(f); got != f.Kind {
+			t.Errorf("MarkKindOf(%s) = %q", f.Kind, got)
+		}
+		if got := FactOp(f); got != "" {
+			t.Errorf("FactOp(%s) = %q, want none", f.Kind, got)
+		}
+	}
+	head := marksIndex(fn("a#Q", "a/q.go", facts...))
+	out, err := MarksOf(&WorktreeIndex{Index: head, Base: head}, nil, Focus{Kind: FocusSection, ID: "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, r := range out.Resources {
+		keys = append(keys, r.Key)
+	}
+	if !slices.Equal(keys, []string{"join:orders", "scan:users", "sort:order", "star:*"}) {
+		t.Errorf("resources = %q", keys)
+	}
+	counts := map[string]int{}
+	for _, k := range out.Kinds {
+		counts[k.Kind] = k.Count
+	}
+	for _, k := range []string{MarkJoin, MarkScan, MarkStar, MarkSort} {
+		if counts[k] != 1 {
+			t.Errorf("count of %s = %d, want 1 (kinds %+v)", k, counts[k], out.Kinds)
+		}
+	}
+	if len(out.Edges) != 0 {
+		t.Errorf("edges = %q, want none", edgeTexts(out.Edges))
+	}
+}
+
 // fn makes a function symbol in a file. The section is the folder of the file.
 func fn(id, file string, facts ...Fact) Symbol {
 	_, name, _ := strings.Cut(id, "#")
