@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/codemap/polyglot"
+	"github.com/oversire/arbor/codemap/sqlfront"
 	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
@@ -45,6 +47,7 @@ type app struct {
 	git     *git.Runner
 	scan    *scan.Service
 	files   *files.Service
+	lib     *polyglot.Lazy
 	config  *home.ConfigCache
 	tailnet tailscale
 	cfg     config
@@ -58,6 +61,8 @@ const (
 	defaultDepth = 4
 	gitLimit     = 8
 	hubInterval  = 2 * time.Second
+	// sqlCacheLimit is the size limit of the disk cache of the SQL analysis.
+	sqlCacheLimit = 200 << 20
 )
 
 func main() {
@@ -90,6 +95,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdio c
 		fmt.Fprintf(stdio.Err, "arbor: %v\n", err)
 		return 1
 	}
+	defer a.close()
 	return cli.New(a.reg, a.local(stdio), stdio).Run(ctx, rest)
 }
 
@@ -149,6 +155,7 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		git:     g,
 		scan:    scan.NewService(cfg.root, cfg.depth, g),
 		files:   files.NewService(g, files.DefaultLimits(), hub, conf.Get),
+		lib:     polyglot.NewLazy(h.LibDir()),
 		config:  conf,
 		tailnet: tailnet.New(tailnet.Exec{}),
 		cfg:     cfg,
@@ -169,7 +176,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.CleanOps(planner) {
 		a.reg.Add(op)
 	}
-	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer()}}))
+	sql := sqlfront.New(sqlfront.Options{Lib: a.lib, Cache: codemap.NewDiskCache(h.CacheDir(), sqlCacheLimit)})
+	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
+		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), sql}, Queries: sql,
+	}))
 	for _, op := range ops.MapOps(cm, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
 	}
@@ -184,4 +194,11 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		return wt.Path, err
 	}))
 	return a, nil
+}
+
+// close frees the resources of the process: the SQL library.
+func (a *app) close() {
+	if err := a.lib.Close(); err != nil {
+		a.log.Warn("close the SQL library", "err", err)
+	}
 }

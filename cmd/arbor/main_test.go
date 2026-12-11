@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -361,6 +363,51 @@ func TestRebindSetting(t *testing.T) {
 	want := "Arbor serves " + a.cfg.root + " on http://c:1\nArbor closes the listener on http://b:1\n"
 	if out.String() != want {
 		t.Errorf("printURLs = %q, want %q", &out, want)
+	}
+}
+
+func TestMapIndexSQL(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	repo := filepath.Join(root, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "db"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "db", "schema.sql"), []byte("CREATE TABLE t (id int);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"add", "."},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "init"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	var out, errOut bytes.Buffer
+	args := []string{"--root", root, "map", "index", repo, "--commit", "HEAD", "--json"}
+	if code := run(context.Background(), args, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("exit %d, err %q", code, &errOut)
+	}
+	var res struct{ Path string }
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || res.Path == "" {
+		t.Fatalf("result %q: %v", &out, err)
+	}
+	b, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ix struct {
+		Indexers []struct{ Lang, Analyzer string }
+	}
+	if err := json.Unmarshal(b, &ix); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(ix.Indexers, func(in struct{ Lang, Analyzer string }) bool { return in.Lang == "sql" })
+	if i < 0 || (ix.Indexers[i].Analyzer != "none" && !strings.HasPrefix(ix.Indexers[i].Analyzer, "polyglot/")) {
+		t.Errorf("indexers = %+v", ix.Indexers)
 	}
 }
 
