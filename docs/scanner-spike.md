@@ -301,19 +301,12 @@ Confirmed and new targets:
 
 ## How to run it again
 
+The spike probes (`scanspike` and the size probes) are removed. They are in commit `484a05d`. The benchmarks stay:
+
 ```bash
 scripts/bench-repos.sh                                   # clone the pinned repos
 go -C codemap test -run '^$' -bench . -benchtime 3x -count 7 .
 ARBOR_BENCH_REPOS=$HOME/Library/Caches/arbor-bench go -C codemap test -run '^$' -bench BuildFull .
-
-cd codemap/internal/spike                                # throwaway module, own go.mod
-CGO_ENABLED=0 go build -o scanspike ./cmd/scanspike
-./scanspike ts <dir>...                                  # gotreesitter
-./scanspike sql -lib <polyglot lib> <go dir>...          # SQL strings of Go code
-./scanspike explain -lib <polyglot lib>                  # the facts of analyze_query
-./scanspike dbt -lib <polyglot lib> -manifest <manifest.json> <project>
-./scanspike scan -lib <polyglot lib> <dir>...            # full and branch scan
-./scanspike corpus -lang ts -files 2000 <dir>            # generated corpus
 ```
 
 The slim crate is in `codemap/polyglot/lite`. Build it with `scripts/polyglot.sh build GOOS/GOARCH`. Opt-level 3 is now the default of the crate.
