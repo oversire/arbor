@@ -417,6 +417,17 @@ export class MapModel {
     return own?.name ?? section
   }
 
+  // The name of the zoom section: the worktree name at the root.
+  zoomName(): string {
+    const worktree = this.focusWorktree.value
+    const zoom = this.zoom.value
+    if (worktree === undefined) return 'no file'
+    if (zoom === ROOT_ID) return this.worktreeName(worktree)
+    const show = this.show.value
+    const own = show.state === 'ready' ? show.value.sections.find((s) => s.id === zoom) : undefined
+    return own?.name ?? zoom
+  }
+
   // The cell of the treemap that holds the focus. In a zoomed section, an own file of the section is a cell.
   cellOf(): string | undefined {
     const show = this.show.value

@@ -195,5 +195,5 @@ export const flowMapKind: EditorKind = {
   title: 'Flows',
   canOpen: (t) => t.kind === 'flow',
   component: FlowMapEditor,
-  label: (_t, sv) => `Flows · ${sv.map.scopeName()}`,
+  label: (_t, sv) => `Flows · ${sv.marks.flowFromLevel.value ? sv.map.zoomName() : sv.map.scopeName()}`,
 }

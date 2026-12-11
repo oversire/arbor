@@ -28,7 +28,14 @@ const storage = (init: Record<string, string> = {}) => {
   } as unknown as Storage
 }
 
-function setup(marksStorage: Storage = storage()) {
+// A file with no flow gives no nodes and no edges.
+function marksBody(q: URLSearchParams, fileNodes: boolean): unknown {
+  if (!q.get('file')) return load('marks/sample.json')
+  const body = load('marks/sample-file.json') as object
+  return fileNodes ? body : { ...body, nodes: [], edges: [] }
+}
+
+function setup(marksStorage: Storage = storage(), o: { fileNodes?: boolean } = {}) {
   const calls: URL[] = []
   const sources: { emit(ev: ArborEvent): void }[] = []
   const impl: typeof fetch = async (input) => {
@@ -39,8 +46,7 @@ function setup(marksStorage: Storage = storage()) {
     if (url.pathname === '/v1/map') body = q.get('file') ? withFile : sections
     else if (url.pathname === '/v1/map/impact') body = load('impact/sample.json')
     else if (url.pathname === '/v1/map/outline') body = load('outline/symbol.json')
-    else if (url.pathname === '/v1/map/marks')
-      body = load(q.get('file') ? 'marks/sample-file.json' : 'marks/sample.json')
+    else if (url.pathname === '/v1/map/marks') body = marksBody(q, o.fileNodes ?? true)
     return new Response(JSON.stringify(body), { status: 200 })
   }
   const api = new ApiClient({
@@ -142,6 +148,24 @@ describe('loads', () => {
     expect(files.map((u) => u.searchParams.get('file'))).toEqual([FILE])
     const detail = env.marks.detail.value
     expect(detail.state === 'ready' && detail.value.focus.kind).toBe('file')
+  })
+
+  it('shows the flow of the zoom section when the file has no flow', async () => {
+    env.stop()
+    env = setup(storage(), { fileNodes: false })
+    env.map.setMapScope('file')
+    await env.openFile()
+    const level = env.marks.level.value
+    expect(env.marks.flowFromLevel.value).toBe(true)
+    expect(env.marks.flow.value).toEqual(level)
+  })
+
+  it('shows the flow of the file when it has one', async () => {
+    env.map.setMapScope('file')
+    await env.openFile()
+    expect(env.marks.flowFromLevel.value).toBe(false)
+    const flow = env.marks.flow.value
+    expect(flow.state === 'ready' && flow.value.focus.kind).toBe('file')
   })
 
   it('uses the level again for the change scope at the root', async () => {

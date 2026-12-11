@@ -32,6 +32,8 @@ export class MarksModel {
   readonly detail = signal<Loadable<Marks>>({ state: 'idle' })
   readonly changeOnly: ReadonlySignal<boolean>
   readonly flow: ReadonlySignal<Loadable<Marks>>
+  // True when the flow shows the zoom section: the focus has no flow of its own.
+  readonly flowFromLevel: ReadonlySignal<boolean>
   private readonly levelQuestion: ReadonlySignal<Question | undefined>
   private readonly detailQuestion: ReadonlySignal<Question | undefined>
   private readonly sameQuestion: ReadonlySignal<boolean>
@@ -52,7 +54,14 @@ export class MarksModel {
     this.kinds = signal(saved.kinds)
     this.preset = computed(() => presetOf(this.on.value, this.kinds.value))
     this.changeOnly = computed(() => map.effectiveScope.value === 'change')
-    this.flow = computed(() => (this.detail.value.state === 'idle' ? this.level.value : this.detail.value))
+    this.flowFromLevel = computed(() => {
+      const d = this.detail.value
+      return (
+        d.state === 'idle' ||
+        (d.state === 'ready' && d.value.nodes.length === 0 && this.level.value.state === 'ready')
+      )
+    })
+    this.flow = computed(() => (this.flowFromLevel.value ? this.level.value : this.detail.value))
     this.levelQuestion = computed(() => {
       const worktree = map.focusWorktree.value
       const zoom = map.zoom.value
