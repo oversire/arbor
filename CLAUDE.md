@@ -29,8 +29,9 @@ internal/cli/       the command tree, made from ops
 internal/home/      the paths of Arbor (~/.config/arbor, ARBOR_HOME)
 internal/<domain>/  one service per object family: scan, git, files, review, clean
 codemap/            its own Go module (github.com/oversire/arbor/codemap): index, schema, layout, indexers
+codemap/polyglot/   the FFI of the polyglot SQL library (purego, no cgo) and its Rust crate (lite/)
 web/                the UI: Preact, TypeScript, CodeMirror 6, Vite. web/dist is embedded
-scripts/            lint.sh, install_test.sh
+scripts/            lint.sh, install_test.sh, polyglot.sh
 install.sh          the curl installer (its URL needs the repo root)
 ```
 
@@ -160,6 +161,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - A test never touches the real home or the real repos of the user. Use `t.TempDir()` and set `ARBOR_HOME`.
 - Web: Vitest for the state, the commands and the layout. Keep DOM tests few.
 - Run the tests of the packages that you changed while you work. Run all tests one time before the handoff.
+- The polyglot tests skip when the library is missing. Set `ARBOR_REQUIRE_POLYGLOT=1` to make them fail. CI sets it on Linux.
 - The bench gate (`.github/workflows/bench.yml`) runs `scripts/bench-compare.sh` on each pull request that changes `codemap/`. It fails when the geomean of `sec/op` is more than 10 % slower and at least one benchmark is slower with p < 0.05. The label `bench-skip` stops the gate for a pull request.
 
 ## Lint and format
@@ -184,6 +186,8 @@ go build ./cmd/arbor
 ```
 
 A Go build without `web/dist` gives a binary with an empty UI. The release build always builds the UI first.
+
+SQL analysis needs the polyglot library: `scripts/polyglot.sh build $(go env GOOS)/$(go env GOARCH)`. A build without it compiles and uses the fallback. Always build and test with `CGO_ENABLED=0`.
 
 ## What not to do
 

@@ -34,6 +34,8 @@ Uninstall: `rm ~/.local/bin/arbor`.
 
 Supported: macOS and Linux, amd64 and arm64.
 
+Linux needs glibc 2.35 or later. Alpine and other musl systems are not supported. The installer stops on them.
+
 ## Commands
 
 Each operation of the API is also a command. `arbor ops --json` lists them. `arbor serve` and `arbor version` are local commands, with no route.
@@ -159,15 +161,28 @@ arbor map marks .wt/task/arbor --section internal    # one section
 arbor map marks .wt/task/arbor --file codemap/store.go --json
 ```
 
+## Cache
+
+Arbor keeps a cache folder:
+
+- `~/Library/Caches/arbor` on macOS,
+- `$XDG_CACHE_HOME/arbor` or `~/.cache/arbor` on Linux,
+- `$ARBOR_HOME/cache` when `ARBOR_HOME` is set.
+
+It holds `lib/` (the SQL library), `sql/` and `dbt/`. The cap is 200 MB for `sql/` and `dbt/`. The least recently used files go first. You can delete the folder at any time.
+
 ## Develop
 
 ```bash
 mise trust && mise install
 cd web && npm ci && npm run build && cd ..
-go build ./cmd/arbor
+scripts/polyglot.sh build $(go env GOOS)/$(go env GOARCH)   # the SQL library (Rust, from mise install)
+CGO_ENABLED=0 go build ./cmd/arbor
 scripts/lint.sh
 scripts/bench-compare.sh main HEAD   # compare the codemap benchmarks of two commits
 ```
+
+Without `scripts/polyglot.sh build`, a local build has no SQL library, and the SQL analysis uses the fallback.
 
 Read `CLAUDE.md` for the code rules.
 
@@ -181,6 +196,8 @@ scripts/install_test.sh --dist dist
 
 A tag `vX.Y.Z` on `main` makes a release. Push a tag only with the approval of the owner.
 
+The release job first builds the SQL library for the 4 platforms (`scripts/polyglot.sh`). Then goreleaser embeds them. A local `goreleaser release --snapshot` needs the 4 libraries in `codemap/polyglot/lib/`, or the binaries have no SQL library.
+
 The release needs no secrets. The macOS binaries have only the ad-hoc signature of the Go linker. They are not notarized. `curl` sets no quarantine attribute, thus macOS runs a binary from `install.sh` with no Gatekeeper check.
 
 `scripts/install_test.sh` tests `install.sh` against a fake release on a local server.
@@ -188,3 +205,5 @@ The release needs no secrets. The macOS binaries have only the ad-hoc signature 
 ## License
 
 MIT
+
+Third-party code: polyglot-sql (the license of the crate), in the SQL library.
