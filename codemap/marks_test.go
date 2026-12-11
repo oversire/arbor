@@ -39,6 +39,32 @@ func TestFactOp(t *testing.T) {
 	}
 }
 
+func TestFactOpUsesOp(t *testing.T) {
+	t.Parallel()
+	if got := FactOp(Fact{Kind: "disk", Value: "fs.readFile", Op: "R"}); got != "R" {
+		t.Errorf("FactOp with Op = %q, want R", got)
+	}
+	if got := FactOp(Fact{Kind: "disk", Value: "fs.readFile"}); got != "W" {
+		t.Errorf("FactOp without Op = %q, want W", got)
+	}
+}
+
+func TestMarksNonGoFileChanged(t *testing.T) {
+	t.Parallel()
+	head := marksIndex(fn("app/a.py#total", "app/a.py"), fn("app/a.py#keep", "app/a.py"))
+	imp := &Impact{
+		Symbols: []ImpactSymbol{{ID: "app/a.py#total", File: "app/a.py", Section: "app", Change: "modified"}},
+		Files:   []ImpactFile{{Path: "app/a.py", Status: "M", Section: "app"}, {Path: "app/data.csv", Status: "M", Section: "app"}},
+	}
+	m := &marker{head: head, base: head, imp: imp}
+	if got := m.fileChanged("app/a.py"); got != 1 {
+		t.Errorf("fileChanged(a.py) = %d, want 1", got)
+	}
+	if got := m.fileChanged("app/data.csv"); got != 1 {
+		t.Errorf("fileChanged(data.csv) = %d, want 1", got)
+	}
+}
+
 func TestMarksOfStates(t *testing.T) {
 	t.Parallel()
 	sql := func(detail string, line int) Fact {

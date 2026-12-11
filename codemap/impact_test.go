@@ -204,6 +204,27 @@ func TestOutlineImpactShowFixturesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestImpactNonGoSymbols(t *testing.T) {
+	t.Parallel()
+	py := func(hash string) *Index {
+		s := fn("app/a.py#total", "app/a.py")
+		s.Hash = hash
+		ix := marksIndex(s, fn("app/a.py#keep", "app/a.py"))
+		ix.Files = append(ix.Files, File{Path: "README.md", Lang: "md", Lines: 1, Section: "."})
+		ix.sort()
+		return ix
+	}
+	base, head := py("old"), py("new")
+	imp := ImpactOf(base, head, []Change{{Path: "app/a.py", Status: "M"}, {Path: "README.md", Status: "M"}})
+	if len(imp.Symbols) != 1 || imp.Symbols[0].ID != "app/a.py#total" || imp.Symbols[0].Change != "modified" {
+		t.Fatalf("symbols = %+v", imp.Symbols)
+	}
+	got := imp.changedCounts(head, head, base)
+	if want := map[string]int{".": 2, "app": 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("changed counts = %v, want %v", got, want)
+	}
+}
+
 // ids makes the IDs of graphIndex symbols.
 func ids(names ...string) []string {
 	out := make([]string, len(names))

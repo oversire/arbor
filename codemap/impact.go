@@ -69,7 +69,7 @@ const (
 	entryPathDepth = 8
 )
 
-// ImpactOf compares the symbols of the changed Go files in head with those in base. The caller sets Dirty.
+// ImpactOf compares the symbols of the changed files in head with those in base. The caller sets Dirty.
 // A symbol that is not in base is added. A symbol with a new hash is modified. A symbol that is not in head is removed.
 // A symbol that moves to another file of its package keeps its ID and hash, so it is not a change.
 // Changes holds the line ranges against base (Store.Worktree gives both). The input is not changed.
@@ -84,9 +84,7 @@ func ImpactOf(base, head *Index, changes []Change) *Impact {
 	}
 	for _, c := range changes {
 		imp.Files = append(imp.Files, ImpactFile{Path: c.Path, Status: c.Status, Section: fileSection(head, base, c.Path)})
-		if strings.HasSuffix(c.Path, ".go") {
-			imp.compare(base, head, c, byPath)
-		}
+		imp.compare(base, head, c, byPath)
 	}
 	slices.SortFunc(imp.Symbols, func(a, b ImpactSymbol) int {
 		return cmp.Or(strings.Compare(a.Section, b.Section), strings.Compare(a.ID, b.ID))
@@ -96,7 +94,7 @@ func ImpactOf(base, head *Index, changes []Change) *Impact {
 	return imp
 }
 
-// compare adds the symbols of one changed Go file.
+// compare adds the symbols of one changed file. A file with no symbols in the two indexes adds nothing.
 func (imp *Impact) compare(base, head *Index, c Change, byPath map[string]Change) {
 	for _, s := range head.SymbolsIn(c.Path) {
 		b, had := base.Symbol(s.ID)
@@ -161,9 +159,9 @@ func (imp *Impact) count(head, base *Index) {
 	imp.Summary.Symbols, imp.Summary.Files, imp.Summary.Sections = len(imp.Symbols), len(imp.Files), len(imp.Sections)
 }
 
-// changedCounts gives the changed count of each section with its descendants: the changed symbols and the
-// changed files that are not Go files.
-func (imp *Impact) changedCounts(ix *Index) map[string]int {
+// changedCounts gives the changed count of each section of ix with its descendants: the changed symbols and the
+// changed files that have no symbol in head and in base.
+func (imp *Impact) changedCounts(ix, head, base *Index) map[string]int {
 	out := map[string]int{}
 	count := func(section string) {
 		for hops := 0; section != "" && hops <= len(ix.Sections); hops++ {
@@ -179,7 +177,7 @@ func (imp *Impact) changedCounts(ix *Index) map[string]int {
 		count(s.Section)
 	}
 	for _, f := range imp.Files {
-		if !strings.HasSuffix(f.Path, ".go") {
+		if ownCount(head, base, f.Path) {
 			count(f.Section)
 		}
 	}
@@ -228,7 +226,7 @@ func EntryPaths(ix *Index, id string, limit, depth int) []EntryPath {
 }
 
 // ShowSection is a section with the number of changes in it. Changed counts the changed symbols and the changed
-// files that are not Go files, in the section and in its descendants.
+// files with no symbols, in the section and in its descendants.
 type ShowSection struct {
 	Section
 	Changed int `json:"changed"`
@@ -263,7 +261,7 @@ func ShowOf(wi *WorktreeIndex, imp *Impact, file string) (*Show, error) {
 		}
 		out.Symbols = ix.SymbolsIn(file)
 	}
-	changed := imp.changedCounts(ix)
+	changed := imp.changedCounts(ix, wi.Index, wi.Base)
 	for i, s := range ix.Sections {
 		out.Sections[i] = ShowSection{Section: s, Changed: changed[s.ID]}
 	}
@@ -285,6 +283,12 @@ func fileSection(head, base *Index, path string) string {
 		}
 	}
 	return ""
+}
+
+// ownCount tells whether a changed file counts by itself: head and base have no symbol in it.
+// A file with symbols counts through its changed symbols.
+func ownCount(head, base *Index, p string) bool {
+	return len(head.byFile[p]) == 0 && len(base.byFile[p]) == 0
 }
 
 // overlap counts the lines of the ranges that are inside lines (both ends included).

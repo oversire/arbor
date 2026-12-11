@@ -169,7 +169,11 @@ func MarkKindOf(f Fact) string {
 }
 
 // FactOp gives the operation letter of a fact: C, R, U, D, S (schema), W (write), X (run), or "".
+// The Op of the fact wins when it is set.
 func FactOp(f Fact) string {
+	if f.Op != "" {
+		return f.Op
+	}
 	switch f.Kind {
 	case "db":
 		verb, _, _ := strings.Cut(f.Value, " ")
@@ -211,8 +215,8 @@ func MarksOf(wi *WorktreeIndex, imp *Impact, f Focus) (*Marks, error) {
 	for _, s := range m.imp.Symbols {
 		m.changes[s.ID] = s.Change
 	}
-	m.changed = m.imp.changedCounts(m.base)
-	maps.Copy(m.changed, m.imp.changedCounts(m.head))
+	m.changed = m.imp.changedCounts(m.base, m.head, m.base)
+	maps.Copy(m.changed, m.imp.changedCounts(m.head, m.head, m.base))
 	switch f.Kind {
 	case FocusSection:
 		sec, ok := m.section(f.ID)
@@ -405,7 +409,7 @@ func (m *marker) cells() []MarkCell {
 	return out
 }
 
-// fileChanged counts the changed symbols of a file, plus one for a changed file that is not a Go file.
+// fileChanged counts the changed symbols of a file, plus one for a changed file with no symbols.
 func (m *marker) fileChanged(p string) int {
 	n := 0
 	for _, s := range m.imp.Symbols {
@@ -414,7 +418,7 @@ func (m *marker) fileChanged(p string) int {
 		}
 	}
 	for _, f := range m.imp.Files {
-		if f.Path == p && !strings.HasSuffix(p, ".go") {
+		if f.Path == p && ownCount(m.head, m.base, p) {
 			n++
 		}
 	}
