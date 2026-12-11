@@ -6,6 +6,7 @@ export type IndexerInfo = {
   catalog?: number
   dialect?: string
   dialect_from?: string
+  analyzer?: string
 }
 
 export type Fact = {
@@ -18,6 +19,7 @@ export type Fact = {
   conf?: string
   op?: string
   flags?: string[]
+  cols?: string[]
 }
 
 export type CodeSymbol = {
@@ -365,6 +367,7 @@ function fact(v: unknown, path: string): void {
     .opt('string', 'detail', 'conf', 'op')
     .opt('boolean', 'in_loop')
     .list('flags', undefined, false)
+    .list('cols', undefined, false)
 }
 
 function symbol(v: unknown, path: string): void {
@@ -431,7 +434,7 @@ function indexer(v: unknown, path: string): void {
     .str('lang')
     .num('version')
     .opt('number', 'catalog')
-    .opt('string', 'dialect', 'dialect_from')
+    .opt('string', 'dialect', 'dialect_from', 'analyzer')
 }
 
 // The decoders check schema 2 and the required fields. They accept unknown fields.
