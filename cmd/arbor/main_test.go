@@ -23,6 +23,8 @@ import (
 
 	"github.com/oversire/arbor/internal/api"
 	"github.com/oversire/arbor/internal/cli"
+	"github.com/oversire/arbor/internal/events"
+	"github.com/oversire/arbor/internal/git/gittest"
 	"github.com/oversire/arbor/internal/tailnet"
 )
 
@@ -408,6 +410,40 @@ func TestMapIndexSQL(t *testing.T) {
 	i := slices.IndexFunc(ix.Indexers, func(in struct{ Lang, Analyzer string }) bool { return in.Lang == "sql" })
 	if i < 0 || (ix.Indexers[i].Analyzer != "none" && !strings.HasPrefix(ix.Indexers[i].Analyzer, "polyglot/")) {
 		t.Errorf("indexers = %+v", ix.Indexers)
+	}
+}
+
+func TestMapBuiltPublishes(t *testing.T) {
+	t.Parallel()
+	a := testApp(t)
+	t.Cleanup(a.close)
+	repo := gittest.New(t, filepath.Join(a.cfg.root, "repo"))
+	repo.Write("a.go", "package a\n")
+	repo.Commit("first")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wt, err := a.scan.Resolve(ctx, repo.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := a.hub.Subscribe(ctx, []string{wt.ID})
+	if ev := <-ch; ev.Kind != events.KindHello {
+		t.Fatalf("first event = %+v", ev)
+	}
+	a.mapBuilt(ctx, t.TempDir())
+	a.mapBuilt(ctx, repo.Dir)
+	select {
+	case ev := <-ch:
+		if ev.Kind != "map.indexed" || ev.Worktree != wt.ID {
+			t.Errorf("event = %+v, want map.indexed of %s", ev, wt.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+	}
+	select {
+	case ev := <-ch:
+		t.Errorf("an unknown folder must publish nothing, got %+v", ev)
+	case <-time.After(20 * time.Millisecond):
 	}
 }
 

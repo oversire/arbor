@@ -48,6 +48,7 @@ type app struct {
 	scan    *scan.Service
 	files   *files.Service
 	lib     *polyglot.Lazy
+	maps    *codemap.Store
 	config  *home.ConfigCache
 	tailnet tailscale
 	cfg     config
@@ -177,10 +178,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	sql := sqlfront.New(sqlfront.Options{Lib: a.lib, Cache: codemap.NewDiskCache(h.CacheDir(), sqlCacheLimit)})
-	cm := codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
+	a.maps = codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
 		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), sql}, Queries: sql,
-	}), codemap.StoreOptions{})
-	for _, op := range ops.MapOps(cm, a.scan, a.files, a.hub) {
+	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
+	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
 	}
 	notes := review.NewNoteStore(a.git, a.files, a.hub, ops.NewCheckoutResolver(a.scan), time.Now)
@@ -196,8 +197,22 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	return a, nil
 }
 
-// close frees the resources of the process: the SQL library.
+// mapBuilt tells the clients of a worktree that a new code map index is ready.
+// The store calls it when a build ends that a stale answer served.
+func (a *app) mapBuilt(ctx context.Context, dir string) {
+	wt, err := a.scan.Resolve(ctx, dir)
+	if err != nil {
+		a.log.Debug("find the worktree of a code map build", "dir", dir, "err", err)
+		return
+	}
+	a.hub.Publish(events.Event{Kind: "map.indexed", Worktree: wt.ID})
+}
+
+// close frees the resources of the process: the code map builds, then the SQL library.
 func (a *app) close() {
+	if err := a.maps.Close(); err != nil {
+		a.log.Warn("stop the code map builds", "err", err)
+	}
 	if err := a.lib.Close(); err != nil {
 		a.log.Warn("close the SQL library", "err", err)
 	}
