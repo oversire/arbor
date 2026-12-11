@@ -6,6 +6,8 @@ on:
       - .goreleaser.yaml
       - install.sh
       - scripts/install_test.sh
+      - scripts/polyglot.sh
+      - codemap/polyglot/**
       - .github/workflows/release*.yml
   push:
     branches: [main]
@@ -13,19 +15,58 @@ on:
       - .goreleaser.yaml
       - install.sh
       - scripts/install_test.sh
+      - scripts/polyglot.sh
+      - codemap/polyglot/**
       - .github/workflows/release*.yml
 
 permissions:
   contents: read
 
 jobs:
+  # The 4 SQL libraries. goreleaser embeds them. The cache holds only the output, so a hit skips cargo.
+  polyglot:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { dir: darwin_arm64, platform: darwin/arm64, runner: macos-14 }
+          - { dir: darwin_amd64, platform: darwin/amd64, runner: macos-14 }
+          - { dir: linux_amd64, platform: linux/amd64, runner: ubuntu-22.04 }
+          - { dir: linux_arm64, platform: linux/arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: lib
+        uses: actions/cache@v4
+        with:
+          path: codemap/polyglot/lib/${{ matrix.dir }}
+          key: polyglot-${{ matrix.dir }}-${{ hashFiles('codemap/polyglot/lite/Cargo.toml', 'codemap/polyglot/lite/Cargo.lock', 'codemap/polyglot/lite/rust-toolchain.toml', 'codemap/polyglot/lite/src/**', 'scripts/polyglot.sh') }}
+      - if: steps.lib.outputs.cache-hit != 'true'
+        run: scripts/polyglot.sh build ${{ matrix.platform }}
+      - if: runner.os == 'Linux'
+        run: scripts/polyglot.sh glibc ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polyglot-${{ matrix.dir }}
+          path: codemap/polyglot/lib/${{ matrix.dir }}/
+          if-no-files-found: error
+
   goreleaser:
+    needs: polyglot
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: polyglot-*
+          # Outside the checkout: goreleaser refuses a dirty git tree.
+          path: ${{ runner.temp }}/polyglot-dl
+      - run: scripts/polyglot.sh place "$RUNNER_TEMP/polyglot-dl"
+      - run: scripts/polyglot.sh check
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -41,7 +82,28 @@ jobs:
           install-only: true
       - run: goreleaser check
       - run: goreleaser release --snapshot --clean
+        env:
+          ARBOR_REQUIRE_POLYGLOT: "1"
       - run: scripts/install_test.sh --dist dist
+
+  # Load the darwin arm64 library: the go job of ci.yml runs without it on macOS.
+  polyglot-darwin:
+    needs: polyglot
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: polyglot-darwin_arm64
+          path: codemap/polyglot/lib/darwin_arm64
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go -C codemap test ./polyglot/...
+        env:
+          CGO_ENABLED: "0"
+          ARBOR_REQUIRE_POLYGLOT: "1"
 
   install:
     strategy:

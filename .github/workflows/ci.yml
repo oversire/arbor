@@ -9,15 +9,44 @@ permissions:
   contents: read
 
 jobs:
+  # The linux amd64 SQL library. The cache holds only the output, so a hit skips cargo.
+  polyglot:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: lib
+        uses: actions/cache@v4
+        with:
+          path: codemap/polyglot/lib/linux_amd64
+          key: polyglot-linux_amd64-${{ hashFiles('codemap/polyglot/lite/Cargo.toml', 'codemap/polyglot/lite/Cargo.lock', 'codemap/polyglot/lite/rust-toolchain.toml', 'codemap/polyglot/lite/src/**', 'scripts/polyglot.sh') }}
+      - if: steps.lib.outputs.cache-hit != 'true'
+        run: scripts/polyglot.sh build linux/amd64
+      - run: scripts/polyglot.sh glibc linux/amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polyglot-linux_amd64
+          path: codemap/polyglot/lib/linux_amd64/
+          if-no-files-found: error
+
   go:
+    needs: polyglot
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
+      # macOS runs without the library: its tests skip there. release-check.yml loads the darwin library.
+      - if: runner.os == 'Linux'
+        uses: actions/download-artifact@v4
+        with:
+          name: polyglot-linux_amd64
+          path: codemap/polyglot/lib/linux_amd64
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -25,8 +54,20 @@ jobs:
       - run: go test ./...
       - run: go -C codemap vet ./...
       - run: go -C codemap test ./...
+        env:
+          ARBOR_REQUIRE_POLYGLOT: ${{ runner.os == 'Linux' && '1' || '' }}
       - run: go -C codemap test -run '^$' -bench . -benchtime 1x ./...
+        env:
+          ARBOR_REQUIRE_POLYGLOT: ${{ runner.os == 'Linux' && '1' || '' }}
       - run: go -C codemap test -cpu 1,8 -run 'TestBuildDeterministic|TestFrontendGolden' .
+        env:
+          ARBOR_REQUIRE_POLYGLOT: ${{ runner.os == 'Linux' && '1' || '' }}
+      # -race on linux needs cgo. This one step turns it on.
+      - if: runner.os == 'Linux'
+        run: go -C codemap test -race -run TestLibParallel ./polyglot
+        env:
+          CGO_ENABLED: "1"
+          ARBOR_REQUIRE_POLYGLOT: "1"
 
   lint:
     runs-on: ubuntu-latest

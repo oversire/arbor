@@ -22,6 +22,16 @@ cleanup() {
 trap cleanup EXIT
 git -C "$root" worktree add --quiet --detach "$work/base" "$base"
 git -C "$root" worktree add --quiet --detach "$work/head" "$head"
+# The worktrees get the SQL library of this checkout (gitignored), when both have its folder.
+for lib in "$root"/codemap/polyglot/lib/*/polyglot.gz; do
+  [[ -f $lib ]] || continue
+  rel=${lib#"$root"/}
+  for tree in base head; do
+    if [[ -d $work/$tree/$(dirname "$rel") ]]; then
+      cp "$lib" "${lib%.gz}.sha256" "$work/$tree/$(dirname "$rel")/"
+    fi
+  done
+done
 if [[ ! -f $work/base/codemap/bench_test.go ]]; then
   echo "no benchmarks at base"
   exit 0

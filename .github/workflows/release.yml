@@ -8,13 +8,50 @@ permissions:
   contents: write
 
 jobs:
+  # The 4 SQL libraries. goreleaser embeds them. The cache holds only the output, so a hit skips cargo.
+  polyglot:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { dir: darwin_arm64, platform: darwin/arm64, runner: macos-14 }
+          - { dir: darwin_amd64, platform: darwin/amd64, runner: macos-14 }
+          - { dir: linux_amd64, platform: linux/amd64, runner: ubuntu-22.04 }
+          - { dir: linux_arm64, platform: linux/arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: lib
+        uses: actions/cache@v4
+        with:
+          path: codemap/polyglot/lib/${{ matrix.dir }}
+          key: polyglot-${{ matrix.dir }}-${{ hashFiles('codemap/polyglot/lite/Cargo.toml', 'codemap/polyglot/lite/Cargo.lock', 'codemap/polyglot/lite/rust-toolchain.toml', 'codemap/polyglot/lite/src/**', 'scripts/polyglot.sh') }}
+      - if: steps.lib.outputs.cache-hit != 'true'
+        run: scripts/polyglot.sh build ${{ matrix.platform }}
+      - if: runner.os == 'Linux'
+        run: scripts/polyglot.sh glibc ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polyglot-${{ matrix.dir }}
+          path: codemap/polyglot/lib/${{ matrix.dir }}/
+          if-no-files-found: error
+
   goreleaser:
+    needs: polyglot
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: polyglot-*
+          # Outside the checkout: goreleaser refuses a dirty git tree.
+          path: ${{ runner.temp }}/polyglot-dl
+      - run: scripts/polyglot.sh place "$RUNNER_TEMP/polyglot-dl"
+      - run: scripts/polyglot.sh check
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -30,3 +67,5 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The before hooks of .goreleaser.yaml run the polyglot tests with the linux amd64 library.
+          ARBOR_REQUIRE_POLYGLOT: "1"

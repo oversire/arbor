@@ -23,4 +23,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # The linux amd64 SQL library of ci.yml. No build on a miss: the SQL and dbt benchmarks then skip.
+      - uses: actions/cache/restore@v4
+        with:
+          path: codemap/polyglot/lib/linux_amd64
+          key: polyglot-linux_amd64-${{ hashFiles('codemap/polyglot/lite/Cargo.toml', 'codemap/polyglot/lite/Cargo.lock', 'codemap/polyglot/lite/rust-toolchain.toml', 'codemap/polyglot/lite/src/**', 'scripts/polyglot.sh') }}
       - run: scripts/bench-compare.sh ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }}
