@@ -141,6 +141,16 @@ describe('loads', () => {
     expect(env.marks.flow.value.state).toBe('ready')
   })
 
+  it('loads the root level for the root files with the marks off', async () => {
+    env.marks.setOn(false)
+    await env.openFile()
+    expect(env.marksCalls()).toHaveLength(0)
+    env.map.showRootFiles()
+    await env.flush()
+    expect(env.marksCalls().map((u) => u.searchParams.get('section'))).toEqual(['.'])
+    expect(env.marks.level.value.state).toBe('ready')
+  })
+
   it('asks with the file in the file scope', async () => {
     env.map.setMapScope('file')
     await env.openFile()

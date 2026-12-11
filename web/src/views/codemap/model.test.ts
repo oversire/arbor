@@ -343,6 +343,110 @@ describe('zoom', () => {
   })
 })
 
+describe('root files', () => {
+  it('shows the root files and pins the root section', async () => {
+    await openFile(40)
+    const scope = env.map.mapScope.value
+    env.map.showRootFiles()
+    expect(env.map.rootFiles.value).toBe(true)
+    expect(env.map.rootFile.value).toBeUndefined()
+    expect(env.map.zoom.value).toBe('.')
+    expect(env.store.pin.value).toEqual({ worktree: 'sample', section: '.' })
+    expect(env.map.mapScope.value).toBe(scope)
+  })
+
+  it('opens a root file in the editor and keeps the map', async () => {
+    await openFile(40)
+    env.map.showRootFiles()
+    env.map.openRootFile('CLAUDE.md')
+    expect(env.store.activeTab.value?.target).toEqual({ kind: 'code', worktree: 'sample', path: 'CLAUDE.md' })
+    expect(env.store.activeTab.value?.preview).toBe(true)
+    expect(env.store.focus.value).toEqual({ worktree: 'sample', section: '.' })
+    expect(env.map.rootFiles.value).toBe(true)
+    expect(env.map.rootFile.value).toBe('CLAUDE.md')
+  })
+
+  it('closes the list on a zoom', async () => {
+    await openFile(40)
+    env.map.openRootFile('CLAUDE.md')
+    env.map.zoomTo('Events')
+    expect(env.map.rootFiles.value).toBe(false)
+    expect(env.map.zoom.value).toBe('Events')
+  })
+
+  it('closes the root files list when the worktree changes', async () => {
+    await openFile(40)
+    env.map.openRootFile('CLAUDE.md')
+    env.store.pinMap({ worktree: 'other', section: 'S' })
+    expect(env.map.rootFiles.value).toBe(false)
+    expect(env.map.rootFile.value).toBeUndefined()
+    expect(env.map.zoom.value).toBe('.')
+  })
+})
+
+describe('history', () => {
+  it('records one step for zoomTo', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    expect(env.map.history.size).toBe(2)
+    env.map.zoomTo('Events/Retention')
+    expect(env.map.history.size).toBe(3)
+    expect(env.map.history.place.value).toEqual({ at: 3, size: 3 })
+  })
+
+  it('restores the zoom, the pin and the selected row on back', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    env.map.zoomTo('Events/Retention')
+    env.map.gotoRow({ file: FILE, line: 27 }, 'k')
+    expect(env.map.selected.value).toBe('k')
+    env.map.back()
+    env.map.back()
+    expect(env.map.zoom.value).toBe('Events')
+    expect(env.store.pin.value).toEqual({ worktree: 'sample', section: 'Events' })
+    expect(env.map.selected.value).toBeUndefined()
+    env.map.forward()
+    env.map.forward()
+    expect(env.map.zoom.value).toBe('Events/Retention')
+    expect(env.map.selected.value).toBe('k')
+  })
+
+  it('goes back to Follow at the first step', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    env.map.back()
+    expect(env.store.follow.value).toBe(true)
+    expect(env.store.pin.value).toBeUndefined()
+    expect(env.map.zoom.value).toBe('.')
+  })
+
+  it('keeps a restored zoom across a worktree change', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    env.store.pinMap({ worktree: 'other', section: 'S' })
+    env.map.zoomTo('Store')
+    expect(env.store.pin.value).toEqual({ worktree: 'other', section: 'Store' })
+    env.map.back()
+    expect(env.store.focus.value?.worktree).toBe('sample')
+    expect(env.store.pin.value).toEqual({ worktree: 'sample', section: 'Events' })
+    expect(env.map.zoom.value).toBe('Events')
+  })
+
+  it('makes no step for a click on the same section', async () => {
+    await openFile(40)
+    env.map.zoomTo('Events')
+    env.map.zoomTo('Events')
+    expect(env.map.history.size).toBe(2)
+  })
+
+  it('makes no step for Follow', async () => {
+    await openFile(40)
+    env.map.toggleFollow()
+    env.map.toggleFollow()
+    expect(env.map.history.size).toBe(0)
+  })
+})
+
 describe('page tabs', () => {
   it('opens the flow map tab', () => {
     env.map.openTab('flow')

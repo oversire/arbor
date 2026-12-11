@@ -65,7 +65,7 @@ export class MarksModel {
     this.levelQuestion = computed(() => {
       const worktree = map.focusWorktree.value
       const zoom = map.zoom.value
-      if (!worktree || (!this.on.value && zoom === ROOT_ID)) return undefined
+      if (!worktree || (!this.on.value && zoom === ROOT_ID && !map.rootFiles.value)) return undefined
       return sectionQuestion(worktree, zoom)
     })
     this.detailQuestion = computed(() => this.detailOf())

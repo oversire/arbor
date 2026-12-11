@@ -33,7 +33,7 @@ export function FileMarks(props: { marks: Marks }): JSX.Element {
       {rows.length === 0 && <p class="empty">No mark that is on.</p>}
       {rows.map(({ s, shown }) => (
         <div key={s.id} class={`fmr${s.change ? ' c' : ''}`}>
-          <button type="button" class="mgo" onClick={() => map.gotoRow({ file, line: s.line })}>
+          <button type="button" class="mgo" onClick={() => map.gotoRow({ file, line: s.line }, s.id)}>
             <code class="fn">{s.name}</code>
             {s.change && <span class={`osc${s.change === 'removed' ? '' : ' cg'}`}>{s.change}</span>}
             <MarkChips marks={shown} />

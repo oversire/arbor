@@ -26,6 +26,7 @@ type Props = {
 
 function classOf(p: Props): string {
   let c = 'tmc'
+  if (p.item.kind === 'files') c += ' files'
   if (p.current) c += ' self'
   if (p.item.changed > 0) c += ' ch'
   if (p.marksOn && p.marks.length === 0) c += ' nm'

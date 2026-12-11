@@ -14,6 +14,7 @@ import { createStore } from './state/store'
 import { applyUrl, syncUrl } from './state/url'
 import { CleanView } from './views/CleanView'
 import { codeMapView } from './views/codemap/CodeMapPanel'
+import { syncBrowserHistory } from './views/codemap/history'
 import { MapStatus } from './views/codemap/MapStatus'
 import { MarksModel } from './views/codemap/marksModel'
 import { MapModel } from './views/codemap/model'
@@ -94,6 +95,7 @@ async function start(host: HTMLElement): Promise<void> {
 
   applyUrl(store, window)
   syncUrl(store, window)
+  syncBrowserHistory(map, store, window)
   bindKeys(window, services)
   explorer.start()
   notes.start()

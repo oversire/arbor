@@ -104,7 +104,7 @@ function FlowMapEditor(_props: { target: Target }): JSX.Element {
   const pick = (c: FlowCard) => {
     if (c.resource) marks.toggleHighlight(c.resource.key)
     else if (c.node?.kind === 'section') map.zoomTo(c.node.id)
-    else if (c.node?.file !== undefined) map.gotoRow({ file: c.node.file, line: c.node.line ?? 1 })
+    else if (c.node?.file !== undefined) map.gotoRow({ file: c.node.file, line: c.node.line ?? 1 }, c.node.id)
   }
   const heads: [keyof FlowLayout['columns'], string][] = [
     ['in', 'In'],

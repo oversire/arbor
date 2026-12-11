@@ -27,11 +27,13 @@ export function MapRow(props: Props): JSX.Element {
     else void map.expandRow(path, row)
   }
   const mark = row.outside ? '↗' : lead
+  const sel = map.selected.value === path
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: the buttons inside the item take the focus
     <div
-      class={`mrow${row.change ? ' c' : ''}${row.outside ? ' x' : ''}`}
+      class={`mrow${row.change ? ' c' : ''}${row.outside ? ' x' : ''}${sel ? ' sel' : ''}`}
       role="treeitem"
+      aria-selected={sel ? 'true' : undefined}
       aria-level={level + 1}
       aria-expanded={expandable ? open : undefined}
       style={`--d:${level}`}
@@ -51,7 +53,7 @@ export function MapRow(props: Props): JSX.Element {
           {mark}
         </span>
       )}
-      <button type="button" class="mgo" onClick={() => map.gotoRow(row)}>
+      <button type="button" class="mgo" onClick={() => map.gotoRow(row, path)}>
         <code class="fn">{row.name}</code>
         {tagsOf(row, home).map((t) => (
           <span key={t.text} class={`osc${t.cls ? ` ${t.cls}` : ''}`} title={t.title ?? ''}>

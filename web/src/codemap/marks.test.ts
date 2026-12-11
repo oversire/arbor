@@ -8,6 +8,7 @@ import {
   PRESETS,
   pillFit,
   presetOf,
+  rootFileCells,
   signOf,
   visibleCounts,
 } from './marks'
@@ -124,9 +125,15 @@ describe('cellItems', () => {
     const items = cellItems(cells, true)
     expect(items.map((i) => [i.id, i.name, i.value, i.kind])).toEqual([
       ['Events', 'Events', 90, 'section'],
-      [ROOT_ID, ROOT_FILES, 15, 'files'],
+      [ROOT_ID, `${ROOT_FILES} · 2`, 15, 'files'],
     ])
     expect(items[1]?.marks).toEqual([mc('exe', 2, 'new', { new: 1 })])
+  })
+
+  it('gives the file cells of a level', () => {
+    const level = [cell('z.go', 'file', 1, []), ...cells]
+    expect(rootFileCells(level).map((c) => c.id)).toEqual(['main.go', 'util.go', 'z.go'])
+    expect(rootFileCells([cells[0] as MarkCell])).toEqual([])
   })
   it('keeps each file below the root', () => {
     expect(cellItems(cells, false).map((i) => i.kind)).toEqual(['section', 'file', 'file'])

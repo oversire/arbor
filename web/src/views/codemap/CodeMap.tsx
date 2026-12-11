@@ -5,10 +5,13 @@ import { languageOf } from '../../codemap/symbols'
 import type { Marks, ShowSection } from '../../codemap/types'
 import type { Loadable } from '../../state/store'
 import { useServices } from '../../workbench/registry'
+import { historyButton } from './history'
 import { MapBody, waiting } from './MapBody'
 import { MapCrumb } from './MapCrumb'
 import { MarkKindChips } from './MarkKindChips'
 import { MarksBar } from './MarksBar'
+import type { MapModel } from './model'
+import { RootFiles } from './RootFiles'
 import { ScopeSwitch } from './ScopeSwitch'
 import { Treemap } from './Treemap'
 
@@ -31,6 +34,28 @@ function heightOf(wide: boolean, on: boolean): number {
   return on ? HEIGHT_ON : HEIGHT_OFF
 }
 
+// The mouse side buttons go back and forward. preventDefault stops the page history of the browser.
+function sideButton(map: Pick<MapModel, 'back' | 'forward'>, e: MouseEvent, go: boolean): void {
+  const to = historyButton(e)
+  if (!to) return
+  e.preventDefault()
+  if (!go) return
+  if (to === 'back') map.back()
+  else map.forward()
+}
+
+// The part below the treemap: the root files, the folder lens text or the body of the scope.
+function bodyOf(rootFiles: boolean, folders: boolean, path: string): JSX.Element {
+  if (rootFiles) return <RootFiles />
+  if (folders)
+    return (
+      <Empty
+        text={`No ${languageOf(path)} index yet, so the map shows folders only. Functions and calls come with an indexer.`}
+      />
+    )
+  return <MapBody />
+}
+
 // The code map: the scope, the marks, the crumb, the treemap of the zoom section and the body.
 export function CodeMap(props: { wide?: boolean }): JSX.Element {
   const { map, marks, store } = useServices()
@@ -50,11 +75,16 @@ export function CodeMap(props: { wide?: boolean }): JSX.Element {
   const name = sections.find((s) => s.id === zoom)?.name ?? zoom
   const pick = (it: TreemapItem) => {
     if (it.kind === 'file') map.pinFile(it.id)
-    else if (it.kind === 'files') map.pinSection(ROOT_ID)
+    else if (it.kind === 'files') map.showRootFiles()
     else map.zoomTo(it.id)
   }
   return (
-    <div class={props.wide ? 'cmap wide' : 'cmap'}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the mouse side buttons are a short way; the head buttons and Alt+arrows do the same
+    <div
+      class={props.wide ? 'cmap wide' : 'cmap'}
+      onMouseDown={(e) => sideButton(map, e, false)}
+      onMouseUp={(e) => sideButton(map, e, true)}
+    >
       {!folders && (
         <>
           <ScopeSwitch />
@@ -74,13 +104,7 @@ export function CodeMap(props: { wide?: boolean }): JSX.Element {
       ) : (
         waiting(level, () => map.reload(), 'Loading the section.')
       )}
-      {folders ? (
-        <Empty
-          text={`No ${languageOf(focus.path ?? '')} index yet, so the map shows folders only. Functions and calls come with an indexer.`}
-        />
-      ) : (
-        <MapBody />
-      )}
+      {bodyOf(map.rootFiles.value, folders, focus.path ?? '')}
     </div>
   )
 }

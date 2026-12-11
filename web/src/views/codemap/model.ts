@@ -1,4 +1,4 @@
-import { computed, effect, type ReadonlySignal, type Signal, signal } from '@preact/signals'
+import { batch, computed, effect, type ReadonlySignal, type Signal, signal } from '@preact/signals'
 import { type ApiClient, ApiError } from '../../api/client'
 import type { ArborEvent } from '../../api/types'
 import { childOn, folderSection, ROOT_ID, topSection } from '../../codemap/sections'
@@ -6,6 +6,7 @@ import { displayName, symbolAt } from '../../codemap/symbols'
 import type { CodeSymbol, Impact, Outline, OutlineRow, Show } from '../../codemap/types'
 import type { Loadable, MapFocus, Store, Target } from '../../state/store'
 import type { ExplorerModel } from '../explorerModel'
+import { MapHistory } from './history'
 
 export type MapScope = 'auto' | 'symbol' | 'file' | 'section' | 'change'
 export type EffectiveScope = Exclude<MapScope, 'auto'>
@@ -43,6 +44,40 @@ function isAbort(err: unknown): boolean {
 }
 
 type Deps = { storage: Storage; delay?: number }
+
+// One step of the map history: the state that a click changes.
+export type MapEntry = {
+  zoom: string
+  follow: boolean
+  pin?: MapFocus
+  scope: MapScope
+  rootFiles: boolean
+  rootFile?: string
+  row?: string
+}
+
+function samePin(a: MapFocus | undefined, b: MapFocus | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  return (
+    a.worktree === b.worktree &&
+    a.path === b.path &&
+    a.line === b.line &&
+    a.symbol === b.symbol &&
+    a.section === b.section
+  )
+}
+
+function sameEntry(a: MapEntry, b: MapEntry): boolean {
+  return (
+    a.zoom === b.zoom &&
+    a.follow === b.follow &&
+    samePin(a.pin, b.pin) &&
+    a.scope === b.scope &&
+    a.rootFiles === b.rootFiles &&
+    a.rootFile === b.rootFile &&
+    a.row === b.row
+  )
+}
 
 // Runs loads into signals. The old data stays while the same question loads again.
 export class Fetcher {
@@ -108,6 +143,13 @@ export class MapModel {
   readonly indexState: ReadonlySignal<IndexState>
   // The section that the treemap shows. Only a click on a cell or on the crumb changes it.
   readonly zoom = signal(ROOT_ID)
+  readonly history = new MapHistory<MapEntry>(sameEntry)
+  // The body shows the list of the root files.
+  readonly rootFiles = signal(false)
+  // The root file that the list shows as open.
+  readonly rootFile = signal<string | undefined>(undefined)
+  // The key of the selected row.
+  readonly selected = signal<string | undefined>(undefined)
   // Counts the change hints, so each load runs again.
   readonly loads: ReadonlySignal<number>
   private readonly fileWorktree: ReadonlySignal<string>
@@ -121,6 +163,8 @@ export class MapModel {
   private readonly fetcher = new Fetcher()
   private readonly pending = new Set<string>()
   private reloadTimer: ReturnType<typeof setTimeout> | undefined
+  // The worktree of the zoom. restore() sets it, so a restored zoom stays.
+  private zoomWorktree: string | undefined
 
   constructor(
     private readonly api: ApiClient,
@@ -207,13 +251,18 @@ export class MapModel {
 
   // Loads the data and loads it again when a hint comes. It gives a stop function.
   start(): () => void {
-    let worktree = this.focusWorktree.peek()
+    this.zoomWorktree = this.focusWorktree.peek()
     const stops = [
       effect(() => {
         const now = this.focusWorktree.value
-        if (now === worktree) return
-        worktree = now
-        this.zoom.value = ROOT_ID
+        if (now === this.zoomWorktree) return
+        this.zoomWorktree = now
+        batch(() => {
+          this.zoom.value = ROOT_ID
+          this.rootFiles.value = false
+          this.rootFile.value = undefined
+          this.selected.value = undefined
+        })
       }),
       effect(() => {
         const s = this.cursorSymbol.value
@@ -327,6 +376,8 @@ export class MapModel {
   // Follow becomes Pinned with the current focus and its section. Pinned becomes Follow.
   toggleFollow(): void {
     const { store } = this
+    this.rootFiles.value = false
+    this.rootFile.value = undefined
     if (!store.follow.peek()) {
       store.setFollow(true)
       store.pin.value = undefined
@@ -342,24 +393,115 @@ export class MapModel {
   }
 
   pinSection(id: string): void {
+    this.navigate(() => this.pinSectionOnly(id))
+  }
+
+  private pinSectionOnly(id: string): void {
     const f = this.store.focus.peek()
     if (!f) return
     this.store.pinMap({ worktree: f.worktree, section: id })
     this.setMapScope('section')
+    this.rootFiles.value = false
   }
 
   // Shows a section in the treemap and pins it.
   zoomTo(id: string): void {
-    this.zoom.value = id
-    this.pinSection(id)
+    this.navigate(() => {
+      this.zoom.value = id
+      this.pinSectionOnly(id)
+    })
   }
 
   // Pins a file of the zoom section and shows the file scope.
   pinFile(path: string): void {
-    const f = this.store.focus.peek()
-    if (!f) return
-    this.store.pinMap({ worktree: f.worktree, path, section: this.zoom.peek() })
-    this.setMapScope('file')
+    this.navigate(() => {
+      const f = this.store.focus.peek()
+      if (!f) return
+      this.store.pinMap({ worktree: f.worktree, path, section: this.zoom.peek() })
+      this.setMapScope('file')
+      this.rootFiles.value = false
+    })
+  }
+
+  // Shows the list of the root files. The scope stays.
+  showRootFiles(): void {
+    this.pinRootFiles(undefined)
+  }
+
+  // Opens a root file in the editor. The pin comes first, so the map stays on the list.
+  openRootFile(path: string): void {
+    const worktree = this.pinRootFiles(path)
+    if (worktree === undefined) return
+    this.store.open({ kind: 'code', worktree, path }, { preview: true })
+  }
+
+  private pinRootFiles(file: string | undefined): string | undefined {
+    const worktree = this.store.focus.peek()?.worktree
+    if (worktree === undefined) return undefined
+    this.navigate(() => {
+      this.store.pinMap({ worktree, section: ROOT_ID })
+      this.zoom.value = ROOT_ID
+      this.rootFiles.value = true
+      this.rootFile.value = file
+    })
+    return worktree
+  }
+
+  back(): void {
+    const e = this.history.back()
+    if (e) this.restore(e)
+  }
+
+  forward(): void {
+    const e = this.history.forward()
+    if (e) this.restore(e)
+  }
+
+  // Moves to a step of the history, for the browser buttons.
+  moveTo(id: number): void {
+    const e = this.history.moveTo(id)
+    if (e) this.restore(e)
+  }
+
+  private entry(): MapEntry {
+    const { store } = this
+    const e: MapEntry = {
+      zoom: this.zoom.peek(),
+      follow: store.follow.peek(),
+      scope: this.mapScope.peek(),
+      rootFiles: this.rootFiles.peek(),
+    }
+    const pin = store.follow.peek() ? undefined : store.pin.peek()
+    if (pin !== undefined) e.pin = pin
+    const file = this.rootFile.peek()
+    if (file !== undefined) e.rootFile = file
+    const row = this.selected.peek()
+    if (row !== undefined) e.row = row
+    return e
+  }
+
+  private restore(e: MapEntry): void {
+    const { store } = this
+    batch(() => {
+      if (e.pin) store.pinMap(e.pin)
+      else {
+        store.setFollow(e.follow)
+        store.pin.value = undefined
+      }
+      this.zoomWorktree = this.focusWorktree.peek()
+      if (this.mapScope.peek() !== e.scope) this.setMapScope(e.scope)
+      this.zoom.value = e.zoom
+      this.rootFiles.value = e.rootFiles
+      this.rootFile.value = e.rootFile
+      this.selected.value = e.row
+    })
+  }
+
+  // Records the state before and after one click as steps.
+  private navigate(move: () => void): void {
+    if (this.history.size === 0) this.history.push(this.entry())
+    move()
+    this.history.push(this.entry())
   }
 
   // Flips the open state of a row. wasOpen is the state that the user sees now.
@@ -383,10 +525,13 @@ export class MapModel {
     }
   }
 
-  // Opens the file of a row at its line, in the worktree of the focus.
-  gotoRow(row: { file: string; line: number }): void {
+  // Opens the file of a row at its line, in the worktree of the focus. key selects the row.
+  gotoRow(row: { file: string; line: number }, key?: string): void {
     const worktree = this.store.focus.peek()?.worktree
     if (!worktree) return
+    this.navigate(() => {
+      this.selected.value = key
+    })
     this.store.open({ kind: 'code', worktree, path: row.file, line: row.line }, { preview: true })
   }
 
@@ -434,7 +579,7 @@ export class MapModel {
     if (show.state !== 'ready') return undefined
     const zoom = this.zoom.value
     const section = this.focusSection.value
-    if (zoom === ROOT_ID) return topSection(show.value.sections, section)
+    if (zoom === ROOT_ID) return this.rootFiles.value ? ROOT_ID : topSection(show.value.sections, section)
     const path = this.focusPath.value
     if (section === zoom && path !== undefined) return path
     return childOn(show.value.sections, zoom, section)

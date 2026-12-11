@@ -134,21 +134,23 @@ export function markKindOf(f: Fact): MarkKind | undefined {
   return Object.hasOwn(FACT_KINDS, f.kind) ? FACT_KINDS[f.kind] : undefined
 }
 
-// The treemap items of a level. At the root, the own files of the root become one "Root files" item.
+// The file cells of a level, in id order.
+export function rootFileCells(cells: readonly MarkCell[]): MarkCell[] {
+  return cells.filter((c) => c.kind === 'file').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+// The treemap items of a level. At the root, the own files of the root become one "Root files · N" item.
 export function cellItems(cells: readonly MarkCell[], root: boolean): TreemapItem[] {
   const items: TreemapItem[] = []
-  const files: MarkCell[] = []
   for (const c of cells) {
-    if (root && c.kind === 'file') {
-      files.push(c)
-      continue
-    }
+    if (root && c.kind === 'file') continue
     items.push({ id: c.id, name: c.name, value: c.lines, changed: c.changed, kind: c.kind, marks: c.marks })
   }
+  const files = root ? rootFileCells(cells) : []
   if (files.length > 0) {
     items.push({
       id: ROOT_ID,
-      name: ROOT_FILES,
+      name: `${ROOT_FILES} · ${files.length}`,
       value: files.reduce((n, c) => n + c.lines, 0),
       changed: files.reduce((n, c) => n + c.changed, 0),
       kind: 'files',

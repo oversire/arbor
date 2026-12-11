@@ -24,7 +24,7 @@ export function RootMarks(props: { marks: Marks }): JSX.Element {
           key={c.id}
           type="button"
           class="touch"
-          onClick={() => (c.kind === 'section' ? map.zoomTo(c.id) : map.pinFile(c.id))}
+          onClick={() => (c.kind === 'section' ? map.zoomTo(c.id) : map.openRootFile(c.id))}
         >
           <span class="tn">{c.name}</span>
           <span class="mkps">
