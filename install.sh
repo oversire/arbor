@@ -60,6 +60,20 @@ sha256_of() {
 	fi
 }
 
+# is_musl tells whether the C library is musl. arbor needs glibc.
+is_musl() {
+	if have ldd && ldd --version 2>&1 | grep -q musl; then
+		return 0
+	fi
+	for loader in /lib64/ld-linux-x86-64.so.2 /lib/ld-linux-aarch64.so.1 /lib/ld-linux-x86-64.so.2; do
+		if [ -e "$loader" ]; then return 1; fi
+	done
+	for loader in /lib/ld-musl-*.so.1; do
+		if [ -e "$loader" ]; then return 0; fi
+	done
+	return 1
+}
+
 main() {
 	if [ "$#" -gt 0 ]; then
 		err "this script takes no arguments. Use ARBOR_VERSION, ARBOR_INSTALL_DIR and ARBOR_BASE_URL."
@@ -92,6 +106,10 @@ main() {
 		if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
 			cpu=arm64
 		fi
+	fi
+
+	if [ "$os" = linux ] && is_musl; then
+		err "arbor needs glibc. Alpine and other musl systems are not supported."
 	fi
 
 	base=${ARBOR_BASE_URL:-https://github.com/oversire/arbor/releases}

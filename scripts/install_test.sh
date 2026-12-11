@@ -205,6 +205,22 @@ run_fake() {
   inst "$sh_bin" PATH="$home/fake:$PATH"
   expect "unsupported-cpu$tag" 1 "unsupported CPU" && ok "unsupported-cpu$tag"
 
+  new_case; mkdir -p "$home/fake"
+  # shellcheck disable=SC2016 # the fake script expands $1 and $@ when it runs
+  printf '#!/bin/sh\nif [ "$1" = -s ]; then echo Linux; else exec "%s" "$@"; fi\n' "$(command -v uname)" >"$home/fake/uname"
+  printf '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 1\n' >"$home/fake/ldd"
+  chmod 755 "$home/fake/uname" "$home/fake/ldd"
+  inst "$sh_bin" PATH="$home/fake:$PATH"
+  if expect "musl$tag" 1 "arbor needs glibc"; then
+    if [[ -e $bin/arbor ]]; then bad "musl$tag" "arbor was installed"; else ok "musl$tag"; fi
+  fi
+
+  new_case; mkdir -p "$home/fake"
+  printf '#!/bin/sh\necho "ldd (GNU libc) 2.36"\n' >"$home/fake/ldd"
+  chmod 755 "$home/fake/ldd"
+  inst "$sh_bin" PATH="$home/fake:$PATH"
+  expect "glibc-ldd$tag" 0 && version_is "glibc-ldd$tag" 0.0.2 && ok "glibc-ldd$tag"
+
   if [[ $(id -u) -eq 0 ]]; then
     echo "skip not-writable$tag: runs as root"
   else
