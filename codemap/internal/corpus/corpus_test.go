@@ -1,0 +1,163 @@
+package corpus
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/oversire/arbor/codemap"
+)
+
+var langs = []string{"go", "js", "ts", "tsx", "py", "sql", "dbt"}
+
+func TestCorpusDeterministic(t *testing.T) {
+	t.Parallel()
+	for _, lang := range langs {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			s := Spec{Lang: lang, Files: 25, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 7}
+			a, b := t.TempDir(), t.TempDir()
+			pa, err := Write(a, s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pb, err := Write(b, s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pa) != s.Files || strings.Join(pa, ",") != strings.Join(pb, ",") {
+				t.Fatalf("paths differ or are not %d: %d %d", s.Files, len(pa), len(pb))
+			}
+			sa, sb := snapshot(t, a), snapshot(t, b)
+			if len(sa) < len(pa) {
+				t.Fatalf("files = %d", len(sa))
+			}
+			for p, body := range sa {
+				if sb[p] != body {
+					t.Errorf("%s differs between two runs", p)
+				}
+			}
+		})
+	}
+}
+
+func TestCorpusSeedChangesBytes(t *testing.T) {
+	t.Parallel()
+	a, b := t.TempDir(), t.TempDir()
+	s := Spec{Lang: "go", Files: 12, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 1}
+	if _, err := Write(a, s); err != nil {
+		t.Fatal(err)
+	}
+	s.Seed = 2
+	if _, err := Write(b, s); err != nil {
+		t.Fatal(err)
+	}
+	same := true
+	for p, body := range snapshot(t, a) {
+		same = same && snapshot(t, b)[p] == body
+	}
+	if same {
+		t.Error("two seeds gave the same bytes")
+	}
+}
+
+func TestCorpusUnknownLang(t *testing.T) {
+	t.Parallel()
+	if _, err := Write(t.TempDir(), Spec{Lang: "cobol", Files: 1}); !errors.Is(err, ErrLang) {
+		t.Errorf("err = %v, want ErrLang", err)
+	}
+}
+
+func TestCorpusGoBuilds(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := Spec{Lang: "go", Files: 50, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 42}
+	paths, err := Write(dir, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make([]codemap.TreeFile, 0, len(paths)+1)
+	sites := 0
+	site := regexp.MustCompile(`(?m)^\tF\d{4}_\d+\(\)$`)
+	for _, p := range append(paths, "go.mod") {
+		b, err := os.ReadFile(filepath.Join(dir, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sites += len(site.FindAll(b, -1))
+		files = append(files, codemap.TreeFile{Path: p, Hash: codemap.BlobHash(b), Size: int64(len(b))})
+	}
+	dt, err := codemap.NewDirTree(dir, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dt.Close()
+	b := codemap.NewBuilder(codemap.NewGoIndexer(), func() time.Time { return time.Unix(0, 0) })
+	ix, err := b.Full(context.Background(), dt, strings.Repeat("a", 40), "corpus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	for _, c := range ix.Calls {
+		calls += c.Count
+	}
+	if len(ix.Symbols) != s.Files*s.FuncsPerFile || len(ix.Errors) != 0 || calls != sites {
+		t.Errorf("symbols = %d (want %d), errors = %d, calls = %d (want %d)", len(ix.Symbols), s.Files*s.FuncsPerFile, len(ix.Errors), calls, sites)
+	}
+}
+
+func TestMutateChangesOnlyGiven(t *testing.T) {
+	t.Parallel()
+	for _, lang := range langs {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			paths, err := Write(dir, Spec{Lang: lang, Files: 15, FuncsPerFile: 3, CallsPerFunc: 2, Seed: 3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, dir)
+			given := []string{paths[2], paths[9]}
+			if err := Mutate(dir, given, 5); err != nil {
+				t.Fatal(err)
+			}
+			for p, body := range snapshot(t, dir) {
+				rel := strings.TrimPrefix(p, "/")
+				changed := body != before[p]
+				if want := rel == given[0] || rel == given[1]; changed != want {
+					t.Errorf("%s changed = %v, want %v", rel, changed, want)
+				}
+			}
+		})
+	}
+}
+
+func TestMutateMissingFile(t *testing.T) {
+	t.Parallel()
+	if err := Mutate(t.TempDir(), []string{"nope.go"}, 1); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("err = %v, want not exist", err)
+	}
+}
+
+// snapshot reads all files under dir.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		out[strings.TrimPrefix(p, dir)] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}

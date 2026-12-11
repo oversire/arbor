@@ -1,0 +1,289 @@
+// Package corpus writes fixed source trees for the benchmarks. The same Spec gives the same bytes.
+package corpus
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// ErrLang means that the language is not in the list: go, js, ts, tsx, py, sql, dbt.
+var ErrLang = errors.New("corpus: unknown language")
+
+// Spec describes one corpus. For sql and dbt, a function is a statement or a CTE, and a call is a join or a ref.
+type Spec struct {
+	Lang                              string
+	Files, FuncsPerFile, CallsPerFunc int
+	Seed                              int64
+}
+
+const groupSize = 10 // files in one folder
+
+type gen struct {
+	s   Spec
+	rng *rand.Rand
+}
+
+// Write writes the corpus under dir and gives the sorted slash paths of the source files, relative to dir.
+// A Go corpus also gets a go.mod, and a dbt corpus gets a dbt_project.yml. These two are not in the list.
+func Write(dir string, s Spec) ([]string, error) {
+	g := &gen{s: s, rng: rand.New(rand.NewPCG(uint64(s.Seed), 0x9e3779b97f4a7c15))}
+	var file func(f int) (string, string)
+	var extra map[string]string
+	switch s.Lang {
+	case "go":
+		file, extra = g.goFile, map[string]string{"go.mod": "module corpus\n\ngo 1.22\n"}
+	case "js", "ts", "tsx":
+		file = g.scriptFile
+	case "py":
+		file = g.pyFile
+	case "sql":
+		file = g.sqlFile
+	case "dbt":
+		file, extra = g.dbtFile, map[string]string{"dbt_project.yml": "name: corpus\nversion: '1.0'\nprofile: corpus\nmodel-paths: [models]\n"}
+	default:
+		return nil, fmt.Errorf("%w: %q", ErrLang, s.Lang)
+	}
+	out := make([]string, 0, s.Files)
+	for f := range s.Files {
+		p, body := file(f)
+		if err := put(dir, p, body); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+		if s.Lang == "py" && f%groupSize == 0 {
+			if err := put(dir, path.Join(path.Dir(p), "__init__.py"), ""); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for p, body := range extra {
+		if err := put(dir, p, body); err != nil {
+			return nil, err
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// Mutate changes the given files for a branch-like scan. It adds a function with a call in a loop and an I/O call.
+// A SQL file gets a cross join. A dbt model gets a ref in a Jinja loop.
+func Mutate(dir string, paths []string, seed int64) error {
+	for _, p := range paths {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		b, err := os.ReadFile(full)
+		if err != nil {
+			return fmt.Errorf("mutate corpus: %w", err)
+		}
+		add, err := mutation(p, string(b), seed)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(full, append(b, add...), 0o644); err != nil {
+			return fmt.Errorf("mutate corpus: %w", err)
+		}
+	}
+	return nil
+}
+
+func mutation(p, body string, seed int64) (string, error) {
+	id := strings.TrimSuffix(path.Base(p), path.Ext(p))
+	num := id[strings.LastIndexAny(id, "_f")+1:]
+	switch path.Ext(p) {
+	case ".go":
+		return fmt.Sprintf("\nfunc Mutated%d() {\n\tfor k := 0; k < 3; k++ {\n\t\tF%s_0()\n\t\t_, _ = os.ReadFile(\"mutated.txt\")\n\t}\n}\n", seed, num), nil
+	case ".js", ".ts", ".tsx":
+		return fmt.Sprintf("\nexport async function mutated%d() {\n  for (let k = 0; k < 3; k++) {\n    f%s_0(k)\n    await fetch('http://mutated.example/' + k)\n  }\n}\n", seed, num), nil
+	case ".py":
+		return fmt.Sprintf("\n\ndef mutated%d():\n    for k in range(3):\n        f%s_0(k)\n        requests.get('http://mutated.example/%%d' %% k)\n", seed, num), nil
+	case ".sql":
+		if strings.Contains(body, "{{") {
+			return fmt.Sprintf("\n{%% for i in range(3) %%}\n-- mutated%d {{ ref('model_0000') }}\n{%% endfor %%}\n", seed), nil
+		}
+		return fmt.Sprintf("\nSELECT * FROM mutated%d_a CROSS JOIN mutated%d_b ORDER BY 1;\n", seed, seed), nil
+	}
+	return "", fmt.Errorf("%w: %s", ErrLang, p)
+}
+
+// pick gives a call target that comes before (f, i): same folder, earlier file or earlier function. ok is false for the first function.
+func (g *gen) pick(f, i int) (tf, tj int, ok bool) {
+	lo := f / groupSize * groupSize
+	n := (f-lo)*g.s.FuncsPerFile + i
+	if n == 0 {
+		return 0, 0, false
+	}
+	k := g.rng.IntN(n)
+	return lo + k/g.s.FuncsPerFile, k % g.s.FuncsPerFile, true
+}
+
+func dirOf(f int) string { return fmt.Sprintf("pkg%03d", f/groupSize) }
+
+func (g *gen) goFile(f int) (string, string) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "package %s\n\nimport \"os\"\n\nvar _ = os.Args\n", dirOf(f))
+	for i := range g.s.FuncsPerFile {
+		fmt.Fprintf(&b, "\nfunc F%04d_%d() {\n", f, i)
+		for range g.s.CallsPerFunc {
+			if tf, tj, ok := g.pick(f, i); ok {
+				fmt.Fprintf(&b, "\tF%04d_%d()\n", tf, tj)
+			}
+		}
+		if i%4 == 0 {
+			b.WriteString("\tfor k := 0; k < 3; k++ {\n\t\t_, _ = os.ReadFile(\"data.txt\")\n\t}\n")
+		}
+		b.WriteString("}\n")
+	}
+	return fmt.Sprintf("%s/f%04d.go", dirOf(f), f), b.String()
+}
+
+// imports collects the targets of one file: file number -> function numbers.
+type imports map[int]map[int]bool
+
+func (m imports) add(f, j int) {
+	if m[f] == nil {
+		m[f] = map[int]bool{}
+	}
+	m[f][j] = true
+}
+
+// lines renders one import line for each target file. format has the verbs: names, file number.
+func (m imports) lines(format, prefix string) string {
+	var out strings.Builder
+	for _, tf := range slices.Sorted(maps.Keys(m)) {
+		names := make([]string, 0, len(m[tf]))
+		for _, j := range slices.Sorted(maps.Keys(m[tf])) {
+			names = append(names, fmt.Sprintf("%s%04d_%d", prefix, tf, j))
+		}
+		fmt.Fprintf(&out, format, strings.Join(names, ", "), tf)
+	}
+	return out.String()
+}
+
+func (g *gen) scriptFile(f int) (string, string) {
+	ts := g.s.Lang != "js"
+	imp := imports{}
+	var body strings.Builder
+	for i := range g.s.FuncsPerFile {
+		sig := "(n)"
+		if ts {
+			sig = "(n: number): Promise<number>"
+		}
+		fmt.Fprintf(&body, "\nexport async function f%04d_%d%s {\n", f, i, sig)
+		for range g.s.CallsPerFunc {
+			if tf, tj, ok := g.pick(f, i); ok {
+				imp.add(tf, tj)
+				fmt.Fprintf(&body, "  await f%04d_%d(n)\n", tf, tj)
+			}
+		}
+		if i%4 == 0 {
+			body.WriteString("  for (let k = 0; k < 3; k++) {\n    await fetch('http://example.test/' + k)\n  }\n")
+		}
+		if i%7 == 0 {
+			body.WriteString("  await db.query('SELECT id, name FROM users u JOIN orders o ON o.user_id = u.id WHERE u.id = ' + n)\n")
+		}
+		body.WriteString("  return n\n}\n")
+	}
+	if g.s.Lang == "tsx" {
+		fmt.Fprintf(&body, "\nexport function C%04d(props: { n: number }) {\n  return <div>{props.n}</div>\n}\n", f)
+	}
+	head, format := "const db = { query: async (q) => q }\n", "import { %s } from './f%[2]04d.js'\n"
+	if ts {
+		head, format = "declare const db: { query(q: string): Promise<unknown> }\n", "import { %s } from './f%[2]04d'\n"
+	}
+	return fmt.Sprintf("%s/f%04d.%s", dirOf(f), f, g.s.Lang), head + imp.lines(format, "f") + body.String()
+}
+
+func (g *gen) pyFile(f int) (string, string) {
+	imp := imports{}
+	var body strings.Builder
+	for i := range g.s.FuncsPerFile {
+		fmt.Fprintf(&body, "\n\ndef f%04d_%d(n):\n", f, i)
+		for range g.s.CallsPerFunc {
+			if tf, tj, ok := g.pick(f, i); ok {
+				imp.add(tf, tj)
+				fmt.Fprintf(&body, "    f%04d_%d(n)\n", tf, tj)
+			}
+		}
+		if i%4 == 0 {
+			body.WriteString("    for k in range(3):\n        requests.get('http://example.test/%d' % k)\n")
+		}
+		if i%7 == 0 {
+			body.WriteString("    cur.execute('SELECT id, name FROM users u JOIN orders o ON o.user_id = u.id WHERE u.id = %s', (n,))\n")
+		}
+		body.WriteString("    return n\n")
+	}
+	return fmt.Sprintf("%s/f%04d.py", dirOf(f), f), "import requests\n\ncur = None\n" + imp.lines("from .f%[2]04d import %[1]s\n", "f") + body.String()
+}
+
+// sqlFile makes one migration-like file: a table, an index and one query for each function.
+func (g *gen) sqlFile(f int) (string, string) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CREATE TABLE t%04d (id integer PRIMARY KEY, owner_id integer, created_at timestamp, name text);\n", f)
+	fmt.Fprintf(&b, "CREATE INDEX t%04d_owner ON t%04d (owner_id);\n", f, f)
+	for i := range g.s.FuncsPerFile {
+		fmt.Fprintf(&b, "\nSELECT a.id, lower(a.name) AS n, count(*) AS c FROM t%04d a", f)
+		for j := range g.s.CallsPerFunc {
+			t := g.rng.IntN(f + 1)
+			if (f+i+j)%11 == 0 {
+				fmt.Fprintf(&b, " CROSS JOIN t%04d j%d", t, j)
+			} else {
+				fmt.Fprintf(&b, " JOIN t%04d j%d ON j%d.owner_id = a.id", t, j, j)
+			}
+		}
+		b.WriteString(" WHERE a.created_at > '2020-01-01' AND lower(a.name) = 'x' GROUP BY a.id, a.name")
+		if i%3 == 0 {
+			b.WriteString(" ORDER BY c DESC")
+		}
+		b.WriteString(";\n")
+	}
+	return fmt.Sprintf("sql/f%04d.sql", f), b.String()
+}
+
+// dbtFile makes one model. A function is a CTE and a call is a ref.
+func (g *gen) dbtFile(f int) (string, string) {
+	var b strings.Builder
+	mat := "view"
+	if f%3 == 0 {
+		mat = "table"
+	}
+	fmt.Fprintf(&b, "{{ config(materialized='%s') }}\n\nwith\n", mat)
+	for i := range g.s.FuncsPerFile {
+		fmt.Fprintf(&b, "c%d as (\n  select a.id, a.name, sum(a.amount) as total\n  from {{ source('raw', 'events_%d') }} a\n", i, f%7)
+		for j := range g.s.CallsPerFunc {
+			if f > 0 {
+				fmt.Fprintf(&b, "  left join {{ ref('model_%04d') }} r%d on r%d.id = a.id\n", g.rng.IntN(f), j, j)
+			}
+		}
+		b.WriteString("  where a.created_at > '2020-01-01'\n")
+		if i == 0 {
+			b.WriteString("  {% if is_incremental() %}\n  and a.created_at > (select max(created_at) from {{ this }})\n  {% endif %}\n")
+		}
+		b.WriteString("  group by 1, 2\n),\n")
+	}
+	b.WriteString("final as (\n")
+	for i := range g.s.FuncsPerFile {
+		if i > 0 {
+			b.WriteString("  union all\n")
+		}
+		fmt.Fprintf(&b, "  select id, name, total from c%d\n", i)
+	}
+	b.WriteString(")\nselect * from final\n")
+	return fmt.Sprintf("models/m%03d/model_%04d.sql", f/groupSize, f), b.String()
+}
+
+func put(dir, rel, body string) error {
+	full := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return fmt.Errorf("write corpus: %w", err)
+	}
+	if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+		return fmt.Errorf("write corpus: %w", err)
+	}
+	return nil
+}
