@@ -3,6 +3,7 @@ import {
   cellItems,
   litIds,
   markKindOf,
+  markLabel,
   mergeCounts,
   PRESETS,
   pillFit,
@@ -99,6 +100,11 @@ describe('mergeCounts', () => {
     ])
   })
 
+  it('keeps an unknown kind after the known kinds', () => {
+    const got = mergeCounts([[mc('zeta', 1), mc('join', 1)], [mc('sql', 1)]])
+    expect(got.map((m) => m.kind)).toEqual(['sql', 'join', 'zeta'])
+  })
+
   it('gives removed when no head mark is left', () => {
     const got = mergeCounts([
       [mc('sql', 0, 'removed', { removed: 1 })],
@@ -161,5 +167,11 @@ describe('pillFit', () => {
   })
   it('gives none without marks', () => {
     expect(pillFit(300, 60, [])).toEqual({ mode: 'none' })
+  })
+})
+
+describe('markLabel', () => {
+  it('gives the upper case of an unknown kind', () => {
+    expect(markLabel('join')).toBe('JOIN')
   })
 })

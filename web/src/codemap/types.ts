@@ -1,6 +1,12 @@
-// Types and decoders of the codemap schema 1 (codemap/schema/*.json). No component and no fetch here.
+// Types and decoders of the codemap schema 2 (codemap/schema/*.json). No component and no fetch here.
 
-export type IndexerInfo = { lang: string; version: number }
+export type IndexerInfo = {
+  lang: string
+  version: number
+  catalog?: number
+  dialect?: string
+  dialect_from?: string
+}
 
 export type Fact = {
   kind: string
@@ -9,6 +15,9 @@ export type Fact = {
   line: number
   src: string
   in_loop?: boolean
+  conf?: string
+  op?: string
+  flags?: string[]
 }
 
 export type CodeSymbol = {
@@ -37,7 +46,7 @@ export type Call = {
   to: string
   line: number
   count: number
-  via: 'static' | 'interface' | 'impl'
+  via: string
 }
 
 export type FileEntry = {
@@ -66,7 +75,7 @@ export type SymbolChange = { kind: 'added' | 'modified' | 'removed'; added: numb
 
 // Output of `map show`.
 export type Show = {
-  schema: 1
+  schema: 2
   worktree: string
   kind: 'commit' | 'worktree'
   commit: string
@@ -95,13 +104,13 @@ export type OutlineRow = {
   children: number
   outside: boolean
   cycle: boolean
-  via?: 'static' | 'interface' | 'impl'
+  via?: string
   change?: SymbolChange
 }
 
 // Output of `map outline`.
 export type Outline = {
-  schema: 1
+  schema: 2
   worktree?: string
   focus: Focus
   title: string
@@ -134,7 +143,7 @@ export type ImpactSection = { id: string; name: string; symbols: number; files: 
 
 // Output of `map impact`.
 export type Impact = {
-  schema: 1
+  schema: 2
   worktree?: string
   commit: string
   base: string
@@ -160,7 +169,9 @@ export type IndexResult = {
   took_ms: number
 }
 
-export type MarkKind = 'sql' | 'file' | 'in' | 'out' | 'exe' | 'loop' | 'wait' | 'conc' | 'cpu'
+export type KnownMarkKind = 'sql' | 'file' | 'in' | 'out' | 'exe' | 'loop' | 'wait' | 'conc' | 'cpu'
+// A later front end can add a kind. The decoders accept each string.
+export type MarkKind = KnownMarkKind | (string & {})
 export type MarkState = 'new' | 'changed' | 'removed' | 'same'
 
 export type Mark = {
@@ -227,7 +238,7 @@ export type SymbolMarks = {
 
 // Output of `map marks`.
 export type Marks = {
-  schema: 1
+  schema: 2
   worktree?: string
   commit: string
   base: string
@@ -307,8 +318,8 @@ class Fields {
   }
 
   schema(): this {
-    if (this.o.schema !== 1)
-      throw new DecodeError(this.at('schema'), `must be 1, not ${String(this.o.schema)}`)
+    if (this.o.schema !== 2)
+      throw new DecodeError(this.at('schema'), `must be 2, not ${String(this.o.schema)}`)
     return this
   }
 
@@ -345,11 +356,15 @@ class Fields {
 }
 
 const CHANGE_KINDS = ['added', 'modified', 'removed'] as const
-const MARK_KINDS = ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait', 'conc', 'cpu'] as const
 const MARK_STATES = ['new', 'changed', 'removed', 'same'] as const
 
 function fact(v: unknown, path: string): void {
-  Fields.of(v, path).str('kind', 'value', 'src').num('line').opt('string', 'detail').opt('boolean', 'in_loop')
+  Fields.of(v, path)
+    .str('kind', 'value', 'src')
+    .num('line')
+    .opt('string', 'detail', 'conf', 'op')
+    .opt('boolean', 'in_loop')
+    .list('flags', undefined, false)
 }
 
 function symbol(v: unknown, path: string): void {
@@ -412,10 +427,14 @@ function focus(v: unknown, path: string): void {
 }
 
 function indexer(v: unknown, path: string): void {
-  Fields.of(v, path).str('lang').num('version')
+  Fields.of(v, path)
+    .str('lang')
+    .num('version')
+    .opt('number', 'catalog')
+    .opt('string', 'dialect', 'dialect_from')
 }
 
-// The decoders check schema 1 and the required fields. They accept unknown fields.
+// The decoders check schema 2 and the required fields. They accept unknown fields.
 export function decodeShow(x: unknown): Show {
   Fields.of(x, '$')
     .schema()
@@ -442,15 +461,12 @@ export function decodeOutline(x: unknown): Outline {
 }
 
 function markCount(v: unknown, path: string): void {
-  Fields.of(v, path)
-    .oneOf('kind', MARK_KINDS)
-    .num('count', 'new', 'changed', 'removed')
-    .oneOf('state', MARK_STATES)
+  Fields.of(v, path).str('kind').num('count', 'new', 'changed', 'removed').oneOf('state', MARK_STATES)
 }
 
 function mark(v: unknown, path: string): void {
   Fields.of(v, path)
-    .oneOf('kind', MARK_KINDS)
+    .str('kind')
     .str('fact', 'value')
     .num('line')
     .oneOf('state', MARK_STATES)
@@ -469,7 +485,7 @@ function markCell(v: unknown, path: string): void {
 function resource(v: unknown, path: string): void {
   Fields.of(v, path)
     .str('key', 'name')
-    .oneOf('kind', MARK_KINDS)
+    .str('kind')
     .opt('string', 'dir')
     .num('count')
     .oneOf('state', MARK_STATES)

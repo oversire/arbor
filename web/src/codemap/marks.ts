@@ -90,7 +90,7 @@ function groupState(c: MarkCount, states: MarkState[]): MarkState {
   return c.new + c.changed + c.removed > 0 ? strongest(states) : 'same'
 }
 
-// Adds the counts of each kind. The order of the kinds is the order of MARK_KINDS.
+// Adds the counts of each kind. The order of the kinds is the order of MARK_KINDS, then the unknown kinds by name.
 export function mergeCounts(list: readonly (readonly MarkCount[])[]): MarkCount[] {
   const sum = new Map<MarkKind, { c: MarkCount; states: MarkState[] }>()
   for (const counts of list) {
@@ -108,7 +108,8 @@ export function mergeCounts(list: readonly (readonly MarkCount[])[]): MarkCount[
     }
   }
   const out: MarkCount[] = []
-  for (const { kind } of MARK_KINDS) {
+  const unknown = [...sum.keys()].filter((k) => !LABELS.has(k)).sort()
+  for (const kind of [...MARK_KINDS.map((k) => k.kind), ...unknown]) {
     const hit = sum.get(kind)
     if (hit) out.push({ ...hit.c, state: groupState(hit.c, hit.states) })
   }

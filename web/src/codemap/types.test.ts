@@ -34,8 +34,11 @@ describe('decode', () => {
       it(`decodes ${kind}/${file}`, () => {
         expect(() => decode(fx)).not.toThrow()
       })
-      it(`rejects schema 2 in ${kind}/${file}`, () => {
-        expect(() => decode({ ...(fx as object), schema: 2 })).toThrow(DecodeError)
+      it(`rejects schema 3 in ${kind}/${file}`, () => {
+        expect(() => decode({ ...(fx as object), schema: 3 })).toThrow(DecodeError)
+      })
+      it(`rejects schema 1 in ${kind}/${file}`, () => {
+        expect(() => decode({ ...(fx as object), schema: 1 })).toThrow(DecodeError)
       })
       it(`accepts an extra field in ${kind}/${file}`, () => {
         expect(() => decode({ ...(fx as object), later: { a: 1 } })).not.toThrow()
@@ -62,6 +65,24 @@ describe('decode', () => {
     if (first) first.in_loop = 'yes'
     expect(sym).toBeDefined()
     expect(() => decodeShow(fx)).toThrow(DecodeError)
+  })
+
+  it('decodes a mark kind that it does not know', () => {
+    const fx = structuredClone(marks[0]?.[1]) as { kinds: { kind: string }[] }
+    const first = fx.kinds[0]
+    if (first) first.kind = 'join'
+    expect(first).toBeDefined()
+    expect(() => decodeMarks(fx)).not.toThrow()
+  })
+
+  it('decodes a row via that it does not know', () => {
+    const fx = structuredClone(outlines.find(([, o]) => (o as { rows: unknown[] }).rows.length)?.[1]) as {
+      rows: { via?: string }[]
+    }
+    const first = fx.rows[0]
+    if (first) first.via = 'join'
+    expect(first).toBeDefined()
+    expect(() => decodeOutline(fx)).not.toThrow()
   })
 
   it('rejects what is not an object', () => {
