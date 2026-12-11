@@ -55,7 +55,11 @@ func TestCorpusDeterministic(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(pa) != s.Files || strings.Join(pa, ",") != strings.Join(pb, ",") {
+			want := s.Files
+			if lang == "dbt" {
+				want++ // models/sources.yml
+			}
+			if len(pa) != want || strings.Join(pa, ",") != strings.Join(pb, ",") {
 				t.Fatalf("paths differ or are not %d: %d %d", s.Files, len(pa), len(pb))
 			}
 			sa, sb := snapshot(t, a), snapshot(t, b)
@@ -177,6 +181,48 @@ func TestMutateChangesOnlyGiven(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCorpusDbtMacros(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	paths, err := Write(dir, Spec{Lang: "dbt", Files: 8, FuncsPerFile: 2, CallsPerFunc: 1, Macros: 4, Seed: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var macros []string
+	for _, p := range paths {
+		if strings.HasPrefix(p, "dbt_packages/") {
+			t.Errorf("the list has a package path: %s", p)
+		}
+		if strings.HasPrefix(p, "macros/") {
+			macros = append(macros, p)
+		}
+	}
+	if !slices.Equal(macros, []string{"macros/cm_0000.sql", "macros/cm_0001.sql"}) || !slices.Contains(paths, "models/sources.yml") {
+		t.Errorf("paths = %q", paths)
+	}
+	pkg, err := filepath.Glob(filepath.Join(dir, "dbt_packages", "util", "macros", "*.sql"))
+	if err != nil || len(pkg) != 2 {
+		t.Fatalf("package macros = %q, %v", pkg, err)
+	}
+	body, err := os.ReadFile(pkg[0])
+	if err != nil || !strings.Contains(string(body), "adapter.dispatch(") {
+		t.Errorf("package macro = %q, %v", body, err)
+	}
+	snap := snapshot(t, dir)
+	var calls string
+	for p, b := range snap {
+		if strings.HasPrefix(p, "/models/m") {
+			calls += b
+		}
+	}
+	if !strings.Contains(calls, "{{ cm_0001('a.name') }}") || !strings.Contains(calls, "{{ util.pm_0000('a.amount') }}") {
+		t.Error("no model calls a project macro and a package macro")
+	}
+	if _, ok := snap["/dbt_packages/util/dbt_project.yml"]; !ok {
+		t.Error("no dbt_project.yml in the package")
 	}
 }
 

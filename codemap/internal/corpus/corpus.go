@@ -18,9 +18,11 @@ import (
 var ErrLang = errors.New("corpus: unknown language")
 
 // Spec describes one corpus. For sql and dbt, a function is a statement or a CTE, and a call is a join or a ref.
+// Macros is the count of dbt macros: half in macros/ and half in the package dbt_packages/util/.
 type Spec struct {
 	Lang                              string
 	Files, FuncsPerFile, CallsPerFunc int
+	Macros                            int
 	Seed                              int64
 }
 
@@ -63,6 +65,8 @@ func Repos(listFile string, getenv func(string) string) []Repo {
 
 // Write writes the corpus under dir and gives the sorted slash paths of the source files, relative to dir.
 // A Go corpus also gets a go.mod, and a dbt corpus gets a dbt_project.yml. These two are not in the list.
+// A dbt corpus also gets models/sources.yml and the macros, which are in the list. The package macros in
+// dbt_packages/ are not in the list: git ignores them.
 func Write(dir string, s Spec) ([]string, error) {
 	g := &gen{s: s, rng: rand.New(rand.NewPCG(uint64(s.Seed), 0x9e3779b97f4a7c15))}
 	var file func(f int) (string, string)
@@ -99,7 +103,43 @@ func Write(dir string, s Spec) ([]string, error) {
 			return nil, err
 		}
 	}
+	if s.Lang == "dbt" {
+		more, err := g.dbtExtra(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
 	slices.Sort(out)
+	return out, nil
+}
+
+// dbtExtra writes models/sources.yml, the project macros and the package macros. It gives the paths that are
+// not in dbt_packages/.
+func (g *gen) dbtExtra(dir string) ([]string, error) {
+	var src strings.Builder
+	src.WriteString("version: 2\n\nsources:\n  - name: raw\n    tables:\n")
+	for i := range 7 {
+		fmt.Fprintf(&src, "      - name: events_%d\n", i)
+	}
+	out := []string{"models/sources.yml"}
+	files := map[string]string{
+		"models/sources.yml":                src.String(),
+		"dbt_packages/util/dbt_project.yml": "name: util\nversion: '1.0'\nmacro-paths: [macros]\n",
+	}
+	for i := range g.s.Macros / 2 {
+		p := fmt.Sprintf("macros/cm_%04d.sql", i)
+		files[p] = fmt.Sprintf("{%% macro cm_%04d(col) %%}lower({{ col }}){%% endmacro %%}\n", i)
+		out = append(out, p)
+		files[fmt.Sprintf("dbt_packages/util/macros/pm_%04d.sql", i)] = fmt.Sprintf(
+			"{%% macro pm_%04[1]d(col) %%}{{ return(adapter.dispatch('pm_%04[1]d', 'util')(col)) }}{%% endmacro %%}\n\n"+
+				"{%% macro default__pm_%04[1]d(col) %%}coalesce({{ col }}, 0){%% endmacro %%}\n", i)
+	}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if err := put(dir, p, files[p]); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
@@ -280,7 +320,8 @@ func (g *gen) sqlFile(f int) (string, string) {
 	return fmt.Sprintf("sql/f%04d.sql", f), b.String()
 }
 
-// dbtFile makes one model. A function is a CTE and a call is a ref.
+// dbtFile makes one model. A function is a CTE and a call is a ref. With macros, some models call one project
+// macro or one package macro (a fixed rule by file number).
 func (g *gen) dbtFile(f int) (string, string) {
 	var b strings.Builder
 	mat := "view"
@@ -296,6 +337,14 @@ func (g *gen) dbtFile(f int) (string, string) {
 			}
 		}
 		b.WriteString("  where a.created_at > '2020-01-01'\n")
+		if half := g.s.Macros / 2; i == 0 && half > 0 {
+			switch f % 4 {
+			case 1:
+				fmt.Fprintf(&b, "  and {{ cm_%04d('a.name') }} is not null\n", f%half)
+			case 2:
+				fmt.Fprintf(&b, "  and {{ util.pm_%04d('a.amount') }} > 0\n", f%half)
+			}
+		}
 		if i == 0 {
 			b.WriteString("  {% if is_incremental() %}\n  and a.created_at > (select max(created_at) from {{ this }})\n  {% endif %}\n")
 		}
