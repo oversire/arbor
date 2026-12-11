@@ -32,22 +32,31 @@ type MapIndexResult struct {
 	TookMS   int64  `json:"took_ms"`
 }
 
-// MapShowResult is the output of `map show`.
-type MapShowResult struct{ *codemap.Show }
+// MapShowResult is the output of `map show`. Stale is true when the last index serves while a new build runs.
+// A map.indexed event follows when the build ends. The read ops below have the same Stale field.
+type MapShowResult struct {
+	*codemap.Show
+	Stale bool `json:"stale,omitempty"`
+}
 
 // MapOutlineResult is the output of `map outline`.
 type MapOutlineResult struct {
 	Worktree string `json:"worktree"`
 	*codemap.Outline
+	Stale bool `json:"stale,omitempty"`
 }
 
 // MapMarksResult is the output of `map marks`.
-type MapMarksResult struct{ *codemap.Marks }
+type MapMarksResult struct {
+	*codemap.Marks
+	Stale bool `json:"stale,omitempty"`
+}
 
 // MapImpactResult is the output of `map impact`.
 type MapImpactResult struct {
 	Worktree string `json:"worktree"`
 	*codemap.Impact
+	Stale bool `json:"stale,omitempty"`
 }
 
 // mapper runs the code map ops.
@@ -106,7 +115,8 @@ func MapOps(maps *codemap.Store, sc *scan.Service, fs *files.Service, pub publis
 }
 
 // view resolves the worktree and its base, and gives the worktree index.
-func (m *mapper) view(ctx context.Context, in Input) (scan.Worktree, *codemap.WorktreeIndex, error) {
+// With stale set, it can give the last index while a new build runs. Else it waits for the build.
+func (m *mapper) view(ctx context.Context, in Input, stale bool) (scan.Worktree, *codemap.WorktreeIndex, error) {
 	t, err := m.f.target(ctx, in.String("worktree"), "")
 	if err != nil {
 		return scan.Worktree{}, nil, err
@@ -115,7 +125,7 @@ func (m *mapper) view(ctx context.Context, in Input) (scan.Worktree, *codemap.Wo
 	if err != nil {
 		return scan.Worktree{}, nil, findErr(err)
 	}
-	wi, err := m.maps.Worktree(ctx, codemap.Worktree{Dir: t.wt.Path, Base: b.MergeBase})
+	wi, err := m.maps.Worktree(ctx, codemap.Worktree{Dir: t.wt.Path, Base: b.MergeBase, Stale: stale})
 	if err != nil {
 		return scan.Worktree{}, nil, findErr(err)
 	}
@@ -148,7 +158,7 @@ func (m *mapper) index(ctx context.Context, in Input) (any, error) {
 		}
 	} else {
 		var wi *codemap.WorktreeIndex
-		if wt, wi, err = m.view(ctx, in); err == nil {
+		if wt, wi, err = m.view(ctx, in, false); err == nil {
 			ix = wi.Index
 			if force {
 				_, err = m.maps.Rebuild(ctx, wt.Path, wi.Base.Commit)
@@ -175,7 +185,7 @@ func (m *mapper) index(ctx context.Context, in Input) (any, error) {
 }
 
 func (m *mapper) show(ctx context.Context, in Input) (any, error) {
-	wt, wi, err := m.view(ctx, in)
+	wt, wi, err := m.view(ctx, in, true)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +194,7 @@ func (m *mapper) show(ctx context.Context, in Input) (any, error) {
 		return nil, findErr(err)
 	}
 	show.Worktree = wt.ID
-	return MapShowResult{show}, nil
+	return MapShowResult{Show: show, Stale: wi.Stale}, nil
 }
 
 func (m *mapper) outline(ctx context.Context, in Input) (any, error) {
@@ -200,7 +210,7 @@ func (m *mapper) outline(ctx context.Context, in Input) (any, error) {
 	if focus.Kind == "" {
 		return nil, fmt.Errorf("%w: give one of symbol, file and section", ErrValidation)
 	}
-	wt, wi, err := m.view(ctx, in)
+	wt, wi, err := m.view(ctx, in, true)
 	if err != nil {
 		return nil, err
 	}
@@ -208,15 +218,15 @@ func (m *mapper) outline(ctx context.Context, in Input) (any, error) {
 	if err != nil {
 		return nil, findErr(err)
 	}
-	return MapOutlineResult{Worktree: wt.ID, Outline: out}, nil
+	return MapOutlineResult{Worktree: wt.ID, Outline: out, Stale: wi.Stale}, nil
 }
 
 func (m *mapper) impact(ctx context.Context, in Input) (any, error) {
-	wt, wi, err := m.view(ctx, in)
+	wt, wi, err := m.view(ctx, in, true)
 	if err != nil {
 		return nil, err
 	}
-	return MapImpactResult{Worktree: wt.ID, Impact: impactOf(wi)}, nil
+	return MapImpactResult{Worktree: wt.ID, Impact: impactOf(wi), Stale: wi.Stale}, nil
 }
 
 func (m *mapper) marks(ctx context.Context, in Input) (any, error) {
@@ -230,7 +240,7 @@ func (m *mapper) marks(ctx context.Context, in Input) (any, error) {
 	case section != "":
 		focus.ID = section
 	}
-	wt, wi, err := m.view(ctx, in)
+	wt, wi, err := m.view(ctx, in, true)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +249,7 @@ func (m *mapper) marks(ctx context.Context, in Input) (any, error) {
 		return nil, findErr(err)
 	}
 	out.Worktree = wt.ID
-	return MapMarksResult{out}, nil
+	return MapMarksResult{Marks: out, Stale: wi.Stale}, nil
 }
 
 // Text prints one line about the index.

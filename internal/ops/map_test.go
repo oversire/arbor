@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,6 +179,140 @@ func TestFindErrCodemap(t *testing.T) {
 const mapSource = "package a\n\n// Entry starts the work.\nfunc Entry() int {\n\treturn Helper() + 1\n}\n\n// Helper does the work.\nfunc Helper() int {\n\treturn 1\n}\n"
 
 // mapEnv makes a repo with one Go package and a linked worktree "g1" that changes Helper.
+// gateFront claims the *.fk files, one unit for each file. Index gives an empty part after a token on gate.
+type gateFront struct {
+	gate    chan struct{}
+	started atomic.Int32
+}
+
+func (f *gateFront) Lang() string { return "fk" }
+
+func (f *gateFront) Version() int { return 1 }
+
+func (f *gateFront) Owns(files []codemap.TreeFile) bool {
+	return slices.ContainsFunc(files, func(tf codemap.TreeFile) bool { return strings.HasSuffix(tf.Path, ".fk") })
+}
+
+func (f *gateFront) Units(_ context.Context, _ codemap.Tree, files []codemap.TreeFile) ([]codemap.Unit, error) {
+	var out []codemap.Unit
+	for _, tf := range files {
+		if strings.HasSuffix(tf.Path, ".fk") {
+			out = append(out, codemap.Unit{ID: tf.Path, Files: []string{tf.Path}})
+		}
+	}
+	return out, nil
+}
+
+func (f *gateFront) Global(string) bool { return false }
+
+func (f *gateFront) Index(ctx context.Context, _ codemap.Tree, _ []codemap.TreeFile, _ []string) (*codemap.Part, error) {
+	f.started.Add(1)
+	select {
+	case <-f.gate:
+		return &codemap.Part{}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestMapOpsStale(t *testing.T) {
+	t.Parallel()
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(real, "ws")
+	repo := gittest.New(t, filepath.Join(root, "solo"))
+	repo.Write("a.fk", "one\n")
+	repo.Commit("first")
+	g := gittest.Runner(t)
+	pub := &recordPublisher{}
+	sc := scan.NewService(root, 4, g)
+	f := &gateFront{gate: make(chan struct{}, 4)}
+	b := codemap.NewBuilder(codemap.BuilderOptions{Now: time.Now, Frontends: []codemap.Frontend{f}, PartCache: -1})
+	store := codemap.NewStore(g, b, codemap.StoreOptions{OnBuilt: func(ctx context.Context, dir string) {
+		if wt, err := sc.Resolve(ctx, dir); err == nil {
+			pub.Publish(events.Event{Kind: "map.indexed", Worktree: wt.ID})
+		}
+	}})
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ops := map[string]Op{}
+	for _, op := range MapOps(store, sc, files.NewService(g, files.DefaultLimits(), nil, nil), pub) {
+		ops[op.Name] = op
+	}
+	solo := map[string]any{"worktree": "solo"}
+	show := func() string {
+		t.Helper()
+		out, err := runMap(t, ops, "map show", solo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+
+	f.gate <- struct{}{}
+	if data := show(); strings.Contains(data, `"stale"`) {
+		t.Fatalf("the first show waits for the build: %s", data)
+	}
+	repo.Write("a.fk", "two\n")
+	if data := show(); !strings.Contains(data, `"stale":true`) {
+		t.Fatalf("show must give the last index while the build runs: %s", data)
+	}
+	if got := pub.kinds(); len(got) != 0 {
+		t.Fatalf("events before the build ends: %v", got)
+	}
+	f.gate <- struct{}{}
+	deadline := time.Now().Add(10 * time.Second)
+	for !slices.Contains(pub.kinds(), "map.indexed@solo") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no map.indexed event from the store, events = %v", pub.kinds())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if data := show(); strings.Contains(data, `"stale"`) {
+		t.Fatalf("show after the build: %s", data)
+	}
+
+	repo.Write("a.fk", "three\n")
+	if data := show(); !strings.Contains(data, `"stale":true`) {
+		t.Fatalf("show must give the last index while the build runs: %s", data)
+	}
+	type result struct {
+		out any
+		err error
+	}
+	res := make(chan result, 1)
+	go func() {
+		out, err := runMap(t, ops, "map index", solo)
+		res <- result{out, err}
+	}()
+	select {
+	case r := <-res:
+		t.Fatalf("map index must wait for the build: %+v", r)
+	case <-time.After(20 * time.Millisecond):
+	}
+	f.gate <- struct{}{}
+	select {
+	case r := <-res:
+		if r.err != nil || r.out.(MapIndexResult).Kind != "worktree" {
+			t.Fatalf("map index = %+v, %v", r.out, r.err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("map index gave no result")
+	}
+	if n := f.started.Load(); n != 3 {
+		t.Errorf("Index calls = %d, want 3", n)
+	}
+}
+
 func mapEnv(t *testing.T) (map[string]Op, *recordPublisher, string) {
 	t.Helper()
 	real, err := filepath.EvalSymlinks(t.TempDir())
