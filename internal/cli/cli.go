@@ -51,13 +51,17 @@ type call struct {
 // texter is the output type that has its own text form.
 type texter interface{ Text() string }
 
+// exiter is the output type that sets its own exit code, as `scan --fail-on` does.
+type exiter interface{ ExitCode() int }
+
 const maxNameWords = 3
 
 func New(reg *ops.Registry, local []Local, stdio IO) *CLI {
 	return &CLI{reg: reg, local: local, io: stdio, log: slog.Default().With("source", "cli")}
 }
 
-// Run runs one command and gives the exit code: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict.
+// Run runs one command and gives the exit code: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict,
+// 5 findings at or above `--fail-on`.
 func (c *CLI) Run(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		c.list(c.Commands(), c.io.Err)
@@ -235,6 +239,9 @@ func (c *CLI) runOp(ctx context.Context, op ops.Op, args []string) int {
 	if err := c.show(out, k.asJSON); err != nil {
 		fmt.Fprintf(c.io.Err, "arbor: %v\n", err)
 		return 1
+	}
+	if e, ok := out.(exiter); ok {
+		return e.ExitCode()
 	}
 	return 0
 }

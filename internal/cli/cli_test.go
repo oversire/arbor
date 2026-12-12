@@ -18,6 +18,12 @@ type texty struct{ N int }
 
 func (t texty) Text() string { return fmt.Sprintf("n is %d", t.N) }
 
+type exity struct{ Failed bool }
+
+func (e exity) Text() string { return "found" }
+
+func (e exity) ExitCode() int { return 5 }
+
 func TestCLIRun(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -64,6 +70,8 @@ func TestCLIRun(t *testing.T) {
 		{name: "help", args: []string{"help"}, out: []string{"file read", "Read a file"}},
 		{name: "help flag", args: []string{"--help"}, out: []string{"Commands:"}},
 		{name: "op help", args: []string{"file", "read", "--help"}, out: []string{"Usage: arbor file read WORKTREE PATH", "--end-line", "one of a, b", "the worktree"}},
+		{name: "exit from result", args: []string{"scan"}, code: 5, out: []string{"found"}},
+		{name: "exit from result json", args: []string{"scan", "--json"}, code: 5, out: []string{`"Failed": true`}},
 		{name: "help op", args: []string{"help", "thing", "remove"}, out: []string{"--yes"}},
 	}
 	for _, tc := range tests {
@@ -192,6 +200,9 @@ func testRegistry(t *testing.T) *ops.Registry {
 		reg.Add(ops.Op{Name: "fail " + name, Kind: ops.Read, Method: "GET", Path: "/v1/fail/" + name,
 			Run: func(context.Context, ops.Input) (any, error) { return nil, fmt.Errorf("it failed: %w", err) }})
 	}
+	reg.Add(ops.Op{Name: "scan", Kind: ops.Read, Method: "GET", Path: "/v1/scan", Run: func(context.Context, ops.Input) (any, error) {
+		return exity{Failed: true}, nil
+	}})
 	reg.Add(ops.Op{Name: "tick", Kind: ops.Read, Method: "GET", Path: "/v1/tick", Run: func(context.Context, ops.Input) (any, error) {
 		ch := make(chan any, 2)
 		ch <- map[string]int{"n": 1}
