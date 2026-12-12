@@ -8,6 +8,7 @@ import { codeMapKind } from './editors/CodeMapEditor'
 import { diffKind } from './editors/DiffEditor'
 import { flowMapKind } from './editors/FlowMapEditor'
 import { notesExtension } from './editors/notes'
+import { scanKind } from './editors/ScanEditor'
 import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
 import { createStore } from './state/store'
@@ -18,6 +19,7 @@ import { syncBrowserHistory } from './views/codemap/history'
 import { MapStatus } from './views/codemap/MapStatus'
 import { MarksModel } from './views/codemap/marksModel'
 import { MapModel } from './views/codemap/model'
+import { ScanModel } from './views/codemap/scanModel'
 import { Explorer } from './views/Explorer'
 import { ExplorerModel } from './views/explorerModel'
 import { NotesPanel } from './views/NotesPanel'
@@ -46,6 +48,7 @@ async function start(host: HTMLElement): Promise<void> {
   const notes = new NotesModel(api, store, explorer)
   const map = new MapModel(api, store, explorer, { storage: localStorage })
   const marks = new MarksModel(api, store, map, { storage: localStorage })
+  const scan = new ScanModel(api, store, map, explorer)
   const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
   const clean = new CleanModel({ api, store })
   const services: Services = {
@@ -59,6 +62,7 @@ async function start(host: HTMLElement): Promise<void> {
     notes,
     map,
     marks,
+    scan,
     edit,
     clean,
   }
@@ -91,6 +95,7 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditor(cleanPlanKind)
   registry.addEditor(flowMapKind)
   registry.addEditor(codeMapKind)
+  registry.addEditor(scanKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   applyUrl(store, window)
@@ -101,6 +106,7 @@ async function start(host: HTMLElement): Promise<void> {
   notes.start()
   map.start()
   marks.start()
+  scan.start()
   edit.start(window)
   render(
     <WorkbenchContext.Provider value={services}>

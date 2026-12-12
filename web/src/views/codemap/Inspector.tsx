@@ -1,9 +1,10 @@
 import type { JSX } from 'preact'
-import { markLabel, signOf } from '../../codemap/marks'
+import { findingNote, markLabel, RISKS, signOf } from '../../codemap/marks'
 import { qualifierOf, shortId } from '../../codemap/symbols'
-import type { EntryPath, OutlineRow } from '../../codemap/types'
+import type { EntryPath, Finding, OutlineRow } from '../../codemap/types'
 import type { Loadable } from '../../state/store'
 import { useServices } from '../../workbench/registry'
+import type { ScanModel } from './scanModel'
 
 const KIND_NAMES: Record<string, string> = { model: 'Model', source: 'Source', exposure: 'Exposure' }
 
@@ -89,9 +90,45 @@ function reachedList(reached: Loadable<readonly EntryPath[]>): JSX.Element {
   )
 }
 
+// One risk box: the risk, the rule, the detail, the check, and Accept or Reopen. A gain has no button.
+function riskBox(f: Finding, worktree: string, scan: ScanModel): JSX.Element {
+  const r = RISKS[f.risk]
+  return (
+    <section key={f.id} class={`rbox rk-${f.risk}`} aria-label={`${r.word} risk: ${f.rule}`}>
+      <div class="rhead">
+        {r.glyph} {r.word} · {f.rule}
+        {f.accepted && <span class="racc"> · accepted</span>}
+      </div>
+      <div class="rtext">{f.detail}</div>
+      {f.check && (
+        <div class="rtext">
+          <strong>Check:</strong> {f.check}
+        </div>
+      )}
+      {f.answered && <div class="rtext">Answered: {f.answered}</div>}
+      {f.lowered && f.lowered.length > 0 && (
+        <div class="rtext">The risk is one step lower: {f.lowered.join(', ')}</div>
+      )}
+      {f.risk !== 'gain' && (
+        <div class="rbtns">
+          {f.accepted ? (
+            <button type="button" class="btn sm" onClick={() => void scan.reopen(worktree, [f.id])}>
+              Reopen
+            </button>
+          ) : (
+            <button type="button" class="btn sm" onClick={() => void scan.accept(worktree, [f.id])}>
+              Accept
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 // The inspector of the Calls tab: the selected call, its own cost, the kinds under it and the entry points above it.
 export function Inspector(): JSX.Element {
-  const { map, notes, store, explorer } = useServices()
+  const { map, notes, store, explorer, scan } = useServices()
   const t = map.selectedRow.value
   if (!t) {
     return (
@@ -108,6 +145,8 @@ export function Inspector(): JSX.Element {
   const change = changeText(r, wt && !wt.main ? wt.branch : '', base)
   const under = (r.below ?? []).map((b) => `${signOf(b.state)}${markLabel(b.kind)} ${b.count}`).join(' · ')
   const go = (line: number) => map.gotoRow({ file: r.file, line }, t.key)
+  const findings = scan.byRow.value.get(r.id) ?? []
+  const risky = findings.find((f) => f.risk !== 'gain')
   return (
     <aside class="insp" aria-label="Selected call">
       <div>
@@ -121,6 +160,7 @@ export function Inspector(): JSX.Element {
         </button>
         <span class={`ichg cell ${change.cls}`}>{change.text}</span>
       </div>
+      {findings.map((f) => riskBox(f, worktree, scan))}
       <section>
         <h4 class="ih">{model ? 'COST IN THIS MODEL' : 'COST IN THIS FUNCTION'}</h4>
         {marksList(r, model, go)}
@@ -150,7 +190,14 @@ export function Inspector(): JSX.Element {
           type="button"
           class="btn"
           disabled={!worktree}
-          onClick={() => notes.composeAt(worktree, { path: r.file, line: r.line })}
+          onClick={() =>
+            notes.composeAt(
+              worktree,
+              risky
+                ? { path: risky.file, line: risky.line, text: findingNote(risky), kind: 'question' }
+                : { path: r.file, line: r.line },
+            )
+          }
         >
           Add review note
         </button>

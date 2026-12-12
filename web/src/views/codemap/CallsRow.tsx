@@ -1,10 +1,18 @@
 import type { JSX } from 'preact'
 import { markLabel, signOf } from '../../codemap/marks'
 import { qualifierOf } from '../../codemap/symbols'
-import type { MarkKind } from '../../codemap/types'
+import type { Finding, MarkKind } from '../../codemap/types'
 import { useServices } from '../../workbench/registry'
 import type { MapModel } from './model'
-import { type CallsColumn, changeCell, columnsOf, costCell, type TreeRow, usedBy } from './outlineTree'
+import {
+  type CallsColumn,
+  changeCell,
+  columnsOf,
+  costCell,
+  riskCell,
+  type TreeRow,
+  usedBy,
+} from './outlineTree'
 
 // The kinds that show as a badge when the row has no entry.
 const BADGE_KINDS = new Set(['source', 'exposure', 'macro', 'seed', 'module', 'alias'])
@@ -15,11 +23,17 @@ type Props = {
   wide: boolean
   focused: boolean
   selected: boolean
+  findings?: readonly Finding[] | undefined
 }
 
 // The pills of the narrow COST cell: the own kinds with the sign of the change, ↻ for a call in a loop, and •KIND for
-// a kind that is only below a closed row.
-function pillsOf(t: TreeRow, kinds: ReadonlySet<MarkKind>): JSX.Element {
+// a kind that is only below a closed row. The risk pill ("▲H") comes last.
+function pillsOf(
+  t: TreeRow,
+  kinds: ReadonlySet<MarkKind>,
+  findings: readonly Finding[] | undefined,
+): JSX.Element {
+  const risk = riskCell(findings, true)
   const cols = columnsOf([t.row], kinds).filter((c) => c.kind !== undefined)
   return (
     <span class="cpills">
@@ -43,6 +57,11 @@ function pillsOf(t: TreeRow, kinds: ReadonlySet<MarkKind>): JSX.Element {
           </span>
         )
       })}
+      {risk.risk && (
+        <span class={`cpill rpill-n rk-${risk.risk}`} role="img" aria-label={risk.label} title={risk.label}>
+          {risk.text}
+        </span>
+      )}
     </span>
   )
 }
@@ -113,8 +132,13 @@ function nameCell(t: TreeRow, wide: boolean, map: MapModel): JSX.Element {
   )
 }
 
-// The CHANGE cell and one cell for each column.
-function costCells(t: TreeRow, columns: readonly CallsColumn[]): JSX.Element {
+// The CHANGE cell, one cell for each column and the RISK cell.
+function costCells(
+  t: TreeRow,
+  columns: readonly CallsColumn[],
+  findings: readonly Finding[] | undefined,
+): JSX.Element {
+  const risk = riskCell(findings, false)
   const r = t.row
   const change = changeCell(r, t.open)
   return (
@@ -140,6 +164,9 @@ function costCells(t: TreeRow, columns: readonly CallsColumn[]): JSX.Element {
           </td>
         )
       })}
+      <td class={`crisk${risk.risk ? ` rk-${risk.risk}` : ''}`} aria-label={risk.label} title={risk.label}>
+        {risk.text}
+      </td>
     </>
   )
 }
@@ -148,7 +175,7 @@ function costCells(t: TreeRow, columns: readonly CallsColumn[]): JSX.Element {
 // The inner buttons are for the mouse.
 export function CallsRow(props: Props): JSX.Element {
   const { map, marks } = useServices()
-  const { row: t, columns, wide, focused, selected } = props
+  const { row: t, columns, wide, focused, selected, findings } = props
   return (
     <tr
       tabIndex={focused ? 0 : -1}
@@ -161,9 +188,9 @@ export function CallsRow(props: Props): JSX.Element {
     >
       {nameCell(t, wide, map)}
       {wide ? (
-        costCells(t, columns)
+        costCells(t, columns, findings)
       ) : (
-        <td class="ccost">{pillsOf(t, marks.on.value ? marks.kinds.value : new Set())}</td>
+        <td class="ccost">{pillsOf(t, marks.on.value ? marks.kinds.value : new Set(), findings)}</td>
       )}
     </tr>
   )

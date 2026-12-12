@@ -10,6 +10,7 @@ import type { EditModel } from '../state/edit'
 import type { Store, Target } from '../state/store'
 import type { MarksModel } from '../views/codemap/marksModel'
 import type { MapModel } from '../views/codemap/model'
+import type { ScanModel } from '../views/codemap/scanModel'
 import type { ExplorerModel } from '../views/explorerModel'
 import type { NotesModel } from '../views/notes'
 import type { PaletteModel } from './paletteModel'
@@ -115,6 +116,7 @@ export type Services = {
   notes: NotesModel
   map: MapModel
   marks: MarksModel
+  scan: ScanModel
   edit: EditModel
   clean: CleanModel
 }

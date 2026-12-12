@@ -6,7 +6,7 @@ import { columnsOf, firstHeader, treeKeyAction } from './outlineTree'
 
 // The Calls treegrid: one row for each visible call, with the cost columns (wide) or a COST cell (narrow).
 export function CallsTable(props: { wide: boolean }): JSX.Element {
-  const { map, marks, store, explorer } = useServices()
+  const { map, marks, store, explorer, scan } = useServices()
   const { wide } = props
   const rows = map.calls.value
   const selected = map.selected.value
@@ -29,6 +29,7 @@ export function CallsTable(props: { wide: boolean }): JSX.Element {
   const kinds = marks.on.value ? marks.kinds.value : new Set<string>()
   const all = rows.map((t) => t.row)
   const columns = wide ? columnsOf(all, kinds) : []
+  const byRow = scan.byRow.value
   const head = firstHeader(all)
   const model = head === 'MODEL'
 
@@ -88,6 +89,9 @@ export function CallsTable(props: { wide: boolean }): JSX.Element {
                     {c.label}
                   </th>
                 ))}
+                <th scope="col" class="crisk">
+                  RISK
+                </th>
               </>
             ) : (
               <th scope="col">COST</th>
@@ -103,6 +107,7 @@ export function CallsTable(props: { wide: boolean }): JSX.Element {
               wide={wide}
               focused={t.key === focused}
               selected={t.key === selected}
+              findings={byRow.get(t.row.id)}
             />
           ))}
         </tbody>
@@ -113,6 +118,7 @@ export function CallsTable(props: { wide: boolean }): JSX.Element {
           row. • means that a cost of that kind is under it. ↻ means that the caller calls it in a loop. The
           sign and the color show the change against {base}: <span class="cell s-new">+ new</span>,{' '}
           <span class="cell s-changed">~ changed</span>, <span class="cell s-removed strike">− removed</span>.
+          RISK shows the scan findings of the call itself: ▲ High, ◆ Medium, ● Low, ○ Gain.
           {model &&
             ' A model calls the models that it reads with ref() and source(). USED BY counts the models and exposures that read it.'}
         </p>

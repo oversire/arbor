@@ -22,6 +22,11 @@
   --sel: light-dark(#e8eefb, #1a2a55);
   /* a dark tone of the Okabe-Ito reddish purple, for ↻ */
   --loop: light-dark(#8e4b75, var(--pur));
+  /* The risks: Okabe-Ito vermillion, orange, blue and grey. The text also has a shape and a word or a letter. */
+  --risk-high: light-dark(#b54700, var(--ver));
+  --risk-med: var(--mod);
+  --risk-low: light-dark(#0b5cad, var(--sky));
+  --risk-gain: var(--mute);
   --sans: "Red Hat Text", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -2377,4 +2382,296 @@ span.ctw {
 }
 .ibtns .btn {
   padding: 6px 12px;
+}
+
+/* the scan risks: the color goes with a shape and a word or a letter */
+.rk-high {
+  color: var(--risk-high);
+  font-weight: 700;
+}
+.rk-medium {
+  color: var(--risk-med);
+  font-weight: 700;
+}
+.rk-low {
+  color: var(--risk-low);
+  font-weight: 700;
+}
+.rk-gain {
+  color: var(--risk-gain);
+}
+.ctab th.crisk {
+  width: 14%;
+  text-align: left;
+}
+.ctab td.crisk {
+  text-align: left;
+  font: 12px var(--sans);
+}
+.ctab td.crisk.rk-high,
+.ctab td.crisk.rk-medium,
+.ctab td.crisk.rk-low {
+  font-weight: 700;
+}
+.cpill.rpill-n {
+  background: none;
+  border: 1px solid currentColor;
+  line-height: 15px;
+}
+.cpill.rk-high {
+  color: var(--risk-high);
+}
+.cpill.rk-medium {
+  color: var(--risk-med);
+}
+.cpill.rk-low {
+  color: var(--risk-low);
+}
+.cpill.rk-gain {
+  color: var(--risk-gain);
+  font-weight: 400;
+}
+.rpill {
+  font: 700 13px var(--sans);
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  padding: 2px 10px;
+  white-space: nowrap;
+}
+.rpill.rk-gain {
+  font-weight: 400;
+}
+.rbox {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  font-weight: 400;
+}
+.rhead {
+  font-size: 13px;
+  font-weight: 700;
+}
+.rtext {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.rbox .rtext + .rtext {
+  margin-top: 8px;
+}
+.rbtns {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.racc {
+  opacity: 0.75;
+}
+.rbox .racc {
+  font-weight: 400;
+}
+
+/* the Risks tab of the panel */
+.risks {
+  padding-top: 10px;
+}
+.rkhead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.rkpills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rkhead .rpill {
+  font-size: 12px;
+  padding: 1px 8px;
+}
+.rklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rklist > :where(li) {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--soft);
+}
+.rkrule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font: 12.5px var(--mono);
+}
+.rkfile {
+  font: 12px var(--mono);
+  padding: 2px 0;
+  text-align: left;
+  word-break: break-all;
+}
+
+/* the Scan tab */
+.scan {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.schead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.schead h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.scline {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--mute);
+}
+.scline strong {
+  color: var(--ink);
+}
+.scbtns {
+  display: flex;
+  gap: 8px;
+}
+.scbody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+.scmain {
+  flex: 999 1 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scside {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.scan h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.scside h2 + table {
+  margin-bottom: 8px;
+}
+.scsub {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.scwrap {
+  overflow-x: auto;
+}
+.sct {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.sct :where(th) {
+  background: var(--soft);
+  font: 600 11px var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mute);
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.sct :where(td, tbody th) {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--soft);
+  vertical-align: top;
+  line-height: 1.45;
+}
+.sct :where(tbody tr:last-child) > :where(td, th) {
+  border-bottom: 0;
+}
+.sct .sckind {
+  background: none;
+  font: 600 12.5px var(--mono);
+  color: var(--ink);
+  letter-spacing: 0;
+}
+.sct .num {
+  text-align: right;
+}
+.sct .scchk {
+  width: 32px;
+}
+.scnw {
+  white-space: nowrap;
+}
+.scrule {
+  font: 11.5px var(--mono);
+  color: var(--mute);
+}
+.scname {
+  font-family: var(--mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.scfile {
+  font: 12px var(--mono);
+  padding: 0;
+  text-align: left;
+  word-break: break-all;
+}
+.scacts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.scacts .btn {
+  padding: 6px 14px;
+}
+.scnotein {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 6px 10px;
+  font: 13px var(--sans);
+  min-width: 180px;
+}
+.scnote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mute);
+  line-height: 1.5;
+}
+.scfoot {
+  margin: 0;
+  font: 12px var(--mono);
+  color: var(--mute);
 }

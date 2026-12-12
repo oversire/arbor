@@ -12,6 +12,7 @@ import { MAP_TAB_BODY, MapTabs, mapTabId } from './MapTabs'
 import { MarkKindChips } from './MarkKindChips'
 import { MarksBar } from './MarksBar'
 import type { MapModel } from './model'
+import { RisksBody } from './RisksBody'
 import { RootFiles } from './RootFiles'
 import { ScopeSwitch } from './ScopeSwitch'
 import { Treemap } from './Treemap'
@@ -71,9 +72,32 @@ function treemapOf(
   )
 }
 
-// The code map of the panel: the Calls and Map tabs, the scope, the crumb, the treemap of the zoom section and the body.
+// The part of the Calls and Map tabs: the scope, the crumb, the treemap of the zoom section and the body.
+function MapPart(props: { sections: readonly ShowSection[]; folders: boolean; path: string }): JSX.Element {
+  const { map, marks } = useServices()
+  const { sections, folders } = props
+  const view = map.view.value === 'map' ? 'map' : 'calls'
+  const level = marks.level.value
+  const on = marks.on.value && !folders
+  const height = view === 'calls' ? HEIGHT_CALLS : on ? HEIGHT_ON : HEIGHT_OFF
+  return (
+    <>
+      {!folders && <ScopeSwitch />}
+      {!folders && view === 'map' && <MarksBar />}
+      <MapCrumb folders={folders} />
+      {view === 'map' && on && level.state === 'ready' && (
+        <MarkKindChips counts={marks.visible(level.value.kinds)} />
+      )}
+      {treemapOf(map, level, sections, height)}
+      {bodyOf(map.rootFiles.value, folders, props.path, view)}
+    </>
+  )
+}
+
+// The code map of the panel: the Calls, Map and Risks tabs and the body of the tab. The Risks tab shows only the
+// findings of the worktree.
 export function CodeMap(): JSX.Element {
-  const { map, marks, store } = useServices()
+  const { map, store } = useServices()
   const focus = store.focus.value
   if (!focus) return <Empty text="Open a file. The map follows the editor." />
   if (!focus.worktree) return <Empty text="This file is not in a repo, so it has no map." />
@@ -81,10 +105,7 @@ export function CodeMap(): JSX.Element {
   if (show.state !== 'ready') return waiting(show, () => map.reload(), 'Loading the map.')
   const { sections, indexers } = show.value
   const folders = indexers.length === 0
-  const view = map.view.value === 'map' ? 'map' : 'calls'
-  const level = marks.level.value
-  const on = marks.on.value && !folders
-  const height = view === 'calls' ? HEIGHT_CALLS : on ? HEIGHT_ON : HEIGHT_OFF
+  const view = map.view.value
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the mouse side buttons are a short way; the head buttons and Alt+arrows do the same
     <div
@@ -97,14 +118,11 @@ export function CodeMap(): JSX.Element {
         class="mtabbody"
         {...(folders ? {} : { role: 'tabpanel', id: MAP_TAB_BODY, 'aria-labelledby': mapTabId(view) })}
       >
-        {!folders && <ScopeSwitch />}
-        {!folders && view === 'map' && <MarksBar />}
-        <MapCrumb folders={folders} />
-        {view === 'map' && on && level.state === 'ready' && (
-          <MarkKindChips counts={marks.visible(level.value.kinds)} />
+        {!folders && view === 'risks' ? (
+          <RisksBody />
+        ) : (
+          <MapPart sections={sections} folders={folders} path={focus.path ?? ''} />
         )}
-        {treemapOf(map, level, sections, height)}
-        {bodyOf(map.rootFiles.value, folders, focus.path ?? '', view)}
       </div>
     </div>
   )
