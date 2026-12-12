@@ -413,6 +413,50 @@ func TestMapIndexSQL(t *testing.T) {
 	}
 }
 
+// TestWireFrontends checks that wire gives the builder each front end. The builder is not on app, so the test
+// indexes a repo with one file of each language and reads the indexers of the index.
+func TestWireFrontends(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	repo := gittest.New(t, filepath.Join(root, "repo"))
+	for p, body := range map[string]string{
+		"a.go":                   "package a\n",
+		"shop/dbt_project.yml":   "name: shop\nversion: '1.0'\nprofile: shop\nmodel-paths: [models]\n",
+		"shop/models/orders.sql": "select 1 as id\n",
+		"db/schema.sql":          "CREATE TABLE t (id int);\n",
+		"web/app.js":             "export function f() {}\n",
+		"tools/run.py":           "def f():\n    return 1\n",
+		"web/public/index.html":  "<title>App</title>\n<script>function g() {}</script>\n",
+	} {
+		repo.Write(p, body)
+	}
+	repo.Commit("init")
+	var out, errOut bytes.Buffer
+	args := []string{"--root", root, "map", "index", repo.Dir, "--commit", "HEAD", "--json"}
+	if code := run(context.Background(), args, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("exit %d, err %q", code, &errOut)
+	}
+	var res struct{ Path string }
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || res.Path == "" {
+		t.Fatalf("result %q: %v", &out, err)
+	}
+	b, err := os.ReadFile(res.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ix struct{ Indexers []struct{ Lang string } }
+	if err := json.Unmarshal(b, &ix); err != nil {
+		t.Fatal(err)
+	}
+	var langs []string
+	for _, in := range ix.Indexers {
+		langs = append(langs, in.Lang)
+	}
+	if want := []string{"dbt", "go", "html", "js", "py", "sql"}; !slices.Equal(langs, want) {
+		t.Errorf("indexers = %q, want %q", langs, want)
+	}
+}
+
 func TestMapBuiltPublishes(t *testing.T) {
 	t.Parallel()
 	a := testApp(t)

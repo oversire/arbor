@@ -16,6 +16,7 @@ import (
 
 	"github.com/oversire/arbor/codemap"
 	"github.com/oversire/arbor/codemap/dbt"
+	"github.com/oversire/arbor/codemap/htmlfront"
 	"github.com/oversire/arbor/codemap/polyglot"
 	"github.com/oversire/arbor/codemap/script"
 	"github.com/oversire/arbor/codemap/sqlfront"
@@ -203,7 +204,8 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		return nil, fmt.Errorf("wire: %w", err)
 	}
 	a.maps = codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
-		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js, py}, Queries: sql,
+		Now: time.Now, Queries: sql,
+		Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js, py, htmlfront.New(js)},
 	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
 	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
 		a.reg.Add(op)
