@@ -26,7 +26,7 @@ func (w *jsWalker) chain(fn *node) jsChain {
 	r := w.r
 	for fn != nil {
 		if t := r.typ(fn); t == "parenthesized_expression" || t == "non_null_expression" {
-			kids := w.children(fn)
+			kids := w.r.children(fn)
 			if len(kids) == 0 {
 				break
 			}
@@ -66,7 +66,7 @@ func (w *jsWalker) args(call *node) []*node {
 	if w.r.typ(a) != "arguments" {
 		return []*node{a}
 	}
-	return w.children(a)
+	return w.r.children(a)
 }
 
 // locals gives the names that a function declares: its parameters and the declarations of its body,
@@ -75,7 +75,7 @@ func (w *jsWalker) locals(fn *node) map[string]bool {
 	r := w.r
 	set := map[string]bool{}
 	if p := r.field(fn, "parameters"); p != nil {
-		for _, c := range w.children(p) {
+		for _, c := range w.r.children(p) {
 			w.declNames(c, set)
 		}
 	}
@@ -479,7 +479,7 @@ func (w *jsWalker) missing(args []*node, na *NeedsArg) bool {
 	if r.typ(obj) != "object" {
 		return false
 	}
-	for _, p := range w.children(obj) {
+	for _, p := range w.r.children(obj) {
 		switch r.typ(p) {
 		case "spread_element":
 			return false
@@ -506,7 +506,7 @@ func (w *jsWalker) sqlText(n *node) (string, bool) {
 	}
 	switch r.typ(n) {
 	case "parenthesized_expression":
-		kids := w.children(n)
+		kids := w.r.children(n)
 		if len(kids) == 1 {
 			return w.sqlText(kids[0])
 		}

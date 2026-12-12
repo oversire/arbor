@@ -37,6 +37,8 @@ type Script struct {
 	version int
 	cat     *Catalog
 	syntax  syntax
+	exts    map[string]string // file extension to grammar
+	skip    map[string]bool   // folder names that the front end does not index
 	pools   map[string]func() *gotreesitter.ParserPool
 	configs *tsconfigCache
 	log     *slog.Logger
@@ -55,6 +57,11 @@ func NewJavaScript(cat *Catalog) (*Script, error) {
 	}
 	return &Script{
 		lang: "js", version: JSVersion, cat: cat, syntax: jsSyntax{},
+		exts: map[string]string{
+			".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+			".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "tsx",
+		},
+		skip: map[string]bool{"node_modules": true, "vendor": true},
 		pools: map[string]func() *gotreesitter.ParserPool{
 			"javascript": poolOf(javascript.Language),
 			"typescript": poolOf(typescript.Language),
@@ -147,8 +154,8 @@ func (s *Script) Index(ctx context.Context, t codemap.Tree, files []codemap.Tree
 	return part, nil
 }
 
-// claims tells whether the front end indexes a path. It skips declaration files, minified files,
-// node_modules, vendor and hidden folders.
+// claims tells whether the front end indexes a path. It skips declaration files, minified files, hidden folders
+// and the folders of s.skip.
 func (s *Script) claims(p string) bool {
 	if s.grammarOf(p) == "" {
 		return false
@@ -160,7 +167,7 @@ func (s *Script) claims(p string) bool {
 		}
 	}
 	for seg := range strings.SplitSeq(path.Dir(p), "/") {
-		if seg == "node_modules" || seg == "vendor" || (strings.HasPrefix(seg, ".") && seg != ".") {
+		if s.skip[seg] || (strings.HasPrefix(seg, ".") && seg != ".") {
 			return false
 		}
 	}
@@ -169,15 +176,7 @@ func (s *Script) claims(p string) bool {
 
 // grammarOf gives the grammar of a path, or "".
 func (s *Script) grammarOf(p string) string {
-	switch path.Ext(p) {
-	case ".js", ".jsx", ".mjs", ".cjs":
-		return "javascript"
-	case ".ts", ".mts", ".cts":
-		return "typescript"
-	case ".tsx":
-		return "tsx"
-	}
-	return ""
+	return s.exts[path.Ext(p)]
 }
 
 // fileRun holds the state of the index of one file: the source, the bindings, the tracked values,
@@ -306,6 +305,17 @@ func (r *fileRun) typ(n *gotreesitter.Node) string {
 
 func (r *fileRun) field(n *gotreesitter.Node, name string) *gotreesitter.Node {
 	return n.ChildByFieldName(name, r.lang)
+}
+
+// children gives the named children of a node that are not comments.
+func (r *fileRun) children(n *gotreesitter.Node) []*gotreesitter.Node {
+	out := make([]*gotreesitter.Node, 0, n.NamedChildCount())
+	for i := range n.NamedChildCount() {
+		if c := n.NamedChild(i); r.typ(c) != "comment" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // newSym makes the symbol qual of the file. node is the declaration, doc the node before which the comment block

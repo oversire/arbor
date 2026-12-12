@@ -60,17 +60,6 @@ type jsWalker struct {
 	exportsOf map[string]bool // local names in an export list or an exports assignment
 }
 
-// children gives the named children of a node that are not comments.
-func (w *jsWalker) children(n *node) []*node {
-	out := make([]*node, 0, n.NamedChildCount())
-	for i := range n.NamedChildCount() {
-		if c := n.NamedChild(i); w.r.typ(c) != "comment" {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 // hasToken tells whether a node has a direct unnamed child with the text tok, for example "default" or "type".
 func (w *jsWalker) hasToken(n *node, tok string) bool {
 	for i := range n.ChildCount() {
@@ -86,7 +75,7 @@ func (w *jsWalker) unwrap(n *node) *node {
 	for n != nil {
 		switch w.r.typ(n) {
 		case "parenthesized_expression", "await_expression", "non_null_expression", "as_expression", "satisfies_expression":
-			kids := w.children(n)
+			kids := w.r.children(n)
 			if len(kids) == 0 {
 				return n
 			}
@@ -118,7 +107,7 @@ func (w *jsWalker) stringValue(n *node) (string, bool) {
 			return t[1 : len(t)-1], true
 		}
 	case "template_string":
-		for _, c := range w.children(n) {
+		for _, c := range w.r.children(n) {
 			if w.r.typ(c) == "template_substitution" {
 				return "", false
 			}
@@ -161,7 +150,7 @@ func (w *jsWalker) bind(local, spec string, names []string) {
 func (w *jsWalker) scanTop(root *node) {
 	w.defaults, w.exportsOf = map[string]bool{}, map[string]bool{}
 	r := w.r
-	for _, st := range w.children(root) {
+	for _, st := range w.r.children(root) {
 		switch r.typ(st) {
 		case "import_statement":
 			w.scanImport(st)
@@ -180,7 +169,7 @@ func (w *jsWalker) scanTop(root *node) {
 // scanVars reads the requires, the names and the const strings of a top-level declaration.
 func (w *jsWalker) scanVars(st *node) {
 	r := w.r
-	for _, d := range w.children(st) {
+	for _, d := range w.r.children(st) {
 		if r.typ(d) != "variable_declarator" {
 			continue
 		}
@@ -210,11 +199,11 @@ func (w *jsWalker) scanExport(st *node) {
 	if r.field(st, "source") != nil {
 		return
 	}
-	for _, c := range w.children(st) {
+	for _, c := range w.r.children(st) {
 		if r.typ(c) != "export_clause" {
 			continue
 		}
-		for _, sp := range w.children(c) {
+		for _, sp := range w.r.children(c) {
 			if n := r.field(sp, "name"); n != nil {
 				w.exportsOf[r.text(n)] = true
 			}
@@ -230,7 +219,7 @@ func (w *jsWalker) topNames(d *node) {
 			w.r.names[w.r.text(n)] = true
 		}
 	case "lexical_declaration", "variable_declaration":
-		for _, v := range w.children(d) {
+		for _, v := range w.r.children(d) {
 			if w.r.typ(v) == "variable_declarator" {
 				w.declNames(w.r.field(v, "name"), w.r.names)
 			}
@@ -241,7 +230,7 @@ func (w *jsWalker) topNames(d *node) {
 // scanExportsAssign reads module.exports = X and exports.a = X with an identifier X.
 func (w *jsWalker) scanExportsAssign(st *node) {
 	r := w.r
-	kids := w.children(st)
+	kids := w.r.children(st)
 	if len(kids) != 1 || r.typ(kids[0]) != "assignment_expression" {
 		return
 	}
@@ -262,7 +251,7 @@ func (w *jsWalker) scanExportsAssign(st *node) {
 // exportObject reads module.exports = {a, b: c}.
 func (w *jsWalker) exportObject(obj *node) {
 	r := w.r
-	for _, p := range w.children(obj) {
+	for _, p := range w.r.children(obj) {
 		switch r.typ(p) {
 		case "shorthand_property_identifier":
 			w.exportsOf[r.text(p)] = true
@@ -288,7 +277,7 @@ func (w *jsWalker) scanImport(st *node) {
 	if w.hasToken(st, "type") {
 		return
 	}
-	for _, c := range w.children(st) {
+	for _, c := range w.r.children(st) {
 		if r.typ(c) == "import_clause" {
 			w.bindClause(c, spec)
 		}
@@ -298,16 +287,16 @@ func (w *jsWalker) scanImport(st *node) {
 // bindClause binds the default, namespace and named imports of one import clause.
 func (w *jsWalker) bindClause(c *node, spec string) {
 	r := w.r
-	for _, part := range w.children(c) {
+	for _, part := range w.r.children(c) {
 		switch r.typ(part) {
 		case "identifier":
 			w.bind(r.text(part), spec, []string{"default"})
 		case "namespace_import":
-			for _, id := range w.children(part) {
+			for _, id := range w.r.children(part) {
 				w.bind(r.text(id), spec, nil)
 			}
 		case "named_imports":
-			for _, sp := range w.children(part) {
+			for _, sp := range w.r.children(part) {
 				name, alias := r.field(sp, "name"), r.field(sp, "alias")
 				if r.typ(sp) != "import_specifier" || name == nil || w.hasToken(sp, "type") {
 					continue
@@ -328,7 +317,7 @@ func (w *jsWalker) bindRequire(name *node, spec string) {
 	case "identifier":
 		w.bind(r.text(name), spec, nil)
 	case "object_pattern":
-		for _, p := range w.children(name) {
+		for _, p := range w.r.children(name) {
 			switch r.typ(p) {
 			case "shorthand_property_identifier_pattern":
 				w.bind(r.text(p), spec, []string{r.text(p)})
@@ -351,7 +340,7 @@ func (w *jsWalker) declNames(n *node, set map[string]bool) {
 		set[w.r.text(n)] = true
 	case "object_pattern", "array_pattern", "pair_pattern", "rest_pattern", "assignment_pattern",
 		"object_assignment_pattern", "required_parameter", "optional_parameter":
-		for _, c := range w.children(n) {
+		for _, c := range w.r.children(n) {
 			if w.r.typ(c) == "property_identifier" || w.r.typ(c) == "type_annotation" {
 				continue
 			}
@@ -455,7 +444,7 @@ func (w *jsWalker) declare(root *node) ([]jsBody, []*node) {
 	r := w.r
 	var bodies []jsBody
 	var module []*node
-	for _, st := range w.children(root) {
+	for _, st := range w.r.children(root) {
 		switch r.typ(st) {
 		case "import_statement", "interface_declaration", "type_alias_declaration", "enum_declaration",
 			"ambient_declaration", "function_signature", "empty_statement":
@@ -522,11 +511,11 @@ func (w *jsWalker) declareReexport(st, source *node) {
 	if len(repo) == 0 {
 		return
 	}
-	for _, c := range w.children(st) {
+	for _, c := range w.r.children(st) {
 		if r.typ(c) != "export_clause" {
 			continue
 		}
-		for _, sp := range w.children(c) {
+		for _, sp := range w.r.children(c) {
 			name := r.field(sp, "name")
 			if name == nil || w.hasToken(sp, "type") {
 				continue
@@ -587,7 +576,7 @@ func (w *jsWalker) isExport(name string) bool { return w.defaults[name] || w.exp
 // top-level code, except a require.
 func (w *jsWalker) declareVars(d, outer *node, exported bool) ([]jsBody, bool) {
 	r := w.r
-	decls := w.children(d)
+	decls := w.r.children(d)
 	var bodies []jsBody
 	code := false
 	for _, v := range decls {
@@ -623,7 +612,7 @@ func (w *jsWalker) declareVars(d, outer *node, exported bool) ([]jsBody, bool) {
 // declareAssign makes the symbols of module.exports = function, exports.f = function and X.y = function.
 func (w *jsWalker) declareAssign(st *node) ([]jsBody, bool) {
 	r := w.r
-	kids := w.children(st)
+	kids := w.r.children(st)
 	if len(kids) != 1 || r.typ(kids[0]) != "assignment_expression" {
 		return nil, true
 	}
@@ -697,7 +686,7 @@ func (w *jsWalker) declareClass(d, outer *node, qual string, exported bool) []js
 		return nil
 	}
 	var bodies []jsBody
-	for _, m := range w.children(body) {
+	for _, m := range w.r.children(body) {
 		bodies = append(bodies, w.classMember(m, cs, qual, exported, methods)...)
 	}
 	return bodies
@@ -726,7 +715,7 @@ func (w *jsWalker) classMember(m *node, cs *symState, qual string, exported bool
 	}
 	key := strings.TrimPrefix(r.text(mname), "#")
 	private := r.typ(mname) == "private_property_identifier"
-	for _, c := range w.children(m) {
+	for _, c := range w.r.children(m) {
 		if r.typ(c) == "accessibility_modifier" && r.text(c) == "private" {
 			private = true
 		}
@@ -785,7 +774,7 @@ func (w *jsWalker) moduleParts(st *node) []*node {
 		return []*node{st}
 	}
 	var out []*node
-	for _, v := range w.children(d) {
+	for _, v := range w.r.children(d) {
 		value := r.field(v, "value")
 		if r.typ(v) == "variable_declarator" && value != nil && !w.isFunc(w.unwrap(value)) && w.requireOf(value) == "" {
 			out = append(out, value)
