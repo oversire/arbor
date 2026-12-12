@@ -12,7 +12,7 @@ import { callsTree, OPEN_DEPTH, type TreeRow } from './outlineTree'
 export type MapScope = 'auto' | 'symbol' | 'file' | 'section' | 'entries' | 'change'
 export type EffectiveScope = Exclude<MapScope, 'auto'>
 export type IndexState = 'none' | 'indexing' | 'indexed' | 'folders' | 'error'
-// The tab of the panel. G-a shows calls and map.
+// The tab of the panel.
 export type MapView = 'calls' | 'map' | 'risks'
 
 export const SCOPES: readonly MapScope[] = ['auto', 'symbol', 'file', 'section', 'entries', 'change']
@@ -183,12 +183,15 @@ export class MapModel {
   readonly reachedFrom = signal<Loadable<readonly EntryPath[]>>({ state: 'idle' })
   // Counts the change hints, so each load runs again.
   readonly loads: ReadonlySignal<number>
+  // Counts the findings.changed events of a watched worktree. Only the scan loads again.
+  readonly findingsHint: ReadonlySignal<number>
   private readonly fileWorktree: ReadonlySignal<string>
   private readonly filePath: ReadonlySignal<string>
   private readonly watched: ReadonlySignal<string>
   private readonly request: ReadonlySignal<Request | undefined>
   private readonly requestKey: ReadonlySignal<string>
   private readonly tick = signal(0)
+  private readonly findingsTick = signal(0)
   private readonly delay: number
   private readonly storage: Storage
   private readonly fetcher = new Fetcher()
@@ -196,6 +199,7 @@ export class MapModel {
   // The entry paths that were loaded, by worktree and symbol id.
   private readonly reached = new Map<string, readonly EntryPath[]>()
   private reloadTimer: ReturnType<typeof setTimeout> | undefined
+  private findingsTimer: ReturnType<typeof setTimeout> | undefined
   // The worktree of the zoom. restore() sets it, so a restored zoom stays.
   private zoomWorktree: string | undefined
 
@@ -208,6 +212,7 @@ export class MapModel {
     this.delay = deps.delay ?? DEBOUNCE_MS
     this.storage = deps.storage
     this.loads = this.tick
+    this.findingsHint = this.findingsTick
     this.mapScope = signal(loadScope(deps.storage))
     this.view = signal(loadView(deps.storage))
     const only = (t = store.fileTab.value) =>
@@ -233,8 +238,15 @@ export class MapModel {
         file: this.focusPath.value !== undefined && this.focusSection.value !== undefined,
       }),
     )
+    // The worktree of the file, of the focus and of each open Scan tab. The Scan tabs use this event stream.
     this.watched = computed(() =>
-      [...new Set([this.fileWorktree.value, this.focusWorktree.value ?? ''])]
+      [
+        ...new Set([
+          this.fileWorktree.value,
+          this.focusWorktree.value ?? '',
+          ...store.tabs.value.filter((t) => t.target.kind === 'scan').map((t) => t.target.worktree),
+        ]),
+      ]
         .filter(Boolean)
         .sort()
         .join('\n'),
@@ -341,7 +353,10 @@ export class MapModel {
           ? this.api.watch(this.watched.value.split('\n'), (ev) => this.onEvent(ev))
           : undefined,
       ),
-      () => clearTimeout(this.reloadTimer),
+      () => {
+        clearTimeout(this.reloadTimer)
+        clearTimeout(this.findingsTimer)
+      },
     ]
     return () => {
       for (const stop of stops) stop()
@@ -440,11 +455,14 @@ export class MapModel {
   }
 
   private onEvent(ev: ArborEvent): void {
+    const mine = ev.worktree !== undefined && this.watched.peek().split('\n').includes(ev.worktree)
+    if (ev.kind === 'findings.changed' && mine) {
+      clearTimeout(this.findingsTimer)
+      this.findingsTimer = setTimeout(() => this.findingsTick.value++, this.delay)
+      return
+    }
     const hit =
-      ev.kind === 'resync' ||
-      ((ev.kind === 'map.indexed' || ev.kind === 'worktree.changed') &&
-        ev.worktree !== undefined &&
-        this.watched.peek().split('\n').includes(ev.worktree))
+      ev.kind === 'resync' || ((ev.kind === 'map.indexed' || ev.kind === 'worktree.changed') && mine)
     if (!hit) return
     clearTimeout(this.reloadTimer)
     this.reloadTimer = setTimeout(() => this.reload(), this.delay)
@@ -780,11 +798,11 @@ export class MapModel {
   }
 }
 
-// The saved view, or calls. risks needs G-b, so it gives calls.
+// The saved view, or calls.
 function loadView(storage: Storage): MapView {
   try {
     const v = storage.getItem(VIEW_KEY)
-    return v === 'map' ? 'map' : 'calls'
+    return v === 'map' || v === 'risks' ? v : 'calls'
   } catch {
     return 'calls'
   }

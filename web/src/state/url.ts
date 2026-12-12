@@ -4,7 +4,7 @@ import type { DiffSpec, Scope, State, Store, Target } from './store'
 const SCOPES: readonly string[] = ['folder', 'worktrees', 'branches']
 const MODES: readonly string[] = ['all', 'commits', 'uncommitted', 'commit']
 const KNOWN = ['scope', 'wt', 'f', 'ref', 'kind', 'base', 'mode', 'layout']
-const KINDS: readonly string[] = ['diff', 'clean', 'flow', 'map']
+const KINDS: readonly string[] = ['diff', 'clean', 'flow', 'map', 'scan']
 
 // Makes the link of the state. keep is the current query: its unknown keys stay.
 export function toUrl(s: State, keep = ''): string {

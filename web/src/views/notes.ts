@@ -30,6 +30,9 @@ export type Composer = {
   id?: string
 }
 
+// A note on a symbol, for example a scan finding.
+export type SymbolNote = { path: string; line: number; symbol: string; kind: NoteKind; text: string }
+
 type Scope = 'worktree' | 'group'
 
 export const KINDS: NoteKind[] = ['must', 'should', 'question', 'nit']
@@ -179,6 +182,32 @@ export class NotesModel {
       ),
     )
     if (ok) this.composer.value = undefined
+  }
+
+  // Adds one symbol note for each item, in order. A failed write stops the list. It gives the count of added notes.
+  async addSymbolNotes(worktree: string, list: readonly SymbolNote[]): Promise<number> {
+    let n = 0
+    for (const x of list) {
+      const ok = await this.write(worktree, (opts) =>
+        this.api.call(
+          'note add',
+          {
+            worktree,
+            text: x.text,
+            kind: x.kind,
+            target: 'symbol',
+            symbol: x.symbol,
+            path: x.path,
+            line: x.line,
+            end_line: x.line,
+          },
+          opts,
+        ),
+      )
+      if (!ok) break
+      n++
+    }
+    return n
   }
 
   async edit(worktree: string, id: string, ch: { kind?: NoteKind; text?: string }): Promise<void> {

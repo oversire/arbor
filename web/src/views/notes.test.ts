@@ -151,6 +151,63 @@ describe('NotesModel', () => {
     expect(seen).toHaveLength(2)
   })
 
+  it('adds one symbol note for each finding, in order', async () => {
+    const { model, seen } = setup(
+      { a: book('a', '3', []) },
+      { status: 200, body: { revision: '4', note: {} } },
+    )
+    await model.load('a')
+    const n = await model.addSymbolNotes('a', [
+      {
+        path: 'a.go',
+        line: 4,
+        symbol: 'pkg#A',
+        kind: 'question',
+        text: 'High risk, sql-in-loop: x Check: y',
+      },
+      { path: 'b.go', line: 9, symbol: 'pkg#B', kind: 'nit', text: 'Low risk, cpu-in-loop: x Check: y' },
+    ])
+    expect(n).toBe(2)
+    const posts = seen.filter((s) => s.method === 'POST')
+    expect(posts.map((p) => p.url)).toEqual(['/v1/notes/add', '/v1/notes/add'])
+    expect(posts.map((p) => p.body)).toEqual([
+      {
+        worktree: 'a',
+        text: 'High risk, sql-in-loop: x Check: y',
+        kind: 'question',
+        target: 'symbol',
+        symbol: 'pkg#A',
+        path: 'a.go',
+        line: 4,
+        end_line: 4,
+      },
+      {
+        worktree: 'a',
+        text: 'Low risk, cpu-in-loop: x Check: y',
+        kind: 'nit',
+        target: 'symbol',
+        symbol: 'pkg#B',
+        path: 'b.go',
+        line: 9,
+        end_line: 9,
+      },
+    ])
+  })
+
+  it('stops the symbol notes at the first failed write', async () => {
+    const { model, store, seen } = setup(
+      { a: book('a', '3', []) },
+      { status: 400, body: { error: { code: 'validation', message: 'bad note' } } },
+    )
+    const n = await model.addSymbolNotes('a', [
+      { path: 'a.go', line: 4, symbol: 'pkg#A', kind: 'question', text: 'x' },
+      { path: 'b.go', line: 9, symbol: 'pkg#B', kind: 'nit', text: 'y' },
+    ])
+    expect(n).toBe(0)
+    expect(seen.filter((s) => s.method === 'POST')).toHaveLength(1)
+    expect(store.message.value).toBe('bad note')
+  })
+
   it('opens the file of a note at its current line', async () => {
     const { model, store } = setup({})
     model.open({ ...note({ path: 'x/y.go', current_line: 7 }), worktree: 'a' })

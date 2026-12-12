@@ -272,6 +272,31 @@ describe('requests', () => {
   })
 })
 
+describe('scan hints', () => {
+  it('counts findings.changed and does not reload the outline', async () => {
+    await openFile(40)
+    const before = env.outlineCalls().length
+    const loads = env.map.loads.value
+    env.sources.at(-1)?.emit({ kind: 'findings.changed', worktree: 'other', time: '' })
+    await env.flush()
+    expect(env.map.findingsHint.value).toBe(0)
+    env.sources.at(-1)?.emit({ kind: 'findings.changed', worktree: 'sample', time: '' })
+    await env.flush()
+    expect(env.map.findingsHint.value).toBe(1)
+    expect(env.map.loads.value).toBe(loads)
+    expect(env.outlineCalls()).toHaveLength(before)
+  })
+
+  it('watches the worktree of an open Scan tab', async () => {
+    await openFile(40)
+    env.store.open({ kind: 'scan', worktree: 'feature', path: 'scan' })
+    await env.flush()
+    env.sources.at(-1)?.emit({ kind: 'findings.changed', worktree: 'feature', time: '' })
+    await env.flush()
+    expect(env.map.findingsHint.value).toBe(1)
+  })
+})
+
 describe('index state', () => {
   it('tells indexed, indexing and none', async () => {
     expect(env.map.indexState.value).toBe('none')
@@ -604,11 +629,15 @@ describe('calls', () => {
     expect(env.outlineCalls().filter((u) => u.searchParams.get('symbol') === 'c')).toHaveLength(1)
   })
 
-  it('loads a saved risks view as calls', () => {
+  it('keeps a saved risks view', () => {
     const st = storage()
     st.setItem('arbor.mapView', 'risks')
     const m = new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st })
-    expect(m.view.value).toBe('calls')
+    expect(m.view.value).toBe('risks')
+    st.setItem('arbor.mapView', 'odd')
+    expect(new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st }).view.value).toBe(
+      'calls',
+    )
     m.setView('map')
     expect(new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st }).view.value).toBe(
       'map',

@@ -87,6 +87,13 @@ describe('url', () => {
     expect(fromUrl(url.slice(url.indexOf('?')), '').target).toEqual(target)
   })
 
+  it('opens a scan tab from the URL', () => {
+    const target: Target = { kind: 'scan', worktree: '.wt/task/repo', path: 'scan' }
+    const url = toUrl(stateOf('worktrees', target))
+    expect(url).toContain('kind=scan')
+    expect(fromUrl(url.slice(url.indexOf('?')), '').target).toEqual(target)
+  })
+
   it('gives code for an unknown kind', () => {
     expect(fromUrl('?wt=w&f=a.go&kind=nope', '').target?.kind).toBe('code')
   })
