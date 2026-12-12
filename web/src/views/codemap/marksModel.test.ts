@@ -120,6 +120,14 @@ describe('settings', () => {
     }
   })
 
+  it('loads the cost preset of v0.1.2 as the new cost preset', () => {
+    const old = JSON.stringify({ on: true, kinds: ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait'] })
+    const e = setup(storage({ 'arbor.mapMarks': old }))
+    expect(e.marks.preset.value).toBe('cost')
+    expect(e.marks.kinds.value.has('join')).toBe(true)
+    e.stop()
+  })
+
   it('turns the marks on with a preset', () => {
     env.marks.setOn(false)
     env.marks.setPreset('io')
@@ -216,5 +224,17 @@ describe('only and highlight', () => {
     expect(env.marks.visible(c)).toHaveLength(1)
     env.marks.setOn(false)
     expect(env.marks.visible(c)).toHaveLength(0)
+  })
+})
+
+describe('the entries scope', () => {
+  it('asks the marks of the section for the entries scope', async () => {
+    await env.openFile()
+    const section = env.map.focusSection.value
+    env.map.setMapScope('entries')
+    await env.flush()
+    const last = env.marksCalls().at(-1)
+    expect(last?.searchParams.get('section')).toBe(section)
+    expect(last?.searchParams.get('file')).toBeNull()
   })
 })

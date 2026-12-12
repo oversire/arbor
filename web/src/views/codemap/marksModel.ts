@@ -1,6 +1,13 @@
 import { computed, effect, type ReadonlySignal, type Signal, signal } from '@preact/signals'
 import type { ApiClient } from '../../api/client'
-import { isMarkKind, PRESETS, type PresetName, presetOf, visibleCounts } from '../../codemap/marks'
+import {
+  isMarkKind,
+  LEGACY_COST,
+  PRESETS,
+  type PresetName,
+  presetOf,
+  visibleCounts,
+} from '../../codemap/marks'
 import { ROOT_ID } from '../../codemap/sections'
 import type { MarkCount, MarkKind, Marks } from '../../codemap/types'
 import type { Loadable, Store } from '../../state/store'
@@ -83,6 +90,7 @@ export class MarksModel {
       const section = this.map.focusSection.value
       return section === undefined ? undefined : sectionQuestion(worktree, section)
     }
+    if (scope === 'entries') return sectionQuestion(worktree, this.map.focusSection.value ?? ROOT_ID)
     const file = this.map.focusPath.value
     return file === undefined ? undefined : { key: `${worktree}|file|${file}`, worktree, file }
   }
@@ -180,7 +188,9 @@ function loadSettings(storage: Storage): Settings {
     if (typeof v !== 'object' || v === null) return def
     const { on, kinds } = v as { on?: unknown; kinds?: unknown }
     if (typeof on !== 'boolean' || !Array.isArray(kinds) || !kinds.every(isMarkKind)) return def
-    return { on, kinds: new Set(kinds) }
+    // The cost preset of v0.1.2 loads as the cost preset of now, so the query kinds show.
+    const legacy = kinds.length === LEGACY_COST.length && LEGACY_COST.every((k) => kinds.includes(k))
+    return { on, kinds: new Set(legacy ? PRESETS.cost : kinds) }
   } catch {
     return def
   }

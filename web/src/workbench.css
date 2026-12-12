@@ -18,6 +18,10 @@
   --pur: #cc79a7;
   --mod: light-dark(#9a6a00, var(--org));
   --add: light-dark(#007a5a, var(--grn));
+  --del: light-dark(#b54700, var(--ver));
+  --sel: light-dark(#e8eefb, #1a2a55);
+  /* a dark tone of the Okabe-Ito reddish purple, for ↻ */
+  --loop: light-dark(#8e4b75, var(--pur));
   --sans: "Red Hat Text", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -1663,18 +1667,6 @@ kbd {
   flex-direction: column;
   min-height: 0;
 }
-.cmtools {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 6px 10px 0;
-  flex: none;
-}
-.cmap.wide {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-}
 .flow {
   flex: 1;
   overflow: auto;
@@ -1978,4 +1970,400 @@ kbd {
 .cleanv {
   padding: 8px 12px;
   font-size: 13px;
+}
+
+/* the Calls and Map tabs of the panel */
+.mtabbody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mtabs {
+  display: flex;
+  flex: none;
+  margin: 8px 10px 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--soft);
+}
+.mtabs [role="tab"] {
+  flex: 1;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px;
+  background: none;
+  color: var(--mute);
+  font-size: 13px;
+}
+.mtabs [role="tab"][aria-selected="true"] {
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 23, 42, 0.12);
+}
+.mtabs [role="tab"]:focus-visible {
+  outline: 2px solid var(--blu);
+  outline-offset: -2px;
+}
+
+/* the Calls tab: the tool row, the treegrid and the inspector */
+.ctools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  flex: none;
+  font-size: 13px;
+}
+.ctools .mhist {
+  margin-right: 0;
+}
+.ctools .mhist .hbtn {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+}
+.cstep {
+  font-size: 12px;
+  color: var(--mute);
+  min-width: 44px;
+}
+.cplace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mute);
+}
+.cplace span,
+.cplace strong {
+  color: var(--ink);
+}
+.cplace span[aria-hidden] {
+  color: var(--mute);
+}
+.cmono {
+  font-family: var(--mono);
+}
+.lnk {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: light-dark(#0b5cad, var(--sky));
+  font-size: 13px;
+}
+.lnk:hover:not(:disabled) {
+  background: var(--soft);
+  text-decoration: underline;
+}
+.cstale {
+  font-size: 12px;
+  color: var(--mute);
+}
+.cright {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cchk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.cbox {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.cnarrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 6px;
+}
+.calls {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 0;
+  overflow: auto;
+}
+.cwrap {
+  flex: 999 1 640px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.ctab {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.ctab th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--soft);
+  font: 600 11px / 1 var(--sans);
+  letter-spacing: 0.04em;
+  color: var(--mute);
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+.ctab th:first-child {
+  text-align: left;
+  padding-left: 14px;
+}
+.ctab td {
+  height: 28px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--soft);
+  font: 12.5px var(--mono);
+  text-align: center;
+  white-space: nowrap;
+}
+.ctab td.cg {
+  border-left: 1px solid var(--soft);
+}
+.ctab tr:hover td {
+  background: var(--soft);
+}
+.ctab tr[aria-selected="true"] td {
+  background: var(--sel);
+}
+.ctab tr[aria-selected="true"] td:first-child {
+  box-shadow: inset 2px 0 0 var(--blu);
+}
+.ctab tr:focus-visible {
+  outline: 2px solid var(--blu);
+  outline-offset: -2px;
+}
+.ctab td.cname {
+  text-align: left;
+  padding-left: calc(8px + var(--d) * 16px);
+  /* One guide line for each level, at the middle of the twisty of the parent. */
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0 15px,
+    var(--line) 15px 16px,
+    transparent 16px 16px
+  );
+  background-size: calc(var(--d) * 16px) 100%;
+  background-position: 8px 0;
+  background-repeat: no-repeat;
+}
+.ctab.narrow td.cname {
+  padding-left: calc(4px + var(--d) * 14px);
+  background-size: calc(var(--d) * 14px) 100%;
+  background-position: 4px 0;
+}
+.cnw {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ctw {
+  flex: none;
+  width: 14px;
+  height: 22px;
+  margin-right: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--mute);
+  font-size: 10px;
+  line-height: 22px;
+  text-align: center;
+}
+span.ctw {
+  color: var(--line);
+}
+.cgo {
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+  color: var(--ink);
+  font: 12.5px var(--mono);
+}
+.cbadge {
+  font: 600 11px var(--sans);
+  color: light-dark(#0b1f4b, var(--ink));
+  background: light-dark(#e3e9f5, #22305a);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.cfull {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cq {
+  color: var(--mute);
+}
+.cn {
+  font-weight: 600;
+}
+.cloop {
+  color: var(--loop);
+  font-size: 12px;
+}
+.ccount {
+  color: var(--mute);
+}
+.ctab td.cchg {
+  font: 12px var(--sans);
+}
+.cell.s-new {
+  color: var(--add);
+  font-weight: 700;
+}
+.cell.s-changed {
+  color: var(--mod);
+  font-weight: 700;
+}
+.cell.s-removed {
+  color: var(--del);
+}
+.cell.s-inside,
+.cell.below {
+  color: var(--mute);
+}
+.cell.below.s-new,
+.cell.below.s-changed {
+  font-weight: 400;
+}
+.strike {
+  text-decoration: line-through;
+}
+.ctab td.ccost {
+  text-align: right;
+}
+.cpills {
+  display: inline-flex;
+  gap: 3px;
+}
+.cpill {
+  font: 600 10.5px var(--mono);
+  padding: 0 4px;
+  border-radius: 3px;
+  line-height: 17px;
+  background: light-dark(#eef1f6, #1b2850);
+  color: light-dark(#3b4458, var(--ink));
+}
+.cpill.s-new {
+  background: light-dark(#dff1ea, #0d3a2e);
+  color: light-dark(#005c44, #7fd8bb);
+}
+.cpill.s-changed {
+  background: light-dark(#f8ecd2, #3d2e0a);
+  color: light-dark(#6b4800, #f0c56a);
+}
+.cpill.s-removed {
+  background: light-dark(#fbe4d6, #44200a);
+  color: light-dark(#8f3700, #f5a877);
+}
+.cpill.below {
+  font-weight: 400;
+}
+.clegend {
+  margin: 12px 14px;
+  font-size: 12.5px;
+  color: var(--mute);
+  line-height: 1.6;
+}
+.insp {
+  flex: 1 1 340px;
+  max-width: 420px;
+  border-left: 1px solid var(--line);
+  background: light-dark(#fbfcfe, var(--panel));
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.insp .empty {
+  padding: 0;
+  font-size: 13px;
+}
+.ikind {
+  font-size: 12px;
+  color: var(--mute);
+}
+.ifull {
+  font: 600 17px var(--mono);
+  margin-top: 2px;
+  word-break: break-all;
+}
+.ifile {
+  font: 13px var(--mono);
+  padding: 2px 0;
+}
+.ichg {
+  margin-left: 8px;
+  font-size: 12px;
+}
+.ichg.s-same {
+  color: var(--mute);
+}
+.ih {
+  font: 600 11px var(--sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mute);
+  margin: 0 0 6px;
+}
+.imarks,
+.ipaths {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.imarks li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--soft);
+  font-size: 13px;
+}
+.ik {
+  font: 600 11px var(--mono);
+  min-width: 42px;
+}
+.iv {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.il {
+  font: 12px var(--mono);
+  color: var(--mute);
+  padding: 0 4px;
+}
+.imono {
+  font: 13px var(--mono);
+}
+.ipaths li + li {
+  margin-top: 4px;
+}
+.ibtns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ibtns .btn {
+  padding: 6px 12px;
 }

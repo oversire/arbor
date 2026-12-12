@@ -7,6 +7,7 @@ const LABELS: Record<MapScope, string> = {
   symbol: 'Symbol',
   file: 'File',
   section: 'Section',
+  entries: 'Entry points',
   change: 'Change',
 }
 

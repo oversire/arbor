@@ -197,4 +197,26 @@ describe('canNote', () => {
     expect(canNote({}, 'diff', 'old')).toBe(false)
     expect(canNote({ diff: { mode: 'all', layout: 'split' } }, 'diff', 'old')).toBe(true)
   })
+
+  it('opens the file and the note form at a line', () => {
+    const { model, store } = setup({ a: book('a', '3', []) })
+    model.composeAt('a', { path: 'b.go', line: 7 })
+    expect(store.activeTab.value?.target).toMatchObject({
+      kind: 'code',
+      worktree: 'a',
+      path: 'b.go',
+      line: 7,
+    })
+    expect(model.composer.value).toEqual({
+      worktree: 'a',
+      path: 'b.go',
+      side: 'new',
+      line: 7,
+      endLine: 7,
+      kind: 'should',
+      text: '',
+    })
+    model.composeAt('a', { path: 'b.go', line: 9, kind: 'must', text: 'check the loop' })
+    expect(model.composer.value).toMatchObject({ line: 9, kind: 'must', text: 'check the loop' })
+  })
 })

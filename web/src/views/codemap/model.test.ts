@@ -498,3 +498,120 @@ describe('Fetcher', () => {
     expect(target.value.state).toBe('loading')
   })
 })
+
+describe('calls', () => {
+  const last = () => env.outlineCalls().at(-1)?.searchParams
+
+  it('asks the entry points of the root for the entries scope', async () => {
+    await openFile(40)
+    env.map.showAllEntries()
+    await env.flush()
+    const entries = env.outlineCalls().filter((u) => u.searchParams.get('entries') !== null)
+    expect(entries.map((u) => u.searchParams.get('entries'))).toEqual(['.'])
+    expect(env.map.mapScope.value).toBe('entries')
+    expect(env.map.scopeName()).toBe('all entry points')
+  })
+
+  it('shows only one tree and goes back', async () => {
+    await openFile(40)
+    env.map.showTree('events#Sweep')
+    await env.flush()
+    expect(last()?.get('symbol')).toBe('events#Sweep')
+    expect(env.map.history.place.value.at).toBe(2)
+    expect(env.map.callsName()).toBe('Sweep')
+    env.map.back()
+    expect(env.map.tree.value).toBeUndefined()
+  })
+
+  it('moves the selection with no step and selects with a step', async () => {
+    await openFile(40)
+    env.map.selectRow('k1', true)
+    const size = env.map.history.size
+    env.map.selectRow('k2', false)
+    expect(env.map.history.size).toBe(size)
+    expect(env.map.selected.value).toBe('k2')
+    env.map.selectRow('k3', true)
+    expect(env.map.history.size).toBe(size + 1)
+  })
+
+  it('opens all with one call of depth 6, and closes all', async () => {
+    await openFile(40)
+    const before = env.outlineCalls().length
+    env.map.openAll()
+    await env.flush()
+    expect(env.outlineCalls()).toHaveLength(before + 1)
+    expect(last()?.get('depth')).toBe('6')
+    expect(env.map.openLevels.value).toBe(6)
+    env.map.closeAll()
+    await env.flush()
+    expect(last()?.get('depth')).toBe('2')
+    expect(env.map.openLevels.value).toBe(0)
+  })
+
+  it('filters the calls with changes only', async () => {
+    await openFile(40)
+    env.map.outline.value = {
+      state: 'ready',
+      value: {
+        schema: 2,
+        focus: { kind: 'section', id: '.' },
+        title: 'All entry points',
+        rows: [row('a', 0, { change: { kind: 'added', added: 2, removed: 0 } }), row('b', 0)],
+      },
+    }
+    expect(env.map.calls.value.map((t) => t.key)).toEqual(['a', 'b'])
+    env.map.setChangesOnly(true)
+    expect(env.map.calls.value.map((t) => t.key)).toEqual(['a'])
+  })
+
+  it('loads reached-from one time for each selected symbol', async () => {
+    await openFile(40)
+    const [first, second] = env.map.calls.value
+    expect(first && second).toBeTruthy()
+    const reach = () => env.outlineCalls().filter((u) => u.searchParams.get('depth') === '1')
+    env.map.selectRow(first?.key ?? '', false)
+    await env.flush()
+    expect(reach()).toHaveLength(1)
+    expect(env.map.reachedFrom.value.state).toBe('ready')
+    env.map.selectRow(second?.key ?? '', false)
+    await env.flush()
+    env.map.selectRow(first?.key ?? '', false)
+    await env.flush()
+    expect(reach()).toHaveLength(2)
+    expect(reach().map((u) => u.searchParams.get('symbol'))).toEqual([first?.row.id, second?.row.id])
+  })
+
+  it('keeps the entries scope on a zoom', async () => {
+    await openFile(40)
+    env.map.showAllEntries()
+    env.map.zoomTo('Events')
+    expect(env.map.mapScope.value).toBe('entries')
+    expect(env.store.focus.value?.section).toBe('Events')
+  })
+
+  it('reveals a path and loads the missing children', async () => {
+    await openFile(40)
+    await env.map.revealPath(['a', 'b', 'c', 'd'])
+    expect(env.map.tree.value).toBe('a')
+    expect([...env.map.expanded.value.entries()]).toEqual(
+      expect.arrayContaining([
+        ['a', true],
+        ['a/b', true],
+        ['a/b/c', true],
+      ]),
+    )
+    expect(env.map.selected.value).toBe('a/b/c/d')
+    expect(env.outlineCalls().filter((u) => u.searchParams.get('symbol') === 'c')).toHaveLength(1)
+  })
+
+  it('loads a saved risks view as calls', () => {
+    const st = storage()
+    st.setItem('arbor.mapView', 'risks')
+    const m = new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st })
+    expect(m.view.value).toBe('calls')
+    m.setView('map')
+    expect(new MapModel(env.api, env.store, { worktree: () => undefined }, { storage: st }).view.value).toBe(
+      'map',
+    )
+  })
+})

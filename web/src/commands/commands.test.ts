@@ -139,6 +139,27 @@ describe('map history commands', () => {
   })
 })
 
+describe('calls commands', () => {
+  const history = new MapHistory<string>((a, b) => a === b)
+  const list = mapCommands({ map: { history } } as unknown as Services)
+  it('has the calls commands, and each op exists', () => {
+    const ids = [
+      'map.entries',
+      'map.view.calls',
+      'map.view.map',
+      'map.changesOnly',
+      'map.openAll',
+      'map.closeAll',
+    ]
+    const got = list.filter((c) => ids.includes(c.id))
+    expect(got.map((c) => c.id).sort()).toEqual([...ids].sort())
+    const names = new Set<string>(OPS.map((o) => o.name))
+    for (const c of got) if (c.op) expect(names.has(c.op), c.id).toBe(true)
+    expect(list.find((c) => c.id === 'map.entries')?.op).toBe('map outline')
+    expect(list.find((c) => c.id === 'map.scope.entries')).toBeDefined()
+  })
+})
+
 describe('note commands', () => {
   const store = createStore({
     storage: { getItem: () => null, setItem: () => undefined } as unknown as Storage,

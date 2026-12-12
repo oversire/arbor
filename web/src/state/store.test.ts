@@ -123,7 +123,7 @@ describe('Store page tabs', () => {
     s.open(flow)
     s.open(map)
     s.open(flow)
-    expect(s.tabs.value.map((t) => t.title)).toEqual(['Flows', 'Code map'])
+    expect(s.tabs.value.map((t) => t.title)).toEqual(['Flows', 'Calls'])
   })
 
   it('keeps the file tab and the focus while a page tab is active', () => {

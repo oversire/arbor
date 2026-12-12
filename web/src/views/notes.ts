@@ -267,6 +267,20 @@ export class NotesModel {
     }
   }
 
+  // Opens the file at a line and shows the note form there. The editor bridge shows the form.
+  composeAt(worktree: string, at: { path: string; line: number; text?: string; kind?: NoteKind }): void {
+    this.store.open({ kind: 'code', worktree, path: at.path, line: at.line })
+    this.composer.value = {
+      worktree,
+      path: at.path,
+      side: 'new',
+      line: at.line,
+      endLine: at.line,
+      kind: at.kind ?? 'should',
+      text: at.text ?? '',
+    }
+  }
+
   // The link between the notes and one editor. It gives null when the editor cannot take notes.
   bridgeFor(ctx: {
     target: { worktree: string; path: string; ref?: string; diff?: Partial<DiffSpec> | undefined }

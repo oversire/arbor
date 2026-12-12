@@ -31,22 +31,30 @@ export function waiting(l: Loadable<unknown>, retry: () => void, loading: string
   )
 }
 
-// The marks part above the body, for the scope that is shown.
+// The marks of the scope that is shown. The symbol scope shows the marks of its file.
 function marksPart(scope: EffectiveScope, section: string | undefined, m: Marks): JSX.Element | null {
   if (scope === 'change') return <TouchesBody marks={m} />
-  if (scope === 'file') return <FileMarks marks={m} />
-  if (scope !== 'section') return null
+  if (scope === 'file' || scope === 'symbol') return <FileMarks marks={m} />
+  if (scope !== 'section' && scope !== 'entries') return null
   return section === ROOT_ID ? <RootMarks marks={m} /> : <TouchesBody marks={m} />
 }
 
-// The part below the treemap, for the scope that is shown.
-export function MapBody(): JSX.Element {
+// The text of the Map tab when it has no marks part: off, loading, or no marks for the scope.
+function marksWait(on: boolean, detail: Loadable<Marks>, retry: () => void): JSX.Element {
+  if (!on) return <p class="empty mpad">The marks are off. Turn them on above.</p>
+  if (detail.state !== 'ready' && detail.state !== 'idle') return waiting(detail, retry, 'Loading.')
+  return <p class="empty mpad">No marks for this scope.</p>
+}
+
+// The part below the treemap. The Map tab shows the marks of the scope. The Calls tab shows the calls of the scope.
+export function MapBody(props: { view: 'calls' | 'map' }): JSX.Element {
   const { map, marks, explorer, store } = useServices()
   const scope = map.effectiveScope.value
   const detail = marks.detail.value
   const top =
     marks.on.value && detail.state === 'ready' ? marksPart(scope, map.focusSection.value, detail.value) : null
   const retry = () => map.reload()
+  if (props.view === 'map') return <div class="mbody">{top ?? marksWait(marks.on.value, detail, retry)}</div>
   let body: JSX.Element
   if (scope === 'change') {
     const impact = map.impact.value
@@ -63,15 +71,10 @@ export function MapBody(): JSX.Element {
     const outline = map.outline.value
     body =
       outline.state === 'ready' ? (
-        <OutlineBody outline={outline.value} />
+        <OutlineBody outline={outline.value} wide={false} />
       ) : (
         waiting(outline, retry, 'Loading.')
       )
   }
-  return (
-    <div class="mbody">
-      {top}
-      {body}
-    </div>
-  )
+  return <div class="mbody">{body}</div>
 }

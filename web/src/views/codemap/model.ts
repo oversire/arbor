@@ -2,25 +2,31 @@ import { batch, computed, effect, type ReadonlySignal, type Signal, signal } fro
 import { type ApiClient, ApiError } from '../../api/client'
 import type { ArborEvent } from '../../api/types'
 import { childOn, folderSection, ROOT_ID, topSection } from '../../codemap/sections'
-import { displayName, symbolAt } from '../../codemap/symbols'
-import type { CodeSymbol, Impact, Outline, OutlineRow, Show } from '../../codemap/types'
+import { displayName, shortId, symbolAt } from '../../codemap/symbols'
+import type { CodeSymbol, EntryPath, Impact, Outline, OutlineRow, Show } from '../../codemap/types'
 import type { Loadable, MapFocus, Store, Target } from '../../state/store'
 import type { ExplorerModel } from '../explorerModel'
 import { MapHistory } from './history'
+import { callsTree, OPEN_DEPTH, type TreeRow } from './outlineTree'
 
-export type MapScope = 'auto' | 'symbol' | 'file' | 'section' | 'change'
+export type MapScope = 'auto' | 'symbol' | 'file' | 'section' | 'entries' | 'change'
 export type EffectiveScope = Exclude<MapScope, 'auto'>
 export type IndexState = 'none' | 'indexing' | 'indexed' | 'folders' | 'error'
+// The tab of the panel. G-a shows calls and map.
+export type MapView = 'calls' | 'map' | 'risks'
 
-export const SCOPES: readonly MapScope[] = ['auto', 'symbol', 'file', 'section', 'change']
+export const SCOPES: readonly MapScope[] = ['auto', 'symbol', 'file', 'section', 'entries', 'change']
 
 // The page tabs of the map. They have no file, so the worktree and the path are fixed names.
 export const FLOW_TARGET: Target = { kind: 'flow', worktree: '.', path: 'flow-map' }
 export const MAP_TARGET: Target = { kind: 'map', worktree: '.', path: 'code-map' }
 
 const SCOPE_KEY = 'arbor.mapScope'
+const VIEW_KEY = 'arbor.mapView'
 const DEBOUNCE_MS = 120
 const OUTLINE_DEPTH = 2
+// The depth of "Open all": the server maximum.
+export const OPEN_ALL_DEPTH = 6
 
 // The mock rules: Auto picks the narrowest scope that the focus can show. A scope with no data falls back to a wider one.
 export function resolveScope(scope: MapScope, focus: { symbol: boolean; file: boolean }): EffectiveScope {
@@ -33,7 +39,15 @@ export function resolveScope(scope: MapScope, focus: { symbol: boolean; file: bo
 }
 
 // What the panel asks the server for. The key is the same for the same question.
-type Request = { key: string; worktree: string; scope: EffectiveScope; id: string }
+// tree is true for the tree of "Show only this tree".
+type Request = {
+  key: string
+  worktree: string
+  scope: EffectiveScope
+  id: string
+  tree: boolean
+  depth: number
+}
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -54,6 +68,7 @@ export type MapEntry = {
   rootFiles: boolean
   rootFile?: string
   row?: string
+  tree?: string
 }
 
 function samePin(a: MapFocus | undefined, b: MapFocus | undefined): boolean {
@@ -75,7 +90,8 @@ function sameEntry(a: MapEntry, b: MapEntry): boolean {
     a.scope === b.scope &&
     a.rootFiles === b.rootFiles &&
     a.rootFile === b.rootFile &&
-    a.row === b.row
+    a.row === b.row &&
+    a.tree === b.tree
   )
 }
 
@@ -150,6 +166,21 @@ export class MapModel {
   readonly rootFile = signal<string | undefined>(undefined)
   // The key of the selected row.
   readonly selected = signal<string | undefined>(undefined)
+  // The tab of the panel.
+  readonly view: Signal<MapView>
+  // The root symbol of "Show only this tree".
+  readonly tree = signal<string | undefined>(undefined)
+  // The Calls table shows only the rows with a change.
+  readonly changesOnly = signal(false)
+  // Rows above this level are open by default.
+  readonly openLevels = signal(OPEN_DEPTH)
+  // The depth of the outline request.
+  readonly depth = signal(OUTLINE_DEPTH)
+  // The rows of the Calls table.
+  readonly calls: ReadonlySignal<TreeRow[]>
+  readonly selectedRow: ReadonlySignal<TreeRow | undefined>
+  // The entry paths of the selected row.
+  readonly reachedFrom = signal<Loadable<readonly EntryPath[]>>({ state: 'idle' })
   // Counts the change hints, so each load runs again.
   readonly loads: ReadonlySignal<number>
   private readonly fileWorktree: ReadonlySignal<string>
@@ -162,6 +193,8 @@ export class MapModel {
   private readonly storage: Storage
   private readonly fetcher = new Fetcher()
   private readonly pending = new Set<string>()
+  // The entry paths that were loaded, by worktree and symbol id.
+  private readonly reached = new Map<string, readonly EntryPath[]>()
   private reloadTimer: ReturnType<typeof setTimeout> | undefined
   // The worktree of the zoom. restore() sets it, so a restored zoom stays.
   private zoomWorktree: string | undefined
@@ -176,6 +209,7 @@ export class MapModel {
     this.storage = deps.storage
     this.loads = this.tick
     this.mapScope = signal(loadScope(deps.storage))
+    this.view = signal(loadView(deps.storage))
     const only = (t = store.fileTab.value) =>
       t && t.target.kind === 'code' && !t.target.ref && t.target.path ? t.target : undefined
     this.fileWorktree = computed(() => only()?.worktree ?? '')
@@ -208,6 +242,21 @@ export class MapModel {
     this.request = computed(() => this.requestOf())
     this.requestKey = computed(() => this.request.value?.key ?? '')
     this.indexState = computed(() => this.stateOf())
+    this.calls = computed(() => {
+      const o = this.outline.value
+      if (o.state !== 'ready') return []
+      return callsTree({
+        outline: o.value,
+        expanded: this.expanded.value,
+        children: this.children.value,
+        openLevels: this.openLevels.value,
+        changesOnly: this.changesOnly.value,
+      })
+    })
+    this.selectedRow = computed(() => {
+      const key = this.selected.value
+      return key === undefined ? undefined : this.calls.value.find((t) => t.key === key)
+    })
   }
 
   private sectionOf(f: MapFocus | undefined): string | undefined {
@@ -232,13 +281,26 @@ export class MapModel {
     const scope = this.effectiveScope.value
     const show = this.show.value
     if (show.state === 'ready' && show.value.indexers.length === 0) return undefined
+    const depth = this.depth.value
+    const tree = this.tree.value
+    if (tree !== undefined && scope !== 'change') {
+      return {
+        key: `${worktree}|symbol|${tree}|tree|${depth}`,
+        worktree,
+        scope: 'symbol',
+        id: tree,
+        tree: true,
+        depth,
+      }
+    }
     let id: string | undefined
     if (scope === 'symbol') id = this.focusSymbol.value
     else if (scope === 'file') id = this.focusPath.value
     else if (scope === 'section') id = this.focusSection.value
+    else if (scope === 'entries') id = this.focusSection.value ?? ROOT_ID
     else id = ''
     if (id === undefined) return undefined
-    return { key: `${worktree}|${scope}|${id}`, worktree, scope, id }
+    return { key: `${worktree}|${scope}|${id}||${depth}`, worktree, scope, id, tree: false, depth }
   }
 
   private stateOf(): IndexState {
@@ -262,6 +324,7 @@ export class MapModel {
           this.rootFiles.value = false
           this.rootFile.value = undefined
           this.selected.value = undefined
+          this.tree.value = undefined
         })
       }),
       effect(() => {
@@ -272,6 +335,7 @@ export class MapModel {
       effect(() => this.loadFileSymbols()),
       effect(() => this.loadShow()),
       effect(() => this.loadFocus()),
+      effect(() => this.loadReached()),
       effect(() =>
         this.watched.value
           ? this.api.watch(this.watched.value.split('\n'), (ev) => this.onEvent(ev))
@@ -334,12 +398,40 @@ export class MapModel {
           ? this.api.call('map impact', { worktree: req.worktree }, opts)
           : this.api.call(
               'map outline',
-              { worktree: req.worktree, [req.scope]: req.id, depth: OUTLINE_DEPTH },
+              { worktree: req.worktree, [req.scope]: req.id, depth: req.depth },
               opts,
             ),
       this.delay,
     )
     return stop
+  }
+
+  // Loads the entry paths of the selected row, one time for each symbol.
+  private loadReached(): (() => void) | undefined {
+    const id = this.selectedRow.value?.row.id
+    const worktree = this.focusWorktree.value
+    if (id === undefined || worktree === undefined) {
+      this.reachedFrom.value = { state: 'idle' }
+      return undefined
+    }
+    const key = `${worktree}|${id}`
+    const hit = this.reached.get(key)
+    if (hit) {
+      this.fetcher.forget(this.reachedFrom)
+      this.reachedFrom.value = { state: 'ready', value: hit }
+      return undefined
+    }
+    return this.fetcher.into(
+      this.reachedFrom,
+      `reach|${key}`,
+      async (opts) => {
+        const out = await this.api.call('map outline', { worktree, symbol: id, depth: 1 }, opts)
+        const paths = out.entry_paths ?? []
+        this.reached.set(key, paths)
+        return paths
+      },
+      this.delay,
+    )
   }
 
   // Subscribes the running effect to a signal.
@@ -361,6 +453,7 @@ export class MapModel {
   // Loads all data again.
   reload(): void {
     this.children.value = new Map()
+    this.reached.clear()
     this.tick.value++
   }
 
@@ -396,12 +489,14 @@ export class MapModel {
     this.navigate(() => this.pinSectionOnly(id))
   }
 
+  // Pins a section. The entries scope stays, else the scope becomes section.
   private pinSectionOnly(id: string): void {
     const f = this.store.focus.peek()
     if (!f) return
     this.store.pinMap({ worktree: f.worktree, section: id })
-    this.setMapScope('section')
+    if (this.mapScope.peek() !== 'entries') this.setMapScope('section')
     this.rootFiles.value = false
+    this.tree.value = undefined
   }
 
   // Shows a section in the treemap and pins it.
@@ -420,7 +515,85 @@ export class MapModel {
       this.store.pinMap({ worktree: f.worktree, path, section: this.zoom.peek() })
       this.setMapScope('file')
       this.rootFiles.value = false
+      this.tree.value = undefined
     })
+  }
+
+  // Shows the tab of the panel. It records no step.
+  setView(v: MapView): void {
+    this.view.value = v
+    try {
+      this.storage.setItem(VIEW_KEY, v)
+    } catch {
+      // Storage can be full or blocked. The view stays in memory.
+    }
+  }
+
+  // Shows only the tree of one symbol.
+  showTree(id: string): void {
+    this.navigate(() => {
+      this.tree.value = id
+      this.selected.value = id
+      this.openLevels.value = OPEN_DEPTH
+    })
+  }
+
+  // Shows the trees of all entry points of the worktree.
+  showAllEntries(): void {
+    const f = this.store.focus.peek()
+    if (!f) return
+    this.navigate(() => {
+      this.store.pinMap({ worktree: f.worktree, section: ROOT_ID })
+      this.setMapScope('entries')
+      this.zoom.value = ROOT_ID
+      this.rootFiles.value = false
+      this.tree.value = undefined
+    })
+  }
+
+  // It records no step.
+  setChangesOnly(on: boolean): void {
+    this.changesOnly.value = on
+  }
+
+  // Opens all rows. One outline call loads all levels.
+  openAll(): void {
+    batch(() => {
+      this.depth.value = OPEN_ALL_DEPTH
+      this.openLevels.value = OPEN_ALL_DEPTH
+      this.expanded.value = new Map()
+    })
+  }
+
+  closeAll(): void {
+    batch(() => {
+      this.depth.value = OUTLINE_DEPTH
+      this.openLevels.value = 0
+      this.expanded.value = new Map()
+    })
+  }
+
+  // Selects a row. With record, it adds one step.
+  selectRow(key: string, record: boolean): void {
+    if (record) this.navigate(() => (this.selected.value = key))
+    else this.selected.value = key
+  }
+
+  // Shows the tree of ids[0], opens the rows down to the last id and selects it. It loads the callees that the tree
+  // does not have.
+  async revealPath(ids: readonly string[]): Promise<void> {
+    const [first] = ids
+    if (first === undefined) return
+    this.navigate(() => {
+      this.tree.value = first
+      const open = new Map(this.expanded.peek())
+      for (let i = 1; i < ids.length; i++) open.set(ids.slice(0, i).join('/'), true)
+      this.expanded.value = open
+      this.selected.value = ids.join('/')
+    })
+    for (let i = 2; i < ids.length - 1; i++) {
+      await this.expandRow(ids.slice(0, i + 1).join('/'), { id: ids[i] as string })
+    }
   }
 
   // Shows the list of the root files. The scope stays.
@@ -477,6 +650,8 @@ export class MapModel {
     if (file !== undefined) e.rootFile = file
     const row = this.selected.peek()
     if (row !== undefined) e.row = row
+    const tree = this.tree.peek()
+    if (tree !== undefined) e.tree = tree
     return e
   }
 
@@ -494,6 +669,7 @@ export class MapModel {
       this.rootFiles.value = e.rootFiles
       this.rootFile.value = e.rootFile
       this.selected.value = e.row
+      this.tree.value = e.tree
     })
   }
 
@@ -510,7 +686,7 @@ export class MapModel {
   }
 
   // Opens a row and loads its callees when they are not loaded.
-  async expandRow(key: string, row: OutlineRow): Promise<void> {
+  async expandRow(key: string, row: Pick<OutlineRow, 'id'>): Promise<void> {
     this.expanded.value = new Map(this.expanded.peek()).set(key, true)
     const worktree = this.store.focus.peek()?.worktree
     if (!worktree || this.children.peek().has(row.id) || this.pending.has(row.id)) return
@@ -556,10 +732,24 @@ export class MapModel {
     if ((scope === 'file' || scope === 'symbol') && path !== undefined)
       return path.split('/').filter(Boolean).pop() ?? path
     const section = this.focusSection.value
+    if (scope === 'entries') {
+      if (section === undefined || section === ROOT_ID) return 'all entry points'
+      return `entry points of ${this.sectionName(section)}`
+    }
     if (section === undefined || section === ROOT_ID) return this.worktreeName(worktree)
+    return this.sectionName(section)
+  }
+
+  private sectionName(id: string): string {
     const show = this.show.value
-    const own = show.state === 'ready' ? show.value.sections.find((s) => s.id === section) : undefined
-    return own?.name ?? section
+    const own = show.state === 'ready' ? show.value.sections.find((s) => s.id === id) : undefined
+    return own?.name ?? id
+  }
+
+  // The name of the Calls tab: the root of the tree, else the scope name.
+  callsName(): string {
+    const tree = this.tree.value
+    return tree === undefined ? this.scopeName() : shortId(tree)
   }
 
   // The name of the zoom section: the worktree name at the root.
@@ -587,6 +777,16 @@ export class MapModel {
 
   worktreeName(id: string): string {
     return this.explorer.worktree(id)?.name ?? id
+  }
+}
+
+// The saved view, or calls. risks needs G-b, so it gives calls.
+function loadView(storage: Storage): MapView {
+  try {
+    const v = storage.getItem(VIEW_KEY)
+    return v === 'map' ? 'map' : 'calls'
+  } catch {
+    return 'calls'
   }
 }
 

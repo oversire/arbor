@@ -97,6 +97,16 @@ export function historyButton(e: Pick<MouseEvent, 'button'>): 'back' | 'forward'
   return undefined
 }
 
+// Runs a mouse side button. preventDefault stops the page history of the browser. go is false on the press.
+export function sideButton(map: Pick<MapModel, 'back' | 'forward'>, e: MouseEvent, go: boolean): void {
+  const to = historyButton(e)
+  if (!to) return
+  e.preventDefault()
+  if (!go) return
+  if (to === 'back') map.back()
+  else map.forward()
+}
+
 export type MapNav = Pick<MapModel, 'history' | 'moveTo'>
 
 type PageState = { arborPage?: unknown; arborMap?: unknown }

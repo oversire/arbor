@@ -51,7 +51,7 @@ export function tabId(t: Target): TabId {
 }
 
 // The titles of the page tabs: tabs with no file.
-const PAGE_TITLES: Record<string, string> = { clean: 'Clean up', flow: 'Flows', map: 'Code map' }
+const PAGE_TITLES: Record<string, string> = { clean: 'Clean up', flow: 'Flows', map: 'Calls' }
 
 // A file tab shows a file. The other tabs are pages: clean up, flow map, code map.
 export function isFileTarget(t: Target | undefined): boolean {

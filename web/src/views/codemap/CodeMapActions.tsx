@@ -12,8 +12,8 @@ export function CodeMapActions(): JSX.Element {
       <button
         type="button"
         class="xi"
-        aria-label="Open the code map in a tab"
-        title="Open the code map in a tab"
+        aria-label="Open the calls in a tab"
+        title="Open the calls in a tab"
         onClick={() => map.openTab('map')}
       >
         ⤢

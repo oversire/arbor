@@ -7,6 +7,7 @@ const SCOPES: { scope: MapScope; title: string }[] = [
   { scope: 'symbol', title: 'Code map: show the function at the cursor' },
   { scope: 'file', title: 'Code map: show the entry functions of the file' },
   { scope: 'section', title: 'Code map: show the entry functions of the section' },
+  { scope: 'entries', title: 'Code map: show the entry points' },
   { scope: 'change', title: 'Code map: show the change' },
 ]
 
@@ -53,6 +54,39 @@ export function mapCommands(sv: Services): Command[] {
       run: () => show(scope),
     })),
     {
+      id: 'map.view.calls',
+      title: 'Code map: show the calls',
+      run: () => {
+        map.setView('calls')
+        map.reveal()
+      },
+    },
+    {
+      id: 'map.view.map',
+      title: 'Code map: show the map',
+      run: () => {
+        map.setView('map')
+        map.reveal()
+      },
+    },
+    {
+      id: 'map.entries',
+      title: 'Code map: show all entry points',
+      op: 'map outline',
+      when: hasFocus,
+      run: () => {
+        map.showAllEntries()
+        map.reveal()
+      },
+    },
+    {
+      id: 'map.changesOnly',
+      title: 'Code map: show only the changes',
+      run: () => map.setChangesOnly(!map.changesOnly.peek()),
+    },
+    { id: 'map.openAll', title: 'Code map: open all calls', op: 'map outline', run: () => map.openAll() },
+    { id: 'map.closeAll', title: 'Code map: close all calls', run: () => map.closeAll() },
+    {
       id: 'map.marks',
       title: 'Code map: show or hide the marks',
       op: 'map marks',
@@ -73,7 +107,7 @@ export function mapCommands(sv: Services): Command[] {
     },
     {
       id: 'map.tab',
-      title: 'Code map: open the code map in a tab',
+      title: 'Code map: open the calls in a tab',
       when: hasFocus,
       run: () => map.openTab('map'),
     },
