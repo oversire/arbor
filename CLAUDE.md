@@ -56,7 +56,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - The CLI runs the op in process. It does not need a running server.
 - `arbor <op> --json` prints the same JSON as the API.
 - An op that deletes or changes data outside Arbor (for example `worktree remove`) has `Kind: Destroy`. The CLI asks for `--yes`, and the API asks for `"confirm": true`.
-- CLI exit codes: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict.
+- CLI exit codes: 0 done, 1 error, 2 needs a confirm, 3 not found, 4 conflict, 5 findings at or above `--fail-on` (`arbor scan`).
 - Global flags (`--root`, `--depth`) come before the command name. After the command name, each flag belongs to the op.
 - Route convention: a Read op is `GET /v1/<noun>[/<sub-noun>]`. A Write or Destroy op is `POST /v1/<noun>/<verb>`. The args come from the query string (GET) or from the JSON body (POST). A worktree id has slashes, so it is an arg and not a path part.
 - `arbor ops --json` lists all operations. The UI command palette reads the same list.

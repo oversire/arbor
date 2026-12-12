@@ -67,6 +67,9 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor ops` | `GET /v1/ops` | read | List all operations |
 | `arbor prompt` | `GET /v1/prompt` | read | Make the prompt for an agent from the notes |
 | `arbor repo ls` | `GET /v1/repos` | read | List the repos under the root |
+| `arbor scan` | `GET /v1/scan` | read | Scan a worktree for risky cost: database, disk, network and CPU |
+| `arbor scan accept` | `POST /v1/scan/accept` | write | Accept scan findings until their code changes |
+| `arbor scan reopen` | `POST /v1/scan/reopen` | write | Show accepted scan findings again |
 | `arbor status` | `GET /v1/status` | read | Show the branch, the counts and the base of a worktree |
 | `arbor tree` | `GET /v1/tree` | read | List one folder, with the change marks |
 | `arbor worktree ls` | `GET /v1/worktrees` | read | List the worktrees and groups under the root |
@@ -217,6 +220,77 @@ Arbor keeps a cache folder:
 - `$ARBOR_HOME/cache` when `ARBOR_HOME` is set.
 
 It holds `lib/` (the SQL library), `sql/` and `dbt/`. The cap is 200 MB for `sql/` and `dbt/`. The least recently used files go first. You can delete the folder at any time.
+
+## Scan for cost
+
+`arbor scan` finds risky cost in a worktree: database, disk, network and CPU. It uses the code map marks and a set of rules. Each finding has a risk, the place in the code, the entries that reach it (HTTP routes and `main`) and a question for the reviewer. Arbor does not know table sizes or traffic. Thus a finding is a question, not a verdict.
+
+The scan has two modes:
+
+- Baseline (no `--base`): all the findings of the worktree. The state of each finding (`new`, `changed`, `same`) compares with the default base of the repo.
+- Diff (`--base REF`): only the new and the changed findings, the findings of the diff rules, and the gains (costs that the change removes).
+
+```sh
+arbor scan .wt/task/arbor                                   # baseline, text
+arbor scan .wt/task/arbor --base main --format json         # diff, JSON
+arbor scan .wt/task/arbor --base main --format md           # a pull request comment
+arbor scan .wt/task/arbor --kinds sql --kinds out --limit 10
+arbor scan .wt/task/arbor --base main --fail-on high        # exit 5 when a high finding is open
+```
+
+The arguments:
+
+| Argument | Meaning |
+| --- | --- |
+| `--base REF` | the base ref. With a base, the scan is in diff mode |
+| `--format` | `text` (default), `json` (the same as `--json`) or `md` |
+| `--fail-on` | `high`, `medium` or `low`. A finding at this risk or above gives exit 5 and `"failed": true` |
+| `--kinds` | keep only the findings of these mark kinds |
+| `--limit N` | show at most N findings. The summary counts all findings |
+| `--accepted` | also show the accepted findings |
+
+The rules:
+
+| Rule | Risk | Mode | Check |
+| --- | --- | --- | --- |
+| `sql-in-loop` | high | both | How many times can this loop run? Can one query read or change all the rows? |
+| `out-in-loop` | high | both | How many calls can this loop make? Can one batch call do the work? |
+| `file-in-loop` | high | both | How many files can this loop read or write? Can one read or write do the work? |
+| `exe-in-loop` | high | both | How many processes can this loop start? Can one process do the work? |
+| `go-in-loop-no-limit` | high | both | How many goroutines can this loop start? What limits them? |
+| `incremental-filter-removed` | high | diff | Does each run now read the full source? Is this on purpose? |
+| `cross-join` | high | both | How many rows does each side have? Is the cross join on purpose? |
+| `net-in-request` | medium | both | Can this run after the response, or with a timeout? |
+| `sql-changed` | medium | diff | Is there an index for the new filter or join? How many rows can come back? |
+| `client-no-timeout` | medium | both | What stops this call when the server does not answer? |
+| `mat-changed` | medium | diff | Who reads this model, and how often does it build now? |
+| `new-join` | medium | diff | Is there an index on the join columns? Can the join make more rows? |
+| `new-scan` | medium | diff | How large is this table? Can a filter use an index? |
+| `sort-in-shared-view` | medium | both | Each reader runs this sort again. Can this model be a table, or can the sort move to the readers? |
+| `cpu-in-loop` | low | both | How many times can this loop run? Can the work move out of the loop? |
+| `jinja-loop` | low | both | How many SQL blocks can this loop make? |
+| `star-in-shared-model` | low | both | Do the readers need all the columns? |
+| `cost-removed` | gain | diff | (none: the change removes a high or medium cost) |
+
+A loop rule also finds I/O in a function at most 3 calls below the loop. When one place matches more rules, the finding has the first rule and lists the others in `also`. The risk goes one step down when the fact is a match by name only (`conf: name` or `guess`), or when an index answers the check.
+
+Accept a finding when its cost is not a problem. The accept holds until the code of the finding changes. Then the finding opens again. Arbor keeps the accepted list in `<git common dir>/arbor/scan/accepted.json`. Git does not track this file. All worktrees of the repo share it.
+
+```sh
+arbor scan accept .wt/task/arbor 'out-in-loop:events#Notify:ba2f0ad2' --note "The list has at most 10 rows"
+arbor scan reopen .wt/task/arbor 'out-in-loop:events#Notify:ba2f0ad2'
+```
+
+`scan accept` and `scan reopen` publish the event `findings.changed` for the worktree. A gain needs no accept.
+
+`arbor scan accept` and `arbor scan reopen` are commands. Thus a worktree with the name `accept` or `reopen` needs a path: `arbor scan ./accept`.
+
+The steps for a review agent:
+
+1. Run `arbor scan WORKTREE --base main --format json`.
+2. Read the high and the medium findings.
+3. Answer the `check` question of each finding from the code.
+4. Add a note for a real problem (`arbor note add`), or accept the finding with the reason (`arbor scan accept WORKTREE ID --note ...`).
 
 ## Develop
 
