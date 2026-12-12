@@ -135,20 +135,11 @@ func BuildOutline(ix *Index, f Focus, depth int, imp *Impact) (*Outline, error) 
 		out.Title = "Entry functions of " + sec.Name
 		o.roots(ix.symbolsWithin(f.ID))
 	case FocusEntries:
-		sec, ok := ix.Section(f.ID)
-		if !ok {
-			return nil, notFoundf("section %q", f.ID)
+		title, err := o.entriesOf(f.ID)
+		if err != nil {
+			return nil, err
 		}
-		set := ix.symbolsWithin(f.ID)
-		if !o.entries(set) {
-			out.Title = "Entry functions of " + sec.Name
-			o.roots(set)
-			break
-		}
-		out.Title = "Entry points of " + sec.Name
-		if f.ID == "." {
-			out.Title = "All entry points"
-		}
+		out.Title = title
 	default:
 		return nil, invalidf("focus kind %q is not symbol, file, section or entries", f.Kind)
 	}
@@ -166,6 +157,25 @@ func (ix *Index) symbolsWithin(id string) []Symbol {
 		}
 	}
 	return set
+}
+
+// entriesOf walks the entry points of a section and gives the title. With no entry point, it walks the entry
+// functions of the section.
+func (o *outliner) entriesOf(id string) (string, error) {
+	sec, ok := o.ix.Section(id)
+	if !ok {
+		return "", notFoundf("section %q", id)
+	}
+	set := o.ix.symbolsWithin(id)
+	switch {
+	case !o.entries(set):
+		o.roots(set)
+		return "Entry functions of " + sec.Name, nil
+	case id == ".":
+		return "All entry points", nil
+	default:
+		return "Entry points of " + sec.Name, nil
+	}
 }
 
 // entries walks the symbols of the set that an entry names, in the order of Index.Entries. Tests and types are no
@@ -383,18 +393,29 @@ func (w *costWalker) ownMarks(id string) []Mark {
 	return marks
 }
 
-// belowOf walks breadth first from the callees of id, belowDepth levels deep, on all call edges. Test symbols do not
-// count. It gives the mark kinds of the symbols that it reaches, and whether one of them changed.
+// belowOf gives the mark kinds of the symbols below id, and whether one of them changed.
 func (w *costWalker) belowOf(id string) belowSet {
 	if b, ok := w.below[id]; ok {
 		return b
 	}
-	type acc struct {
-		count  int
-		states []string
-	}
-	by := map[string]*acc{}
 	var b belowSet
+	t := kindTally{}
+	for _, x := range w.reachedFrom(id) {
+		b.changed = b.changed || w.changed[x]
+		for _, mk := range w.ownMarks(x) {
+			t.add(mk)
+			b.changed = b.changed || mk.State != StateSame
+		}
+	}
+	b.kinds = t.kinds()
+	w.below[id] = b
+	return b
+}
+
+// reachedFrom walks breadth first from the callees of id, belowDepth levels deep, on all call edges. Test symbols
+// do not count.
+func (w *costWalker) reachedFrom(id string) []string {
+	var reached []string
 	seen := map[string]bool{id: true}
 	level := []string{id}
 	for d := 0; d < belowDepth && len(level) > 0; d++ {
@@ -405,42 +426,54 @@ func (w *costWalker) belowOf(id string) belowSet {
 					continue
 				}
 				seen[c.To] = true
-				if s, ok := w.head.Symbol(c.To); !ok || s.inTest() {
-					continue
-				}
-				next = append(next, c.To)
-				b.changed = b.changed || w.changed[c.To]
-				for _, mk := range w.ownMarks(c.To) {
-					a := by[mk.Kind]
-					if a == nil {
-						a = &acc{}
-						by[mk.Kind] = a
-					}
-					if mk.State != StateRemoved {
-						a.count++
-					}
-					a.states = append(a.states, mk.State)
-					b.changed = b.changed || mk.State != StateSame
+				if s, ok := w.head.Symbol(c.To); ok && !s.inTest() {
+					next = append(next, c.To)
 				}
 			}
 		}
+		reached = append(reached, next...)
 		level = next
 	}
+	return reached
+}
+
+// kindTally counts the marks of each kind. A removed mark keeps its state but does not count.
+type kindTally map[string]*kindCount
+
+type kindCount struct {
+	count  int
+	states []string
+}
+
+func (t kindTally) add(mk Mark) {
+	a := t[mk.Kind]
+	if a == nil {
+		a = &kindCount{}
+		t[mk.Kind] = a
+	}
+	if mk.State != StateRemoved {
+		a.count++
+	}
+	a.states = append(a.states, mk.State)
+}
+
+// kinds gives the known kinds in catalog order, then the other kinds by name.
+func (t kindTally) kinds() []KindState {
 	kinds := markKinds()
 	var other []string
-	for k := range by {
+	for k := range t {
 		if !slices.Contains(kinds, k) {
 			other = append(other, k)
 		}
 	}
 	slices.Sort(other)
+	var out []KindState
 	for _, k := range append(kinds, other...) {
-		if a := by[k]; a != nil {
-			b.kinds = append(b.kinds, KindState{Kind: k, Count: a.count, State: strongestState(a.states)})
+		if a := t[k]; a != nil {
+			out = append(out, KindState{Kind: k, Count: a.count, State: strongestState(a.states)})
 		}
 	}
-	w.below[id] = b
-	return b
+	return out
 }
 
 // strongestState gives the strongest state: new, then changed, then removed, then same.

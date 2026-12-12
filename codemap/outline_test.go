@@ -149,34 +149,6 @@ func TestBuildOutlineErrors(t *testing.T) {
 	}
 }
 
-// costIndex makes the head and the base of TestOutlineAddCosts: a calls b, b calls c, the test t calls b. c has a db
-// fact in head that base does not have.
-func costIndex(cFacts ...Fact) *Index {
-	test := fn("p#t", "p/p_test.go")
-	test.Test = true
-	return withCalls(marksIndex(fn("p#a", "p/p.go"), fn("p#b", "p/p.go"), fn("p#c", "p/p.go", cFacts...), test), []Call{
-		{From: "p#a", To: "p#b", Count: 1, Via: "static"},
-		{From: "p#b", To: "p#c", Count: 1, Via: "static"},
-		{From: "p#t", To: "p#b", Count: 1, Via: "static"},
-	})
-}
-
-func outlineRows(t *testing.T, wi *WorktreeIndex, f Focus, depth int) map[string]Row {
-	t.Helper()
-	out, err := BuildOutline(wi.Index, f, depth, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out.AddCosts(wi, nil)
-	rows := map[string]Row{}
-	for _, r := range out.Rows {
-		if _, ok := rows[r.ID]; !ok {
-			rows[r.ID] = r
-		}
-	}
-	return rows
-}
-
 func TestOutlineAddCosts(t *testing.T) {
 	t.Parallel()
 	head := costIndex(Fact{Kind: "db", Value: "SELECT users", Line: 3, Src: "static"})
@@ -355,4 +327,32 @@ func TestOutlineEntryPathsLabel(t *testing.T) {
 	if len(out.EntryPaths) == 0 || out.EntryPaths[0].IDs[0] != ".#main" || out.EntryPaths[0].Entry != "main" {
 		t.Errorf("entry paths = %+v", out.EntryPaths)
 	}
+}
+
+// costIndex makes the head and the base of TestOutlineAddCosts: a calls b, b calls c, the test t calls b. c has a db
+// fact in head that base does not have.
+func costIndex(cFacts ...Fact) *Index {
+	test := fn("p#t", "p/p_test.go")
+	test.Test = true
+	return withCalls(marksIndex(fn("p#a", "p/p.go"), fn("p#b", "p/p.go"), fn("p#c", "p/p.go", cFacts...), test), []Call{
+		{From: "p#a", To: "p#b", Count: 1, Via: "static"},
+		{From: "p#b", To: "p#c", Count: 1, Via: "static"},
+		{From: "p#t", To: "p#b", Count: 1, Via: "static"},
+	})
+}
+
+func outlineRows(t *testing.T, wi *WorktreeIndex, f Focus, depth int) map[string]Row {
+	t.Helper()
+	out, err := BuildOutline(wi.Index, f, depth, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(wi, nil)
+	rows := map[string]Row{}
+	for _, r := range out.Rows {
+		if _, ok := rows[r.ID]; !ok {
+			rows[r.ID] = r
+		}
+	}
+	return rows
 }
