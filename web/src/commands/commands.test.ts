@@ -1,5 +1,7 @@
+import { signal } from '@preact/signals'
 import { describe, expect, it } from 'vitest'
 import { OPS } from '../api/ops.gen'
+import type { Finding } from '../codemap/types'
 import { createStore } from '../state/store'
 import { MapHistory } from '../views/codemap/history'
 import type { Command, Services } from '../workbench/registry'
@@ -157,6 +159,55 @@ describe('calls commands', () => {
     for (const c of got) if (c.op) expect(names.has(c.op), c.id).toBe(true)
     expect(list.find((c) => c.id === 'map.entries')?.op).toBe('map outline')
     expect(list.find((c) => c.id === 'map.scope.entries')).toBeDefined()
+  })
+})
+
+describe('scan commands', () => {
+  const history = new MapHistory<string>((a, b) => a === b)
+  const selectedRow = signal<{ row: { id: string } } | undefined>(undefined)
+  const byRow = signal<ReadonlyMap<string, readonly Partial<Finding>[]>>(new Map())
+  const accepted: string[][] = []
+  const sv = {
+    map: { history, selectedRow },
+    scan: { byRow, accept: async (_w: string, ids: string[]) => void accepted.push(ids) },
+    store: createStore({ storage: { getItem: () => null, setItem: () => undefined } as unknown as Storage }),
+  } as unknown as Services
+  const list = mapCommands(sv)
+  const store = sv.store
+  it('has the scan commands, and each op exists', () => {
+    const ids = ['map.view.risks', 'map.scan', 'scan.accept', 'scan.reopen', 'scan.copy']
+    const got = list.filter((c) => ids.includes(c.id))
+    expect(got.map((c) => c.id).sort()).toEqual([...ids].sort())
+    const names = new Set<string>(OPS.map((o) => o.name))
+    for (const c of got) expect(c.op && names.has(c.op), c.id).toBe(true)
+    expect(list.find((c) => c.id === 'scan.accept')?.op).toBe('scan accept')
+    expect(list.find((c) => c.id === 'scan.reopen')?.op).toBe('scan reopen')
+  })
+  it('turns off scan.accept with no selected finding', async () => {
+    const accept = list.find((c) => c.id === 'scan.accept')
+    const reopen = list.find((c) => c.id === 'scan.reopen')
+    expect(accept?.when?.(store)).toBe(false)
+    selectedRow.value = { row: { id: 'pkg#A' } }
+    expect(accept?.when?.(store)).toBe(false)
+    byRow.value = new Map([['pkg#A', [{ id: 'g', risk: 'gain' }]]])
+    expect(accept?.when?.(store)).toBe(false)
+    byRow.value = new Map([
+      [
+        'pkg#A',
+        [
+          { id: 'h', risk: 'high' },
+          { id: 'g', risk: 'gain' },
+        ],
+      ],
+    ])
+    expect(accept?.when?.(store)).toBe(true)
+    expect(reopen?.when?.(store)).toBe(false)
+    store.open({ kind: 'code', worktree: 'w', path: 'a.go' })
+    await accept?.run(store)
+    expect(accepted).toEqual([['h']])
+    byRow.value = new Map([['pkg#A', [{ id: 'h', risk: 'high', accepted: true }]]])
+    expect(accept?.when?.(store)).toBe(false)
+    expect(reopen?.when?.(store)).toBe(true)
   })
 })
 

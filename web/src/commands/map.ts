@@ -1,4 +1,5 @@
 import type { PresetName } from '../codemap/marks'
+import type { Finding } from '../codemap/types'
 import type { MapScope } from '../views/codemap/model'
 import type { Command, Services } from '../workbench/registry'
 
@@ -18,12 +19,20 @@ const PRESETS: { preset: PresetName; title: string }[] = [
   { preset: 'none', title: 'Code map: show no mark kind' },
 ]
 
+// The findings of the selected call that are not gains.
+function selectedFindings(sv: Services): readonly Finding[] {
+  const id = sv.map.selectedRow.value?.row.id
+  if (id === undefined) return []
+  return (sv.scan.byRow.value.get(id) ?? []).filter((f) => f.risk !== 'gain')
+}
+
 export const BACK_KEYS = 'Alt+ArrowLeft'
 export const FORWARD_KEYS = 'Alt+ArrowRight'
 
 // The commands of the code map. Each one that reads or writes data names its op.
 export function mapCommands(sv: Services): Command[] {
   const { map, store, api } = sv
+  const focusWorktree = () => store.focus.peek()?.worktree
   const hasFocus = (s: typeof store) => s.focus.value !== undefined
   const show = (scope: MapScope) => {
     map.setMapScope(scope)
@@ -67,6 +76,69 @@ export function mapCommands(sv: Services): Command[] {
       run: () => {
         map.setView('map')
         map.reveal()
+      },
+    },
+    {
+      id: 'map.view.risks',
+      title: 'Code map: show the risks',
+      op: 'scan',
+      run: () => {
+        map.setView('risks')
+        map.reveal()
+      },
+    },
+    {
+      id: 'map.scan',
+      title: 'Scan this worktree for cost risks',
+      op: 'scan',
+      when: hasFocus,
+      run: () => {
+        const worktree = focusWorktree()
+        if (worktree) sv.scan.open(worktree)
+      },
+    },
+    {
+      id: 'scan.accept',
+      title: 'Scan: accept the risks of the selected call',
+      op: 'scan accept',
+      when: () => selectedFindings(sv).some((f) => !f.accepted),
+      run: async () => {
+        const worktree = focusWorktree()
+        const ids = selectedFindings(sv)
+          .filter((f) => !f.accepted)
+          .map((f) => f.id)
+        if (worktree && ids.length > 0) await sv.scan.accept(worktree, ids)
+      },
+    },
+    {
+      id: 'scan.reopen',
+      title: 'Scan: open the accepted risks of the selected call again',
+      op: 'scan reopen',
+      when: () => selectedFindings(sv).some((f) => f.accepted),
+      run: async () => {
+        const worktree = focusWorktree()
+        const ids = selectedFindings(sv)
+          .filter((f) => f.accepted)
+          .map((f) => f.id)
+        if (worktree && ids.length > 0) await sv.scan.reopen(worktree, ids)
+      },
+    },
+    {
+      id: 'scan.copy',
+      title: 'Scan: copy the report as Markdown',
+      op: 'scan',
+      when: hasFocus,
+      run: async (s) => {
+        const worktree = focusWorktree()
+        if (!worktree) return
+        const text = await sv.scan.markdown(worktree)
+        if (!text) return
+        try {
+          await navigator.clipboard.writeText(text)
+          s.message.value = 'Copied the scan as Markdown.'
+        } catch {
+          s.message.value = 'Copy is blocked here.'
+        }
       },
     },
     {
