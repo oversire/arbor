@@ -194,8 +194,16 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wire: %w", err)
 	}
+	pyCat, err := script.EmbeddedCatalog("py")
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
+	py, err := script.NewPython(pyCat)
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
 	a.maps = codemap.NewStore(a.git, codemap.NewBuilder(codemap.BuilderOptions{
-		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js}, Queries: sql,
+		Now: time.Now, Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js, py}, Queries: sql,
 	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
 	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
 		a.reg.Add(op)

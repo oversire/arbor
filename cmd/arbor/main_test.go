@@ -456,12 +456,21 @@ func TestNoGrammarRegistry(t *testing.T) {
 	}
 	const prefix = "github.com/odvcencio/gotreesitter/grammars"
 	allowed := []string{"javascript", "typescript", "tsx", "python", "runtime", "grammar_blobs", "internal/pythonruntime"}
+	linked := map[string]bool{}
 	for p := range strings.SplitSeq(string(out), "\n") {
 		if p == prefix {
 			t.Errorf("the binary links the grammar registry %s", p)
 		}
-		if rest, ok := strings.CutPrefix(p, prefix+"/"); ok && !slices.Contains(allowed, rest) {
-			t.Errorf("the binary links the grammar %s", p)
+		if rest, ok := strings.CutPrefix(p, prefix+"/"); ok {
+			linked[rest] = true
+			if !slices.Contains(allowed, rest) {
+				t.Errorf("the binary links the grammar %s", p)
+			}
+		}
+	}
+	for _, g := range allowed[:4] {
+		if !linked[g] {
+			t.Errorf("the binary does not link the grammar %s", g)
 		}
 	}
 }
