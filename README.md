@@ -139,7 +139,7 @@ The prompt comes from the template `~/.config/arbor/prompt.md` (or `$ARBOR_HOME/
 
 ## Code map marks
 
-The code map marks costly Go, JavaScript, TypeScript, SQL and dbt code (Python comes later). The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 14 kinds:
+The code map marks costly Go, JavaScript, TypeScript, Python, SQL and dbt code. The marks show where data goes in and out, and where the code repeats, waits or uses much CPU. Test code gets no marks. There are 14 kinds:
 
 | Kind | Meaning |
 | --- | --- |
@@ -172,10 +172,13 @@ arbor map marks .wt/task/arbor --file codemap/store.go --json
 | --- | --- | --- | --- |
 | go | `.go` | `go/parser` | Go code |
 | js | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.mts`, `.cts` | gotreesitter | catalog `js.json` |
+| py | `.py` | gotreesitter | catalog `py.json` |
 | sql | `.sql` | polyglot | Go code |
 | dbt | the models and macros of a dbt project | polyglot | Go code |
 
-The JS and TS rules (and later the Python rules) are data in `codemap/script/catalog/*.json`. A rule names a module, a callee and a kind. TypeScript paths of `tsconfig.json` and `jsconfig.json` resolve imports. The front end skips `.d.ts` files, minified files, `node_modules/` and files larger than 1 MiB.
+The JS, TS and Python rules are data in `codemap/script/catalog/*.json`. A rule names a module, a callee and a kind. TypeScript paths of `tsconfig.json` and `jsconfig.json` resolve imports. The JS front end skips `.d.ts` files, minified files, `node_modules/` and files larger than 1 MiB.
+
+The Python front end follows relative imports, and absolute imports from each folder above the file and from its `src/` folder. `self.m()` and `cls.m()` give an edge when the class declares `m`. FastAPI and Flask route decorators give HTTP entries, and `if __name__ == "__main__":` gives a main entry. It skips `site-packages/`, `__pycache__/`, `node_modules/`, `vendor/` and hidden folders.
 
 ## SQL
 

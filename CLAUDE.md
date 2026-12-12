@@ -136,7 +136,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
 - Each language is a `Frontend`. The Go front end (`GoIndexer`) is in the core package. The other front ends are sub-packages of `codemap`, so the core links no parser library.
 - Each front end is one file or one sub-package. The cost rules of JS, TS and Python are data in `codemap/script/catalog/`. A change of a catalog increases its `version`.
-- `codemap/polyglot`, `codemap/sqlfront`, `codemap/dbt` and `codemap/script` (JS and TS, with gotreesitter) are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
+- `codemap/polyglot`, `codemap/sqlfront`, `codemap/dbt` and `codemap/script` (JS, TS and Python, with gotreesitter) are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
 - A front end that reads files that git ignores (for example `dbt_packages/`) uses `Outside`.
 - The builder gives each file to the first front end that claims it. The order of the list in `cmd/arbor` is the claim order.
 - A front end returns a `Part` (symbols, calls, errors, entries, tables). It does not write files.
