@@ -31,6 +31,7 @@ function pillsOf(t: TreeRow, kinds: ReadonlySet<MarkKind>): JSX.Element {
       {cols.map((c) => {
         const kind = c.kind as MarkKind
         const cell = costCell(t.row, kind, t.open, false)
+        if (cell.text === '') return null
         const own = cell.text !== '•'
         return (
           <span

@@ -2162,6 +2162,7 @@ kbd {
   background-repeat: no-repeat;
 }
 .ctab.narrow td.cname {
+  overflow: hidden;
   padding-left: calc(4px + var(--d) * 14px);
   background-size: calc(var(--d) * 14px) 100%;
   background-position: 4px 0;
@@ -2206,6 +2207,7 @@ span.ctw {
   background: light-dark(#e3e9f5, #22305a);
   border-radius: 4px;
   padding: 1px 6px;
+  flex: none;
 }
 .cfull {
   overflow: hidden;
@@ -2251,6 +2253,13 @@ span.ctw {
 }
 .ctab td.ccost {
   text-align: right;
+  overflow: hidden;
+}
+.ctab.narrow {
+  table-layout: fixed;
+}
+.ctab.narrow th:last-child {
+  width: 34%;
 }
 .cpills {
   display: inline-flex;
@@ -2311,6 +2320,8 @@ span.ctw {
 .ifile {
   font: 13px var(--mono);
   padding: 2px 0;
+  text-align: left;
+  word-break: break-all;
 }
 .ichg {
   margin-left: 8px;
