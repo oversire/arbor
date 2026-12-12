@@ -62,6 +62,7 @@ func TestSchemaMatchesTypes(t *testing.T) {
 		{"outline.json", "Focus", reflect.TypeFor[Focus]()},
 		{"outline.json", "SymbolChange", reflect.TypeFor[SymbolChange]()},
 		{"outline.json", "Row", reflect.TypeFor[Row]()},
+		{"outline.json", "KindState", reflect.TypeFor[KindState]()},
 		{"show.json", "Show", reflect.TypeFor[Show]()},
 		{"marks.json", "Marks", reflect.TypeFor[Marks]()},
 		{"marks.json", "MarkCount", reflect.TypeFor[MarkCount]()},

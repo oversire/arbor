@@ -2,7 +2,9 @@ package codemap
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +128,7 @@ func TestBuildOutlineErrors(t *testing.T) {
 		{"unknown symbol", Focus{FocusSymbol, "events#Nope"}, 2, ErrNotFound},
 		{"unknown file", Focus{FocusFile, "events/nope.go"}, 2, ErrNotFound},
 		{"unknown section", Focus{FocusSection, "Nope"}, 2, ErrNotFound},
+		{"unknown entries section", Focus{FocusEntries, "Nope"}, 2, ErrNotFound},
 		{"depth 0", Focus{FocusSymbol, "events#Retention.Run"}, 0, ErrInvalid},
 		{"depth 7", Focus{FocusSymbol, "events#Retention.Run"}, 7, ErrInvalid},
 		{"bad kind", Focus{"line", "x"}, 2, ErrInvalid},
@@ -138,7 +141,218 @@ func TestBuildOutlineErrors(t *testing.T) {
 			}
 		})
 	}
+	if _, err := BuildOutline(ix, Focus{"line", "x"}, 2, nil); err == nil || !strings.Contains(err.Error(), "entries") {
+		t.Errorf("bad kind err = %v, want a message that names entries", err)
+	}
 	if out, err := BuildOutline(ix, Focus{FocusFile, "README.md"}, 2, nil); err != nil || out.Rows == nil || len(out.Rows) != 0 {
 		t.Errorf("a file with no symbols: %+v, %v", out, err)
+	}
+}
+
+// costIndex makes the head and the base of TestOutlineAddCosts: a calls b, b calls c, the test t calls b. c has a db
+// fact in head that base does not have.
+func costIndex(cFacts ...Fact) *Index {
+	test := fn("p#t", "p/p_test.go")
+	test.Test = true
+	return withCalls(marksIndex(fn("p#a", "p/p.go"), fn("p#b", "p/p.go"), fn("p#c", "p/p.go", cFacts...), test), []Call{
+		{From: "p#a", To: "p#b", Count: 1, Via: "static"},
+		{From: "p#b", To: "p#c", Count: 1, Via: "static"},
+		{From: "p#t", To: "p#b", Count: 1, Via: "static"},
+	})
+}
+
+func outlineRows(t *testing.T, wi *WorktreeIndex, f Focus, depth int) map[string]Row {
+	t.Helper()
+	out, err := BuildOutline(wi.Index, f, depth, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(wi, nil)
+	rows := map[string]Row{}
+	for _, r := range out.Rows {
+		if _, ok := rows[r.ID]; !ok {
+			rows[r.ID] = r
+		}
+	}
+	return rows
+}
+
+func TestOutlineAddCosts(t *testing.T) {
+	t.Parallel()
+	head := costIndex(Fact{Kind: "db", Value: "SELECT users", Line: 3, Src: "static"})
+	base := costIndex()
+	rows := outlineRows(t, &WorktreeIndex{Index: head, Base: base}, Focus{Kind: FocusSymbol, ID: "p#a"}, 3)
+	c, b := rows["p#c"], rows["p#b"]
+	if len(c.Marks) != 1 || c.Marks[0].Kind != MarkSQL || c.Marks[0].State != StateNew || len(c.Below) != 0 {
+		t.Errorf("c = %+v", c)
+	}
+	if want := []KindState{{Kind: MarkSQL, Count: 1, State: StateNew}}; !slices.Equal(b.Below, want) || !b.ChangedBelow {
+		t.Errorf("b below = %+v, changed %v", b.Below, b.ChangedBelow)
+	}
+	if b.Callers != 1 {
+		t.Errorf("b callers = %d, want 1 (the test does not count)", b.Callers)
+	}
+	out, err := BuildOutline(head, Focus{Kind: FocusSymbol, ID: "p#a"}, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(&WorktreeIndex{Index: head, Base: base}, nil)
+	if want := []KindState{{Kind: MarkSQL, Count: 1, State: StateNew}}; out.Root == nil || !slices.Equal(out.Root.Below, want) || !out.Root.ChangedBelow {
+		t.Errorf("a root = %+v", out.Root)
+	}
+}
+
+func TestOutlineBelowDepth(t *testing.T) {
+	t.Parallel()
+	var syms []Symbol
+	var calls []Call
+	for i := range 8 {
+		var facts []Fact
+		if i == 7 {
+			facts = []Fact{{Kind: "disk", Value: "os.ReadFile", Line: 2, Src: "static"}}
+		}
+		syms = append(syms, fn(fmt.Sprintf("p#f%d", i), "p/p.go", facts...))
+		if i > 0 {
+			calls = append(calls, Call{From: fmt.Sprintf("p#f%d", i-1), To: fmt.Sprintf("p#f%d", i), Count: 1, Via: "static"})
+		}
+	}
+	ix := withCalls(marksIndex(syms...), calls)
+	wi := &WorktreeIndex{Index: ix, Base: ix}
+	out, err := BuildOutline(ix, Focus{Kind: FocusSymbol, ID: "p#f0"}, 6, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(wi, nil)
+	if len(out.Root.Below) != 0 {
+		t.Errorf("f0 below = %+v: f7 is 7 levels down, out of reach", out.Root.Below)
+	}
+	rows := outlineRows(t, wi, Focus{Kind: FocusSymbol, ID: "p#f0"}, 6)
+	if want := []KindState{{Kind: MarkFile, Count: 1, State: StateSame}}; !slices.Equal(rows["p#f1"].Below, want) || !slices.Equal(rows["p#f2"].Below, want) || rows["p#f2"].ChangedBelow {
+		t.Errorf("f1 below = %+v, f2 below = %+v", rows["p#f1"].Below, rows["p#f2"].Below)
+	}
+}
+
+func TestOutlineBelowRemoved(t *testing.T) {
+	t.Parallel()
+	head := costIndex()
+	base := costIndex(Fact{Kind: "db", Value: "SELECT users", Line: 3, Src: "static"})
+	rows := outlineRows(t, &WorktreeIndex{Index: head, Base: base}, Focus{Kind: FocusSymbol, ID: "p#a"}, 2)
+	if want := []KindState{{Kind: MarkSQL, Count: 0, State: StateRemoved}}; !slices.Equal(rows["p#b"].Below, want) {
+		t.Errorf("b below = %+v", rows["p#b"].Below)
+	}
+}
+
+func TestOutlineBelowMemo(t *testing.T) {
+	t.Parallel()
+	ix := withCalls(marksIndex(fn("p#a", "p/p.go"), fn("p#x", "p/p.go"), fn("p#s", "p/p.go"), fn("p#d", "p/p.go", Fact{Kind: "proc", Value: "exec.Command", Line: 2, Src: "static"})), []Call{
+		{From: "p#a", To: "p#s", Count: 1, Via: "static"},
+		{From: "p#x", To: "p#s", Count: 1, Via: "static"},
+		{From: "p#s", To: "p#d", Count: 1, Via: "static"},
+	})
+	out, err := BuildOutline(ix, Focus{Kind: FocusSection, ID: "."}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Rows = append(out.Rows, out.Rows...)
+	w := &costWalker{m: &marker{head: ix, base: ix, reach: map[string][]string{}}, head: ix, changed: map[string]bool{},
+		own: map[string][]Mark{}, below: map[string]belowSet{}, entries: map[string]Entry{}}
+	for i := range out.Rows {
+		w.fill(&out.Rows[i])
+	}
+	if len(out.Rows) != 4 || !slices.Equal(out.Rows[0].Below, out.Rows[2].Below) || len(out.Rows[0].Below) != 1 {
+		t.Errorf("rows = %+v", out.Rows)
+	}
+	if len(w.below) != 2 {
+		t.Errorf("memo = %v, want one entry for each of a and x", w.below)
+	}
+}
+
+func TestOutlineAddCostsGolden(t *testing.T) {
+	t.Parallel()
+	wi := sampleWorktree(t)
+	imp := ImpactOf(wi.Base, wi.Index, wi.Changes)
+	out, err := BuildOutline(wi.Index, Focus{Kind: FocusSection, ID: "."}, 2, imp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(wi, imp)
+	checkGolden(t, "outline/costs.json", out)
+}
+
+func TestBuildOutlineEntries(t *testing.T) {
+	t.Parallel()
+	wi := sampleWorktree(t)
+	imp := ImpactOf(wi.Base, wi.Index, wi.Changes)
+	out, err := BuildOutline(wi.Index, Focus{Kind: FocusEntries, ID: "."}, 2, imp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.AddCosts(wi, imp)
+	checkGolden(t, "outline/entries.json", out)
+	var mains []string
+	for _, e := range wi.Index.Entries {
+		if e.Kind == "main" {
+			mains = append(mains, e.Symbol)
+		}
+	}
+	var roots []string
+	for _, r := range out.Rows {
+		if r.Depth == 0 {
+			roots = append(roots, r.ID)
+		}
+		if r.Outside {
+			t.Errorf("an entries focus has no outside row: %+v", r)
+		}
+	}
+	if out.Title != "All entry points" || len(mains) == 0 || !slices.Equal(roots, mains) {
+		t.Errorf("title %q, roots %v, want the main entries %v", out.Title, roots, mains)
+	}
+	if out.Rows[0].Entry != "main" {
+		t.Errorf("badge = %q", out.Rows[0].Entry)
+	}
+	bare := wi.Index.Clone()
+	bare.Entries = nil
+	fallback, err := BuildOutline(bare, Focus{Kind: FocusEntries, ID: "."}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section, err := BuildOutline(bare, Focus{Kind: FocusSection, ID: "."}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.Title != "Entry functions of sample" || !slices.EqualFunc(fallback.Rows, section.Rows, func(a, b Row) bool { return a.ID == b.ID }) {
+		t.Errorf("fallback: title %q, %d rows, want %d", fallback.Title, len(fallback.Rows), len(section.Rows))
+	}
+}
+
+func TestBuildOutlineRoot(t *testing.T) {
+	t.Parallel()
+	ix := sampleIndex(t)
+	out, err := BuildOutline(ix, Focus{Kind: FocusSymbol, ID: "events#Retention.Run"}, 2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Root == nil || out.Root.ID != "events#Retention.Run" || out.Root.Children != len(ix.Callees("events#Retention.Run")) || out.Root.Depth != 0 {
+		t.Errorf("root = %+v", out.Root)
+	}
+	sec, err := BuildOutline(ix, Focus{Kind: FocusSection, ID: "."}, 1, nil)
+	if err != nil || sec.Root != nil {
+		t.Errorf("a section focus has no root: %+v, %v", sec.Root, err)
+	}
+}
+
+func TestOutlineEntryPathsLabel(t *testing.T) {
+	t.Parallel()
+	wi := sampleWorktree(t)
+	out, err := BuildOutline(wi.Index, Focus{Kind: FocusSymbol, ID: "cmd#RunServe"}, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.EntryPaths != nil {
+		t.Errorf("BuildOutline sets no entry paths: %+v", out.EntryPaths)
+	}
+	out.AddCosts(wi, nil)
+	if len(out.EntryPaths) == 0 || out.EntryPaths[0].IDs[0] != ".#main" || out.EntryPaths[0].Entry != "main" {
+		t.Errorf("entry paths = %+v", out.EntryPaths)
 	}
 }

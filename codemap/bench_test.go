@@ -102,6 +102,31 @@ func BenchmarkScanOf(b *testing.B) {
 	})
 }
 
+// BenchmarkOutlineAddCosts times the outline of the root, 2 levels deep, and its costs, on the index of 1,000 Go files.
+func BenchmarkOutlineAddCosts(b *testing.B) {
+	b.Run("gen-1000", func(b *testing.B) {
+		dir := b.TempDir()
+		if _, err := corpus.Write(dir, corpus.Spec{Lang: "go", Files: 1000, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 1}); err != nil {
+			b.Fatal(err)
+		}
+		bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
+		ix, err := bl.Full(context.Background(), dirTree(b, dir), fixedCommit, "root")
+		if err != nil {
+			b.Fatal(err)
+		}
+		wi := &WorktreeIndex{Index: ix, Base: ix}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			out, err := BuildOutline(ix, Focus{Kind: FocusSection, ID: "."}, 2, nil)
+			if err != nil {
+				b.Fatal(err)
+			}
+			out.AddCosts(wi, nil)
+		}
+	})
+}
+
 // BenchmarkStoreWorktree times Store.Worktree on a git repo of 1,000 Go files with 20 changed files that are not committed.
 // Each round uses a new Store, as a new process does. The index file of the base commit is on disk.
 func BenchmarkStoreWorktree(b *testing.B) {

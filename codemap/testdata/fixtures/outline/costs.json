@@ -1,0 +1,346 @@
+{
+  "schema": 2,
+  "focus": {
+    "kind": "section",
+    "id": "."
+  },
+  "title": "Entry functions of sample",
+  "rows": [
+    {
+      "id": "events#init@retention.go",
+      "depth": 0,
+      "name": "init",
+      "kind": "func",
+      "file": "events/retention.go",
+      "line": 54,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": "events#init@retention.go.2",
+      "depth": 0,
+      "name": "init",
+      "kind": "func",
+      "file": "events/retention.go",
+      "line": 56,
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": "events#Sweep",
+      "depth": 0,
+      "name": "Sweep",
+      "kind": "func",
+      "file": "events/sweep.go",
+      "line": 6,
+      "purpose": "Sweep runs one sweep.",
+      "section": "Events",
+      "test": false,
+      "test_count": 0,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "change": {
+        "kind": "added",
+        "added": 3,
+        "removed": 0
+      },
+      "below": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "state": "same"
+        },
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "changed_below": true
+    },
+    {
+      "id": "events#Retention.Run",
+      "depth": 1,
+      "name": "Retention.Run",
+      "kind": "method",
+      "file": "events/retention.go",
+      "line": 36,
+      "purpose": "Run deletes events older than the keep window.",
+      "section": "Events/Retention",
+      "test": false,
+      "test_count": 2,
+      "facts": [
+        {
+          "kind": "db",
+          "value": "DELETE events",
+          "detail": "DELETE FROM events WHERE at < ?",
+          "line": 37,
+          "src": "static"
+        },
+        {
+          "kind": "db",
+          "value": "SELECT events",
+          "detail": "select id from events",
+          "line": 40,
+          "src": "static"
+        }
+      ],
+      "children": 2,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "change": {
+        "kind": "modified",
+        "added": 1,
+        "removed": 0
+      },
+      "marks": [
+        {
+          "kind": "sql",
+          "fact": "db",
+          "value": "DELETE events",
+          "detail": "DELETE FROM events WHERE at < ?",
+          "op": "D",
+          "line": 37,
+          "state": "same"
+        },
+        {
+          "kind": "sql",
+          "fact": "db",
+          "value": "SELECT events",
+          "detail": "select id from events",
+          "op": "R",
+          "line": 40,
+          "state": "same"
+        }
+      ],
+      "below": [
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "callers": 2
+    },
+    {
+      "id": "lib#List.Len",
+      "depth": 0,
+      "name": "List.Len",
+      "kind": "method",
+      "file": "lib/list.go",
+      "line": 10,
+      "purpose": "Len gives the number of items.",
+      "section": "Store",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": ".#main",
+      "depth": 0,
+      "name": "main",
+      "kind": "func",
+      "file": "main.go",
+      "line": 5,
+      "section": "_unassigned",
+      "test": false,
+      "test_count": 0,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "below": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "state": "same"
+        },
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "conc",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "changed_below": true,
+      "entry": "main"
+    },
+    {
+      "id": "cmd#RunServe",
+      "depth": 1,
+      "name": "RunServe",
+      "kind": "func",
+      "file": "cmd/serve.go",
+      "line": 14,
+      "purpose": "RunServe starts the sample server.",
+      "section": "_unassigned",
+      "test": false,
+      "test_count": 0,
+      "facts": [
+        {
+          "kind": "conc",
+          "value": "go",
+          "line": 19,
+          "src": "static"
+        }
+      ],
+      "children": 5,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "marks": [
+        {
+          "kind": "conc",
+          "fact": "conc",
+          "value": "go",
+          "line": 19,
+          "state": "same"
+        }
+      ],
+      "below": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "state": "same"
+        },
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "callers": 1,
+      "changed_below": true
+    },
+    {
+      "id": "store#Version",
+      "depth": 0,
+      "name": "Version",
+      "kind": "func",
+      "file": "store/gen.go",
+      "line": 6,
+      "purpose": "Version is the generated version.",
+      "section": "Store",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false
+    },
+    {
+      "id": "store#SQLStore.Backup",
+      "depth": 0,
+      "name": "SQLStore.Backup",
+      "kind": "method",
+      "file": "store/store.go",
+      "line": 38,
+      "purpose": "Backup runs one tool for each path.",
+      "section": "Store",
+      "test": false,
+      "test_count": 0,
+      "facts": [
+        {
+          "kind": "proc",
+          "value": "exec.Command",
+          "detail": "tar",
+          "line": 40,
+          "src": "static",
+          "in_loop": true
+        },
+        {
+          "kind": "loop",
+          "value": "store#SQLStore.mark",
+          "line": 43,
+          "src": "static"
+        }
+      ],
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "marks": [
+        {
+          "kind": "exe",
+          "fact": "proc",
+          "value": "exec.Command",
+          "detail": "tar",
+          "op": "X",
+          "line": 40,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "fact": "proc",
+          "value": "exec.Command",
+          "detail": "tar",
+          "line": 40,
+          "state": "same",
+          "reach": [
+            "exe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "store#SQLStore.mark",
+      "depth": 1,
+      "name": "SQLStore.mark",
+      "kind": "method",
+      "file": "store/store.go",
+      "line": 48,
+      "section": "Store",
+      "test": false,
+      "test_count": 0,
+      "children": 0,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "callers": 1
+    }
+  ]
+}
+

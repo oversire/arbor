@@ -362,6 +362,24 @@ func TestEntryLabel(t *testing.T) {
 	}
 }
 
+func TestEntryBadge(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		e    Entry
+		want string
+	}{
+		{Entry{Kind: "http", Method: "POST", Route: "/orders"}, "POST /orders"},
+		{Entry{Kind: "http", Route: "/x"}, "/x"},
+		{Entry{Kind: "main"}, "main"},
+		{Entry{Kind: "exposure"}, "exposure"},
+		{Entry{Kind: "page"}, "page"},
+	} {
+		if got := tc.e.Badge(); got != tc.want {
+			t.Errorf("Badge(%+v) = %q, want %q", tc.e, got, tc.want)
+		}
+	}
+}
+
 func fixtureBytes(t *testing.T, rel string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "fixtures", rel))

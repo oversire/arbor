@@ -57,7 +57,8 @@
       "required": ["ids", "complete"],
       "properties": {
         "ids": { "type": "array", "items": { "$ref": "index.json#/$defs/SymbolID" }, "description": "From the entry to the changed symbol." },
-        "complete": { "type": "boolean", "description": "True when the first id has no caller that is not a test." }
+        "complete": { "type": "boolean", "description": "True when the first id has no caller that is not a test." },
+        "entry": { "type": "string", "description": "The label of the first entry of the first id. Only the outline of a symbol sets it." }
       }
     },
     "ImpactFile": {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/outline.json",
-  "title": "Code map outline: the call tree of a symbol, a file or a section",
+  "title": "Code map outline: the call tree of a symbol, a file, a section or the entry points",
   "x-codemap-schema": 2,
   "$ref": "#/$defs/Outline",
   "$defs": {
@@ -12,11 +12,13 @@
       "properties": {
         "schema": { "const": 2 },
         "focus": { "$ref": "#/$defs/Focus" },
-        "title": { "type": "string", "description": "The name of the symbol, 'Entry functions in this file' or 'Entry functions of <section name>'." },
+        "title": { "type": "string", "description": "The name of the symbol, 'Entry functions in this file', 'Entry functions of <section name>', 'All entry points' or 'Entry points of <section name>'." },
         "symbol": { "$ref": "index.json#/$defs/Symbol", "description": "Only for a symbol focus." },
         "symbol_change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol." },
         "called_by": { "type": "array", "items": { "$ref": "#/$defs/Row" }, "description": "Only for a symbol focus. Direct callers, tests last. All rows have depth 0." },
-        "rows": { "type": "array", "items": { "$ref": "#/$defs/Row" }, "description": "The tree in pre-order. A client draws the rows as they are." }
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/Row" }, "description": "The tree in pre-order. A client draws the rows as they are." },
+        "root": { "$ref": "#/$defs/Row", "description": "Only for a symbol focus: the row of the focus symbol. Its children are the rows." },
+        "entry_paths": { "type": "array", "items": { "$ref": "impact.json#/$defs/EntryPath" }, "description": "Only for a symbol focus with costs: the chains of callers from an entry down to the symbol." }
       }
     },
     "Focus": {
@@ -24,8 +26,8 @@
       "additionalProperties": true,
       "required": ["kind", "id"],
       "properties": {
-        "kind": { "enum": ["symbol", "file", "section"] },
-        "id": { "type": "string", "description": "A symbol id, a file path or a section id." }
+        "kind": { "enum": ["symbol", "file", "section", "entries"] },
+        "id": { "type": "string", "description": "A symbol id, a file path or a section id (for section and entries)." }
       }
     },
     "SymbolChange": {
@@ -58,7 +60,22 @@
         "outside": { "type": "boolean", "description": "True when the symbol is outside the file or section of the focus. The tree stops here." },
         "cycle": { "type": "boolean", "description": "True when the id is already on the path. The tree stops here." },
         "via": { "type": "string", "description": "The kind of the call from the parent row: static, interface, impl. Later front ends add more kinds. Left out for a root row." },
-        "change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol of a worktree index." }
+        "change": { "$ref": "#/$defs/SymbolChange", "description": "Only for a changed symbol of a worktree index." },
+        "marks": { "type": "array", "items": { "$ref": "marks.json#/$defs/Mark" }, "description": "The own marks, compared with the base." },
+        "below": { "type": "array", "items": { "$ref": "#/$defs/KindState" }, "description": "The mark kinds that the callees reach, 6 levels deep. Tests do not count." },
+        "callers": { "type": "integer", "minimum": 0, "description": "The count of callers that are not tests. USED BY for a dbt model." },
+        "changed_below": { "type": "boolean", "description": "True when a symbol below has a change or a changed mark." },
+        "entry": { "type": "string", "description": "The badge of the first entry of the symbol: '<method> <route>' for http, else the entry kind." }
+      }
+    },
+    "KindState": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["kind", "count", "state"],
+      "properties": {
+        "kind": { "type": "string", "description": "A mark kind." },
+        "count": { "type": "integer", "minimum": 0, "description": "The count of marks of the kind that are not removed." },
+        "state": { "enum": ["new", "changed", "removed", "same"], "description": "The strongest state of the marks of the kind." }
       }
     }
   }

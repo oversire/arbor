@@ -298,6 +298,14 @@ func (ix *Index) Clone() *Index {
 	return &c
 }
 
+// Badge gives the short text of the row badge: "<method> <route>" for http, else the kind.
+func (e Entry) Badge() string {
+	if e.Kind == "http" {
+		return strings.TrimSpace(e.Method + " " + e.Route)
+	}
+	return e.Kind
+}
+
 // EntryLabel gives the label of an entry: "<method> <route>" for http, "main" for main, else "<kind> <name>".
 // An entry whose symbol is not in the index gives the kind only.
 func (ix *Index) EntryLabel(e Entry) string {

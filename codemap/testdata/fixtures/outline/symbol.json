@@ -207,6 +207,42 @@
       "cycle": false,
       "via": "impl"
     }
-  ]
+  ],
+  "root": {
+    "id": "events#Retention.Run",
+    "depth": 0,
+    "name": "Retention.Run",
+    "kind": "method",
+    "file": "events/retention.go",
+    "line": 36,
+    "purpose": "Run deletes events older than the keep window.",
+    "section": "Events/Retention",
+    "test": false,
+    "test_count": 2,
+    "facts": [
+      {
+        "kind": "db",
+        "value": "DELETE events",
+        "detail": "DELETE FROM events WHERE at < ?",
+        "line": 37,
+        "src": "static"
+      },
+      {
+        "kind": "db",
+        "value": "SELECT events",
+        "detail": "select id from events",
+        "line": 40,
+        "src": "static"
+      }
+    ],
+    "children": 2,
+    "outside": false,
+    "cycle": false,
+    "change": {
+      "kind": "modified",
+      "added": 1,
+      "removed": 0
+    }
+  }
 }
 

@@ -1,0 +1,121 @@
+{
+  "schema": 2,
+  "focus": {
+    "kind": "entries",
+    "id": "."
+  },
+  "title": "All entry points",
+  "rows": [
+    {
+      "id": ".#main",
+      "depth": 0,
+      "name": "main",
+      "kind": "func",
+      "file": "main.go",
+      "line": 5,
+      "section": "_unassigned",
+      "test": false,
+      "test_count": 0,
+      "children": 1,
+      "outside": false,
+      "cycle": false,
+      "below": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "state": "same"
+        },
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "conc",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "changed_below": true,
+      "entry": "main"
+    },
+    {
+      "id": "cmd#RunServe",
+      "depth": 1,
+      "name": "RunServe",
+      "kind": "func",
+      "file": "cmd/serve.go",
+      "line": 14,
+      "purpose": "RunServe starts the sample server.",
+      "section": "_unassigned",
+      "test": false,
+      "test_count": 0,
+      "facts": [
+        {
+          "kind": "conc",
+          "value": "go",
+          "line": 19,
+          "src": "static"
+        }
+      ],
+      "children": 5,
+      "outside": false,
+      "cycle": false,
+      "via": "static",
+      "marks": [
+        {
+          "kind": "conc",
+          "fact": "conc",
+          "value": "go",
+          "line": 19,
+          "state": "same"
+        }
+      ],
+      "below": [
+        {
+          "kind": "sql",
+          "count": 2,
+          "state": "same"
+        },
+        {
+          "kind": "file",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "in",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "loop",
+          "count": 1,
+          "state": "same"
+        },
+        {
+          "kind": "wait",
+          "count": 1,
+          "state": "same"
+        }
+      ],
+      "callers": 1,
+      "changed_below": true
+    }
+  ]
+}
+

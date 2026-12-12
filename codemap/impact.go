@@ -11,6 +11,7 @@ import (
 type EntryPath struct {
 	IDs      []string `json:"ids"`
 	Complete bool     `json:"complete"`
+	Entry    string   `json:"entry,omitempty"` // EntryLabel of the first entry of IDs[0]; only Outline.AddCosts sets it
 }
 
 // ImpactSymbol is a symbol that a change adds, modifies or removes. A removed symbol has the data of the base index.
