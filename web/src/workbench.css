@@ -2628,12 +2628,29 @@ span.ctw {
 .sct .scchk {
   width: 32px;
 }
+.scfind {
+  min-width: 640px;
+}
+.sccost :where(th:nth-child(2), th:nth-child(3)) {
+  width: 18%;
+  overflow-wrap: anywhere;
+}
+.scfind :where(th:nth-child(2)) {
+  width: 14%;
+}
+.scfind :where(th:nth-child(3)) {
+  width: 24%;
+}
+.scfind :where(th:nth-child(4)) {
+  width: 32%;
+}
 .scnw {
   white-space: nowrap;
 }
 .scrule {
   font: 11.5px var(--mono);
   color: var(--mute);
+  white-space: nowrap;
 }
 .scname {
   font-family: var(--mono);

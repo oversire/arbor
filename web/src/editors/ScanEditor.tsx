@@ -54,6 +54,13 @@ function changeText(k: MarkCount): string {
   return parts.length > 0 ? parts.join(' · ') : 'same'
 }
 
+// The color follows the first part of the change text.
+function changeState(k: MarkCount): string {
+  if (k.new > 0) return 'new'
+  if (k.changed > 0) return 'changed'
+  return k.removed > 0 ? 'removed' : 'same'
+}
+
 function entriesText(f: Finding): string {
   const more = f.entry_count - f.entries.length
   return `from ${f.entries.join(', ')}${more > 0 ? ` (+${more} more)` : ''}`
@@ -66,7 +73,7 @@ function sideTables(v: ScanView): JSX.Element {
   return (
     <div class="scside">
       <h2>Cost against the baseline</h2>
-      <table class="sct">
+      <table class="sct sccost">
         <thead>
           <tr>
             <th scope="col">KIND</th>
@@ -87,7 +94,7 @@ function sideTables(v: ScanView): JSX.Element {
               </th>
               <td class="num">{k.count - k.new + k.removed}</td>
               <td class="num">{k.count}</td>
-              <td class={`cell s-${k.state}`}>{changeText(k)}</td>
+              <td class={`cell s-${changeState(k)}`}>{changeText(k)}</td>
             </tr>
           ))}
         </tbody>
@@ -284,7 +291,7 @@ function ScanEditor(props: { target: Target }): JSX.Element {
             <p class="empty">No risky cost change. Each finding asks a question, and this scan has none.</p>
           ) : (
             <div class="scwrap">
-              <table class="sct">
+              <table class="sct scfind">
                 <thead>
                   <tr>
                     <th scope="col" class="scchk">
