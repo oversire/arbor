@@ -287,25 +287,29 @@ func (m *marker) collect(in func(Symbol) bool) {
 		}
 	}
 	for _, id := range sortedKeys(ids) {
-		var head, base []Mark
-		hs, inHead := m.head.Symbol(id)
-		inHead = inHead && keep(hs)
-		if inHead {
-			head = m.symbolMarks(m.head, hs)
+		if marks, sym, _ := m.marksOf(id, keep); len(marks) > 0 {
+			m.syms = append(m.syms, m.place(sym, marks))
 		}
-		bs, inBase := m.base.Symbol(id)
-		if inBase && keep(bs) {
-			base = m.symbolMarks(m.base, bs)
-		}
-		marks := diffMarks(head, base)
-		if len(marks) == 0 {
-			continue
-		}
-		if inHead {
-			bs = hs
-		}
-		m.syms = append(m.syms, m.place(bs, marks))
 	}
+}
+
+// marksOf gives the marks of id in head compared with base. sym is the head symbol, or the base symbol for a
+// removed one. A symbol that keep refuses has no marks on its side.
+func (m *marker) marksOf(id string, keep func(Symbol) bool) (marks []Mark, sym Symbol, inHead bool) {
+	var head, base []Mark
+	hs, inHead := m.head.Symbol(id)
+	inHead = inHead && keep(hs)
+	if inHead {
+		head = m.symbolMarks(m.head, hs)
+	}
+	bs, inBase := m.base.Symbol(id)
+	if inBase && keep(bs) {
+		base = m.symbolMarks(m.base, bs)
+	}
+	if inHead {
+		bs = hs
+	}
+	return diffMarks(head, base), bs, inHead
 }
 
 // place gives the cell and the flow node of the marks of a function. At the root, the node is a child section,
