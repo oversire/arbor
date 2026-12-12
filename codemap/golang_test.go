@@ -2,6 +2,7 @@ package codemap
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"os"
 	"path"
@@ -469,6 +470,162 @@ func TestDriverDialect(t *testing.T) {
 	}
 }
 
+func (p *Part) symbol(id string) (Symbol, bool) {
+	for _, s := range p.Symbols {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Symbol{}, false
+}
+
+func TestGoEntriesHTTP(t *testing.T) {
+	t.Parallel()
+	src := `package a
+
+import "net/http"
+
+type S struct{}
+
+func (s *S) create(w http.ResponseWriter, r *http.Request) {}
+
+type H struct{}
+
+func (H) ServeHTTP(w http.ResponseWriter, r *http.Request) {}
+
+func f(w http.ResponseWriter, r *http.Request) {}
+
+func Routes(s *S) {
+	http.HandleFunc("POST /orders", s.create)
+	mux := http.NewServeMux()
+	h := H{}
+	mux.Handle("/x", h)
+	mux.HandleFunc("GET /lit", func(w http.ResponseWriter, r *http.Request) {})
+	http.Handle("/f", http.HandlerFunc(f))
+}
+`
+	part := indexSource(t, src)
+	var got []string
+	for _, e := range part.Entries {
+		got = append(got, fmt.Sprintf("%s %s|%s %s %s:%d", e.Kind, e.Method, e.Route, e.Symbol, e.File, e.Line))
+	}
+	want := []string{
+		"http POST|/orders a#S.create a/a.go:16",
+		"http |/x a#H.ServeHTTP a/a.go:19",
+		"http GET|/lit a#Routes a/a.go:20",
+		"http |/f a#f a/a.go:21",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	dt, tf := tempTree(t, map[string]string{"go.mod": "module example.com/t\n", "a/a.go": "package a\n", "a/a_test.go": strings.Replace(src, "func Routes", "func helperRoutes", 1)})
+	testPart, err := NewGoIndexer().Index(context.Background(), dt, tf, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(testPart.Entries) != 0 {
+		t.Errorf("a test file gives entries %+v", testPart.Entries)
+	}
+}
+
+func TestGoEntryMain(t *testing.T) {
+	t.Parallel()
+	part := indexSource(t, "package main\n\n// main starts.\nfunc main() {}\n")
+	if len(part.Entries) != 1 || part.Entries[0] != (Entry{Symbol: "a#main", Kind: "main", File: "a/a.go", Line: 4}) {
+		t.Errorf("entries = %+v", part.Entries)
+	}
+	if part := indexSource(t, "package a\n\nfunc main() {}\n"); len(part.Entries) != 0 {
+		t.Errorf("a main of another package gives %+v", part.Entries)
+	}
+}
+
+func TestGoNoTimeoutFlag(t *testing.T) {
+	t.Parallel()
+	src := `package a
+
+import (
+	"net/http"
+	"time"
+)
+
+type T struct{ c *http.Client }
+
+func F(req *http.Request, t T) {
+	http.Get("u")
+	http.DefaultClient.Do(req)
+	c := &http.Client{}
+	c.Get("u")
+	d := &http.Client{Timeout: time.Second}
+	d.Head("u")
+	t.c.PostForm("u", nil)
+}
+`
+	s, _ := indexSource(t, src).symbol("a#F")
+	var got []string
+	for _, f := range s.Facts {
+		if f.Kind == "out" {
+			got = append(got, fmt.Sprintf("%d %s %v", f.Line, f.Value, f.Flags))
+		}
+	}
+	want := []string{
+		"11 http.Get [no-timeout]", "12 Client.Do [no-timeout]", "14 Client.Get [no-timeout]", "16 Client.Head []", "17 Client.PostForm []",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("out facts = %v, want %v", got, want)
+	}
+}
+
+func TestGoNoLimitFlag(t *testing.T) {
+	t.Parallel()
+	src := `package a
+
+type G struct{}
+
+func (G) SetLimit(n int) {}
+
+func Free(xs []int) {
+	for range xs {
+		go func() {}()
+	}
+	go func() {}()
+}
+
+func Sent(xs []int, ch chan int) {
+	ch <- 1
+	for range xs {
+		go func() {}()
+	}
+}
+
+func Limited(xs []int, g G) {
+	g.SetLimit(4)
+	for range xs {
+		go func() {}()
+	}
+}
+`
+	part := indexSource(t, src)
+	flagsOf := func(id string) []string {
+		s, _ := part.symbol(id)
+		var out []string
+		for _, f := range s.Facts {
+			if f.Kind == "conc" && f.Value == "go" {
+				out = append(out, fmt.Sprintf("%d %v %v", f.Line, f.InLoop, f.Flags))
+			}
+		}
+		return out
+	}
+	for id, want := range map[string][]string{
+		"a#Free":    {"9 true [no-limit]", "11 false []"},
+		"a#Sent":    {"17 true []"},
+		"a#Limited": {"24 true []"},
+	} {
+		if got := flagsOf(id); !slices.Equal(got, want) {
+			t.Errorf("%s go facts = %v, want %v", id, got, want)
+		}
+	}
+}
+
 // tempTree writes the files into a temporary folder and gives a DirTree of it.
 func tempTree(t *testing.T, files map[string]string) (*DirTree, []TreeFile) {
 	t.Helper()
@@ -552,15 +709,6 @@ func samplePart(t *testing.T) *Part {
 		t.Fatal(err)
 	}
 	return part
-}
-
-func (p *Part) symbol(id string) (Symbol, bool) {
-	for _, s := range p.Symbols {
-		if s.ID == id {
-			return s, true
-		}
-	}
-	return Symbol{}, false
 }
 
 // skipsAndTagsFiles has Go files in skipped folders and files with build tags.

@@ -7,7 +7,7 @@
   "indexers": [
     {
       "lang": "go",
-      "version": 3
+      "version": 4
     }
   ],
   "files": [
@@ -790,6 +790,14 @@
       "line": 43,
       "count": 1,
       "via": "static"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": ".#main",
+      "kind": "main",
+      "file": "main.go",
+      "line": 5
     }
   ],
   "errors": [

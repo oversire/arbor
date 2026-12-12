@@ -24,7 +24,7 @@ import (
 )
 
 // GoIndexerVersion is the version of the Go indexer. A stored index with an older version is built again.
-const GoIndexerVersion = 3
+const GoIndexerVersion = 4
 
 // GoIndexer finds the symbols and calls of Go packages. It uses go/parser and go/types only.
 // Imports from inside the repo are checked from the same Tree. Other imports are empty stubs.
@@ -538,6 +538,8 @@ type goUnit struct {
 	std     map[token.Pos]string
 	embeds  map[string][]string
 	dialect string
+
+	noTimeout map[token.Pos]bool // the variables of an http.Client with no Timeout
 }
 
 func (r *goRun) newUnit(dir, importPath string, xtest bool, files []*goFile, own map[string]*types.Package) *goUnit {
@@ -630,7 +632,11 @@ func (u *goUnit) funcDecl(f *goFile, d *ast.FuncDecl, part *Part) {
 		body := u.walkBody(sym.ID, f.path, d.Body)
 		part.Calls = append(part.Calls, body.calls...)
 		part.Queries = append(part.Queries, body.queries...)
+		part.Entries = append(part.Entries, body.entries...)
 		sym.Facts = body.facts
+	}
+	if name == "main" && d.Recv == nil && f.ast.Name.Name == "main" && !u.xtest && !IsTestPath(f.path) {
+		part.Entries = append(part.Entries, Entry{Symbol: sym.ID, Kind: "main", File: f.path, Line: u.r.fset.PositionFor(d.Pos(), false).Line})
 	}
 	part.Symbols = append(part.Symbols, sym)
 }
@@ -809,7 +815,8 @@ func firstSentence(doc *ast.CommentGroup) string {
 	return limit(s, 200)
 }
 
-// callState collects the edges, facts and queries of one function.
+// callState collects the edges, facts, queries and entries of one function. gos holds the indexes of the go facts
+// in a loop. limited is true when the body has a channel send or a call of SetLimit, Acquire or TryAcquire.
 type callState struct {
 	u       *goUnit
 	from    string
@@ -817,6 +824,9 @@ type callState struct {
 	calls   map[string]*Call
 	facts   []Fact
 	queries []Query
+	entries []Entry
+	limited bool
+	gos     []int
 }
 
 // bodyFacts is what the walker finds in one function body.
@@ -824,6 +834,7 @@ type bodyFacts struct {
 	calls   []Call
 	facts   []Fact
 	queries []Query
+	entries []Entry
 }
 
 // callWalker walks a function body. loop is the depth of for and range bodies.
@@ -835,12 +846,17 @@ type callWalker struct {
 func (u *goUnit) walkBody(from, file string, body *ast.BlockStmt) bodyFacts {
 	st := &callState{u: u, from: from, file: file, calls: map[string]*Call{}}
 	ast.Walk(callWalker{st: st}, body)
+	if !st.limited {
+		for _, i := range st.gos {
+			st.facts[i].Flags = append(st.facts[i].Flags, "no-limit")
+		}
+	}
 	calls := make([]Call, 0, len(st.calls))
 	for _, c := range st.calls {
 		calls = append(calls, *c)
 	}
 	slices.SortFunc(calls, cmpCall)
-	return bodyFacts{calls: calls, facts: SortFacts(st.facts), queries: st.queries}
+	return bodyFacts{calls: calls, facts: SortFacts(st.facts), queries: st.queries, entries: st.entries}
 }
 
 func (w callWalker) Visit(n ast.Node) ast.Visitor {
@@ -859,8 +875,12 @@ func (w callWalker) Visit(n ast.Node) ast.Visitor {
 		ast.Walk(callWalker{st: w.st, loop: w.loop + 1}, n.Body)
 		return nil
 	case *ast.GoStmt:
+		if w.loop > 0 {
+			w.st.gos = append(w.st.gos, len(w.st.facts))
+		}
 		w.add(Fact{Kind: "conc", Value: "go", Line: w.line(n)})
 	case *ast.SendStmt:
+		w.st.limited = true
 		w.add(Fact{Kind: "conc", Value: "send", Line: w.line(n)})
 	case *ast.UnaryExpr:
 		if n.Op == token.ARROW {
@@ -1005,13 +1025,19 @@ func (w callWalker) selectorFacts(n *ast.CallExpr, sel *ast.SelectorExpr, line i
 		if kind := stdMethodKind(typ, name); kind != "" {
 			short := typ[strings.LastIndex(typ, ".")+1:]
 			f := Fact{Kind: kind, Value: short + "." + name, Line: line}
-			if short == "ServeMux" {
+			switch {
+			case short == "ServeMux":
 				f.Detail = u.constArg(n, 0)
+				w.handlerEntry(n, f.Detail, line)
+			case typ == "net/http.Client" && u.noTimeoutRecv(sel):
+				f.Flags = []string{"no-timeout"}
 			}
 			w.add(f)
 		}
 	}
 	switch name {
+	case "SetLimit", "Acquire", "TryAcquire":
+		w.st.limited = true
 	case "Exec", "ExecContext", "Query", "QueryContext", "QueryRow", "QueryRowContext", "Prepare", "PrepareContext":
 		w.dbFact(n, line)
 	}
@@ -1037,7 +1063,38 @@ func (w callWalker) pkgFact(n *ast.CallExpr, pkgPath, text, name string, line in
 	if arg >= 0 {
 		f.Detail = w.st.u.constArg(n, arg)
 	}
+	if pkgPath == "net/http" {
+		w.httpFact(n, name, &f)
+	}
 	w.add(f)
+}
+
+// httpFact adds the entry of a handler registration of package net/http, and the flag no-timeout to a call that
+// uses http.DefaultClient.
+func (w callWalker) httpFact(n *ast.CallExpr, name string, f *Fact) {
+	switch name {
+	case "Handle", "HandleFunc":
+		w.handlerEntry(n, f.Detail, f.Line)
+	case "Get", "Head", "Post", "PostForm":
+		f.Flags = []string{"no-timeout"}
+	}
+}
+
+// handlerEntry adds the http entry of a handler registration. A Go 1.22 pattern "POST /orders" gives the method.
+// A test file, a pattern that is not a constant or a handler that is not known gives no entry.
+func (w callWalker) handlerEntry(n *ast.CallExpr, pattern string, line int) {
+	if pattern == "" || len(n.Args) < 2 || IsTestPath(w.st.file) {
+		return
+	}
+	id, ok := w.st.u.handlerID(n.Args[1], w.st.from)
+	if !ok {
+		return
+	}
+	method, route := "", pattern
+	if m, r, found := strings.Cut(pattern, " "); found {
+		method, route = m, strings.TrimSpace(r)
+	}
+	w.st.entries = append(w.st.entries, Entry{Symbol: id, Kind: "http", Method: method, Route: route, File: w.st.file, Line: line})
 }
 
 func (w callWalker) dbFact(n *ast.CallExpr, line int) {
@@ -1152,6 +1209,94 @@ func (u *goUnit) constArg(n *ast.CallExpr, i int) string {
 	return constant.StringVal(tv.Value)
 }
 
+// handlerID gives the symbol of a handler argument: a function or method of the repo, http.HandlerFunc(x), a
+// function literal (the enclosing function from), or a value of a named type of the repo (its ServeHTTP method).
+func (u *goUnit) handlerID(e ast.Expr, from string) (string, bool) {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	var ident *ast.Ident
+	switch x := e.(type) {
+	case *ast.FuncLit:
+		return from, true
+	case *ast.CallExpr:
+		if u.pkgFunc(x.Fun) == "net/http.HandlerFunc" && len(x.Args) == 1 {
+			return u.handlerID(x.Args[0], from)
+		}
+	case *ast.Ident:
+		ident = x
+	case *ast.SelectorExpr:
+		ident = x.Sel
+	}
+	if ident != nil {
+		if fn, ok := u.info.Uses[ident].(*types.Func); ok {
+			id, _, ok := u.calleeID(fn)
+			return id, ok
+		}
+	}
+	named := namedOf(u.info.Types[e].Type)
+	if named == nil || named.Obj().Pkg() == nil {
+		return "", false
+	}
+	pkgPath := named.Obj().Pkg().Path()
+	dir, ok := u.r.pathToDir[pkgPath]
+	if !ok {
+		return "", false
+	}
+	prefix := ""
+	if u.r.xtest[pkgPath] {
+		prefix = "_test:"
+	}
+	return dir + "#" + prefix + named.Obj().Name() + ".ServeHTTP", true
+}
+
+// noTimeoutRecv tells whether the receiver of a client call has no timeout: http.DefaultClient, a literal client
+// with no Timeout, or a variable of such a literal. A struct field client is not known and gives false.
+func (u *goUnit) noTimeoutRecv(sel *ast.SelectorExpr) bool {
+	if u.pkgFunc(sel.X) == "net/http.DefaultClient" || u.noTimeoutClient(sel.X) {
+		return true
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := u.info.Uses[id].(*types.Var)
+	return ok && u.noTimeout[v.Pos()]
+}
+
+// noTimeoutClient tells whether e is http.Client{...} or &http.Client{...} with no Timeout key.
+func (u *goUnit) noTimeoutClient(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+			continue
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				e = x.X
+				continue
+			}
+		}
+		break
+	}
+	lit, ok := e.(*ast.CompositeLit)
+	if !ok || u.stdType(lit.Type) != "net/http.Client" {
+		return false
+	}
+	return !slices.ContainsFunc(lit.Elts, func(el ast.Expr) bool {
+		kv, ok := el.(*ast.KeyValueExpr)
+		if !ok {
+			return false
+		}
+		k, ok := kv.Key.(*ast.Ident)
+		return ok && k.Name == "Timeout"
+	})
+}
+
 // pkgFunc gives "path.Name" for a selector pkg.Name whose pkg is an import, else "".
 func (u *goUnit) pkgFunc(e ast.Expr) string {
 	sel, ok := e.(*ast.SelectorExpr)
@@ -1172,7 +1317,7 @@ func (u *goUnit) pkgFunc(e ast.Expr) string {
 // scanStd records the declarations of the standard types that the facts use. Imports are stubs, so go/types
 // cannot give these types. The objects that go/types gives for each name find the records.
 func (u *goUnit) scanStd() {
-	u.std, u.embeds = map[token.Pos]string{}, map[string][]string{}
+	u.std, u.embeds, u.noTimeout = map[token.Pos]string{}, map[string][]string{}, map[token.Pos]bool{}
 	for _, f := range u.files {
 		ast.Inspect(f.ast, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -1183,9 +1328,13 @@ func (u *goUnit) scanStd() {
 			case *ast.ValueSpec:
 				if n.Type != nil {
 					u.record(n.Names, u.stdType(n.Type))
-				} else if len(n.Names) == len(n.Values) {
+				}
+				if len(n.Names) == len(n.Values) {
 					for i, v := range n.Values {
-						u.record(n.Names[i:i+1], u.valueStd(v))
+						if n.Type == nil {
+							u.record(n.Names[i:i+1], u.valueStd(v))
+						}
+						u.recordClient(n.Names[i], v)
 					}
 				}
 			case *ast.AssignStmt:
@@ -1193,6 +1342,7 @@ func (u *goUnit) scanStd() {
 					for i, l := range n.Lhs {
 						if id, ok := l.(*ast.Ident); ok {
 							u.record([]*ast.Ident{id}, u.valueStd(n.Rhs[i]))
+							u.recordClient(id, n.Rhs[i])
 						}
 					}
 				}
@@ -1211,6 +1361,13 @@ func (u *goUnit) scanEmbeds(s *ast.TypeSpec) {
 		if t := u.stdType(f.Type); len(f.Names) == 0 && t != "" {
 			u.embeds[s.Name.Name] = append(u.embeds[s.Name.Name], t)
 		}
+	}
+}
+
+// recordClient records a variable whose value is an http.Client with no Timeout.
+func (u *goUnit) recordClient(id *ast.Ident, v ast.Expr) {
+	if u.noTimeoutClient(v) {
+		u.noTimeout[id.Pos()] = true
 	}
 }
 

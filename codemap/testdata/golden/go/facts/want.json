@@ -7,7 +7,7 @@
   "indexers": [
     {
       "lang": "go",
-      "version": 3
+      "version": 4
     }
   ],
   "files": [
@@ -67,7 +67,10 @@
           "value": "http.Get",
           "detail": "https://example.com/ping",
           "line": 32,
-          "src": "static"
+          "src": "static",
+          "flags": [
+            "no-timeout"
+          ]
         }
       ]
     },
