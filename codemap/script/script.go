@@ -1,8 +1,9 @@
-// Package script is the front end of the script languages: JavaScript and TypeScript (JSX and TSX too).
+// Package script is the front end of the script languages: JavaScript and TypeScript (JSX and TSX too), and Python.
 //
 // It parses with gotreesitter and imports only single grammar packages, never the grammar registry. The cost rules
-// are data: an embedded JSON catalog for each language (catalog/*.json). Call edges come only through imports and
-// this.m. The core package of codemap does not import this package, so the OverSire daemon links no parser.
+// are data: an embedded JSON catalog for each language (catalog/*.json). Call edges come only through imports,
+// this.m and self.m. The core package of codemap does not import this package, so the OverSire daemon links no
+// parser.
 package script
 
 import (
@@ -19,6 +20,7 @@ import (
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars/javascript"
+	"github.com/odvcencio/gotreesitter/grammars/python"
 	"github.com/odvcencio/gotreesitter/grammars/tsx"
 	"github.com/odvcencio/gotreesitter/grammars/typescript"
 
@@ -27,6 +29,9 @@ import (
 
 // JSVersion is the version of the JS and TS output. A change of the output increases it.
 const JSVersion = 1
+
+// PyVersion is the version of the Python output. A change of the output increases it.
+const PyVersion = 1
 
 // maxBytes is the size limit of a file. A larger file gives one IndexError and no symbols.
 const maxBytes = 1 << 20
@@ -72,6 +77,21 @@ func NewJavaScript(cat *Catalog) (*Script, error) {
 	}, nil
 }
 
+// NewPython makes the py front end for .py files. cat must be a loaded catalog of lang py.
+func NewPython(cat *Catalog) (*Script, error) {
+	if cat == nil || cat.Lang != "py" || cat.byCallee == nil {
+		return nil, fmt.Errorf("%w: NewPython needs a loaded py catalog", ErrCatalog)
+	}
+	return &Script{
+		lang: "py", version: PyVersion, cat: cat, syntax: pySyntax{},
+		exts:    map[string]string{".py": "python"},
+		skip:    map[string]bool{"node_modules": true, "vendor": true, "site-packages": true, "__pycache__": true},
+		pools:   map[string]func() *gotreesitter.ParserPool{"python": poolOf(python.Language)},
+		configs: &tsconfigCache{items: map[string]*tsconfig{}},
+		log:     slog.Default().With("source", "script"),
+	}, nil
+}
+
 // poolOf loads the grammar and its parser pool at the first use, so a command that does not index does not pay it.
 func poolOf(lang func() *gotreesitter.Language) func() *gotreesitter.ParserPool {
 	return sync.OnceValue(func() *gotreesitter.ParserPool { return gotreesitter.NewParserPool(lang()) })
@@ -87,8 +107,12 @@ func (s *Script) CatalogVersion() int { return s.cat.Version }
 // MakesQueries is true: a Part holds the SQL text of the database calls.
 func (s *Script) MakesQueries() bool { return true }
 
-// Global is true for tsconfig*.json and jsconfig*.json. The path aliases come from these files.
+// Global is true for tsconfig*.json and jsconfig*.json of the js front end. The path aliases come from these files.
+// Python has no Global file.
 func (s *Script) Global(p string) bool {
+	if s.lang != "js" {
+		return false
+	}
 	base := path.Base(p)
 	return path.Ext(base) == ".json" && (strings.HasPrefix(base, "tsconfig") || strings.HasPrefix(base, "jsconfig"))
 }

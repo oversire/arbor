@@ -24,6 +24,7 @@ type Catalog struct {
 	byMethod map[string]*CatalogRule // module, callee, method
 	byAny    map[string]*CatalogRule // method: the any rules
 	globs    []*regexp.Regexp        // one for each path entry
+	roots    map[string]bool         // the first segment of each module of a rule or a dialect
 }
 
 // CatalogRule matches one call. Module is the import specifier without the "node:" prefix, or "" for a global name.
@@ -90,6 +91,10 @@ func LoadCatalog(b []byte) (*Catalog, error) {
 		return nil, fmt.Errorf("%w: lang %q", ErrCatalog, c.Lang)
 	}
 	c.byCallee, c.byMethod, c.byAny = map[string]*CatalogRule{}, map[string]*CatalogRule{}, map[string]*CatalogRule{}
+	c.roots = map[string]bool{}
+	for m := range c.Dialects {
+		c.roots[rootOf(m)] = true
+	}
 	for i := range c.Rules {
 		if err := c.add(&c.Rules[i]); err != nil {
 			return nil, fmt.Errorf("%w: rule %d: %w", ErrCatalog, i+1, err)
@@ -148,7 +153,22 @@ func (c *Catalog) add(r *CatalogRule) error {
 		return fmt.Errorf("duplicate rule %s %s %s", r.Module, r.Callee, r.Method)
 	}
 	idx[k] = r
+	c.roots[rootOf(r.Module)] = true
 	return nil
+}
+
+// rootOf gives the first segment of a module: the part before the first "." or "/".
+func rootOf(module string) string {
+	if i := strings.IndexAny(module, "./"); i >= 0 {
+		return module[:i]
+	}
+	return module
+}
+
+// knows tells whether a rule or a dialect names a module with the same first segment. Such a module is a library,
+// not a path in the repo.
+func (c *Catalog) knows(module string) bool {
+	return c.roots[rootOf(module)]
 }
 
 func ruleKey(module, callee, method string) string {
