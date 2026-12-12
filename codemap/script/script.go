@@ -36,6 +36,9 @@ const PyVersion = 1
 // maxBytes is the size limit of a file. A larger file gives one IndexError and no symbols.
 const maxBytes = 1 << 20
 
+// ErrInline means that IndexInline was called on a front end that is not js.
+var ErrInline = errors.New("script: inline code needs the js front end")
+
 // Script is the front end of one script language. It is safe for concurrent use. One Script lives across builds.
 type Script struct {
 	lang    string
@@ -175,6 +178,24 @@ func (s *Script) Index(ctx context.Context, t codemap.Tree, files []codemap.Tree
 		r := &fileRun{s: s, file: p, dir: path.Dir(p), src: src, aliases: aliases, paths: true, part: part}
 		r.run(s.grammarOf(p))
 	}
+	return part, nil
+}
+
+// IndexInline indexes a JS script that sits in another file, for example an inline script of an HTML page.
+// page is the file: the symbols, facts, calls and errors use it as File and as the ID prefix. line is the line of
+// the page where src starts. A relative import resolves against the folder of the page. A bare specifier gives no
+// repo edge, because the Part depends only on src. The catalog path entries do not apply.
+// Only ctx gives an error, or ErrInline when the front end is not js. A parse error goes in Part.Errors.
+func (s *Script) IndexInline(ctx context.Context, page string, line int, src []byte) (*codemap.Part, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.lang != "js" {
+		return nil, ErrInline
+	}
+	part := &codemap.Part{}
+	r := &fileRun{s: s, file: page, dir: path.Dir(page), lineBase: line - 1, src: src, part: part}
+	r.run("javascript")
 	return part, nil
 }
 
