@@ -11,9 +11,9 @@ import (
 	"github.com/oversire/arbor/codemap/internal/corpus"
 )
 
-// BenchmarkBuildFull times a full index of a generated tree and of the real JS and TS repos.
+// BenchmarkBuildFull times a full index of a generated tree and of the real JS, TS and Python repos.
 func BenchmarkBuildFull(b *testing.B) {
-	for _, lang := range []string{"js", "ts", "tsx"} {
+	for _, lang := range []string{"js", "ts", "tsx", "py"} {
 		b.Run(lang+"/gen-1000", func(b *testing.B) {
 			benchFull(b, genTree(b, lang, 1000))
 		})
@@ -31,7 +31,7 @@ func BenchmarkBuildFull(b *testing.B) {
 
 // BenchmarkOverlay times the overlay of 20 changed files on the index of 1,000 files.
 func BenchmarkOverlay(b *testing.B) {
-	for _, lang := range []string{"js", "ts"} {
+	for _, lang := range []string{"js", "ts", "py"} {
 		b.Run(lang+"/gen-1000-changed-20", func(b *testing.B) {
 			dir := b.TempDir()
 			paths, err := corpus.Write(dir, corpus.Spec{Lang: lang, Files: 1000, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 1})

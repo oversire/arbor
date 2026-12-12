@@ -1,0 +1,225 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "py",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "app/__init__.py",
+      "lang": "py",
+      "lines": 0,
+      "bytes": 0,
+      "hash": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "section": "app"
+    },
+    {
+      "path": "app/db.py",
+      "lang": "py",
+      "lines": 8,
+      "bytes": 182,
+      "hash": "b121ee7b1d4bf0682db942d9048ef924d53ea923",
+      "section": "app"
+    },
+    {
+      "path": "app/main.py",
+      "lang": "py",
+      "lines": 6,
+      "bytes": 106,
+      "hash": "5d78b449c5f5b34cd27c5c226de5379dcce3280d",
+      "section": "app"
+    },
+    {
+      "path": "app/routers/__init__.py",
+      "lang": "py",
+      "lines": 0,
+      "bytes": 0,
+      "hash": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "section": "app/routers"
+    },
+    {
+      "path": "app/routers/items.py",
+      "lang": "py",
+      "lines": 17,
+      "bytes": 340,
+      "hash": "e3fcb9cb8b21714ba133f7852efceec222301523",
+      "section": "app/routers"
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 5,
+      "lines": 31,
+      "symbols": 6
+    },
+    {
+      "id": "app",
+      "parent": ".",
+      "name": "app",
+      "files": 5,
+      "lines": 31,
+      "symbols": 6
+    },
+    {
+      "id": "app/routers",
+      "parent": "app",
+      "name": "routers",
+      "files": 2,
+      "lines": 17,
+      "symbols": 3
+    }
+  ],
+  "symbols": [
+    {
+      "id": "app/db.py#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "app/db.py",
+      "lines": [
+        1,
+        8
+      ],
+      "signature": "",
+      "section": "app",
+      "exported": false,
+      "hash": "ec09f1de39d3bf20"
+    },
+    {
+      "id": "app/db.py#load_item",
+      "kind": "func",
+      "name": "load_item",
+      "file": "app/db.py",
+      "lines": [
+        7,
+        8
+      ],
+      "signature": "def load_item(id)",
+      "section": "app",
+      "exported": true,
+      "hash": "09ae92118e48e653",
+      "facts": [
+        {
+          "kind": "db",
+          "value": "SELECT items",
+          "detail": "SELECT id, name FROM items WHERE id = ?",
+          "line": 8,
+          "src": "static"
+        }
+      ]
+    },
+    {
+      "id": "app/main.py#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "app/main.py",
+      "lines": [
+        1,
+        6
+      ],
+      "signature": "",
+      "section": "app",
+      "exported": false,
+      "hash": "c866c6a7fd0a3537"
+    },
+    {
+      "id": "app/routers/items.py#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "app/routers/items.py",
+      "lines": [
+        1,
+        17
+      ],
+      "signature": "",
+      "section": "app/routers",
+      "exported": false,
+      "hash": "4cd21e7b19465bd9"
+    },
+    {
+      "id": "app/routers/items.py#create_item",
+      "kind": "func",
+      "name": "create_item",
+      "file": "app/routers/items.py",
+      "lines": [
+        15,
+        17
+      ],
+      "signature": "def create_item(item: dict)",
+      "section": "app/routers",
+      "exported": true,
+      "hash": "1a57b30316b3f5f3",
+      "facts": [
+        {
+          "kind": "in",
+          "value": "fastapi.APIRouter.post",
+          "detail": "/items",
+          "line": 15,
+          "src": "static",
+          "op": "S"
+        }
+      ]
+    },
+    {
+      "id": "app/routers/items.py#read_item",
+      "kind": "func",
+      "name": "read_item",
+      "file": "app/routers/items.py",
+      "lines": [
+        9,
+        12
+      ],
+      "signature": "async def read_item(id: int)",
+      "purpose": "Read one item by id.",
+      "section": "app/routers",
+      "exported": true,
+      "hash": "734e87ccb5e97ca1",
+      "facts": [
+        {
+          "kind": "in",
+          "value": "fastapi.APIRouter.get",
+          "detail": "/items/{id}",
+          "line": 9,
+          "src": "static",
+          "op": "S"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "app/routers/items.py#read_item",
+      "to": "app/db.py#load_item",
+      "line": 12,
+      "count": 1,
+      "via": "static"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": "app/routers/items.py#read_item",
+      "kind": "http",
+      "method": "GET",
+      "route": "/items/{id}",
+      "file": "app/routers/items.py",
+      "line": 9
+    },
+    {
+      "symbol": "app/routers/items.py#create_item",
+      "kind": "http",
+      "method": "POST",
+      "route": "/items",
+      "file": "app/routers/items.py",
+      "line": 15
+    }
+  ]
+}

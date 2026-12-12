@@ -1,0 +1,169 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "py",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "app.py",
+      "lang": "py",
+      "lines": 25,
+      "bytes": 399,
+      "hash": "41fc8ea9c9faf16a15b5b06625fa121e33eac40f",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 25,
+      "symbols": 5
+    }
+  ],
+  "symbols": [
+    {
+      "id": "app.py#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "app.py",
+      "lines": [
+        1,
+        25
+      ],
+      "signature": "",
+      "section": ".",
+      "exported": false,
+      "hash": "9767b588102184f2"
+    },
+    {
+      "id": "app.py#add_user",
+      "kind": "func",
+      "name": "add_user",
+      "file": "app.py",
+      "lines": [
+        20,
+        21
+      ],
+      "signature": "def add_user()",
+      "section": ".",
+      "exported": true,
+      "hash": "a010aebbaae34d30"
+    },
+    {
+      "id": "app.py#health",
+      "kind": "func",
+      "name": "health",
+      "file": "app.py",
+      "lines": [
+        15,
+        17
+      ],
+      "signature": "def health()",
+      "section": ".",
+      "exported": true,
+      "hash": "08cccb4deb25280f",
+      "facts": [
+        {
+          "kind": "in",
+          "value": "flask.Blueprint.get",
+          "detail": "/health",
+          "line": 15,
+          "src": "static",
+          "op": "S"
+        }
+      ]
+    },
+    {
+      "id": "app.py#list_users",
+      "kind": "func",
+      "name": "list_users",
+      "file": "app.py",
+      "lines": [
+        24,
+        25
+      ],
+      "signature": "def list_users()",
+      "section": ".",
+      "exported": true,
+      "hash": "dec8965b2e255059"
+    },
+    {
+      "id": "app.py#users",
+      "kind": "func",
+      "name": "users",
+      "file": "app.py",
+      "lines": [
+        7,
+        12
+      ],
+      "signature": "def users()",
+      "purpose": "List or add users.",
+      "section": ".",
+      "exported": true,
+      "hash": "2ee99873a5cc9438",
+      "facts": [
+        {
+          "kind": "in",
+          "value": "flask.Flask.route",
+          "detail": "/users",
+          "line": 7,
+          "src": "static",
+          "op": "S"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "app.py#users",
+      "to": "app.py#add_user",
+      "line": 11,
+      "count": 1,
+      "via": "static"
+    },
+    {
+      "from": "app.py#users",
+      "to": "app.py#list_users",
+      "line": 12,
+      "count": 1,
+      "via": "static"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": "app.py#users",
+      "kind": "http",
+      "method": "GET",
+      "route": "/users",
+      "file": "app.py",
+      "line": 7
+    },
+    {
+      "symbol": "app.py#users",
+      "kind": "http",
+      "method": "POST",
+      "route": "/users",
+      "file": "app.py",
+      "line": 7
+    },
+    {
+      "symbol": "app.py#health",
+      "kind": "http",
+      "method": "GET",
+      "route": "/health",
+      "file": "app.py",
+      "line": 15
+    }
+  ]
+}

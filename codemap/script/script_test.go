@@ -26,7 +26,7 @@ const fixedCommit = "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544"
 
 func TestScriptGolden(t *testing.T) {
 	t.Parallel()
-	for _, lang := range []string{"js", "ts"} {
+	for _, lang := range []string{"js", "ts", "py"} {
 		t.Run(lang, func(t *testing.T) {
 			t.Parallel()
 			golden.Run(t, filepath.Join("..", "testdata", "golden", lang), *update, func(t *testing.T, src string) []byte {
@@ -64,19 +64,32 @@ func TestScriptFixture(t *testing.T) {
 
 func TestEmbeddedCatalogs(t *testing.T) {
 	t.Parallel()
-	cat, err := EmbeddedCatalog("js")
-	if err != nil || cat.Lang != "js" || cat.Version < 1 || len(cat.Rules) == 0 {
-		t.Fatalf("EmbeddedCatalog(js) = %+v, %v", cat, err)
+	makers := map[string]func(*Catalog) (*Script, error){"js": NewJavaScript, "py": NewPython}
+	for lang, other := range map[string]string{"js": "py", "py": "js"} {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			cat, err := EmbeddedCatalog(lang)
+			if err != nil || cat.Lang != lang || cat.Version < 1 || len(cat.Rules) == 0 {
+				t.Fatalf("EmbeddedCatalog(%s) = %+v, %v", lang, cat, err)
+			}
+			s, err := makers[lang](cat)
+			if err != nil || s.Lang() != lang {
+				t.Fatalf("new %s = %+v, %v", lang, s, err)
+			}
+			if _, err := makers[lang](nil); !errors.Is(err, ErrCatalog) {
+				t.Errorf("new %s(nil) = %v", lang, err)
+			}
+			wrong, err := EmbeddedCatalog(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := makers[lang](wrong); !errors.Is(err, ErrCatalog) {
+				t.Errorf("new %s(%s catalog) = %v", lang, other, err)
+			}
+		})
 	}
 	if _, err := EmbeddedCatalog("rb"); !errors.Is(err, ErrCatalog) {
 		t.Errorf("EmbeddedCatalog(rb) = %v, want ErrCatalog", err)
-	}
-	if _, err := NewJavaScript(nil); !errors.Is(err, ErrCatalog) {
-		t.Errorf("NewJavaScript(nil) = %v", err)
-	}
-	py := &Catalog{Version: 1, Lang: "py"}
-	if _, err := NewJavaScript(py); !errors.Is(err, ErrCatalog) {
-		t.Errorf("NewJavaScript(py) = %v", err)
 	}
 }
 
@@ -158,14 +171,16 @@ func TestCatalogSchema(t *testing.T) {
 			t.Errorf("%s: required = %v, want %v", name, required, wantRequired)
 		}
 	}
-	cat, err := EmbeddedCatalog("js")
-	if err != nil {
-		t.Fatal(err)
-	}
 	kinds := defs["CatalogRule"].(map[string]any)["properties"].(map[string]any)["kind"].(map[string]any)["enum"].([]any)
-	for _, r := range cat.Rules {
-		if !slices.Contains(kinds, any(r.Kind)) {
-			t.Errorf("rule kind %q is not in the schema enum", r.Kind)
+	for _, lang := range []string{"js", "py"} {
+		cat, err := EmbeddedCatalog(lang)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range cat.Rules {
+			if !slices.Contains(kinds, any(r.Kind)) {
+				t.Errorf("%s: rule kind %q is not in the schema enum", lang, r.Kind)
+			}
 		}
 	}
 }
@@ -376,20 +391,60 @@ func TestScriptParseErrorRecovers(t *testing.T) {
 
 func TestScriptTestsNotEntries(t *testing.T) {
 	t.Parallel()
-	ix := full(t, newBuilder(t, 0), treeOf(t, map[string]string{
-		"app.test.js": "const express = require('express')\nconst app = express()\nfunction h() {}\napp.get('/x', h)\napp.post('/y', (req, res) => {})\n",
-	}))
-	if len(ix.Entries) != 0 {
-		t.Errorf("entries = %+v", ix.Entries)
+	files := map[string]map[string]string{
+		"js": {"app.test.js": "const express = require('express')\nconst app = express()\nfunction h() {}\napp.get('/x', h)\napp.post('/y', (req, res) => {})\n"},
+		"py": {"tests/test_api.py": "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/x\")\ndef h():\n    return 1\n\n\nif __name__ == \"__main__\":\n    h()\n"},
 	}
-	for _, s := range ix.Symbols {
-		if !s.Test && !codemap.IsTestPath(s.File) {
-			t.Errorf("%s is not a test", s.ID)
-		}
+	for lang, tree := range files {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			ix := full(t, newBuilder(t, 0), treeOf(t, tree))
+			if len(ix.Entries) != 0 {
+				t.Errorf("entries = %+v", ix.Entries)
+			}
+			for _, s := range ix.Symbols {
+				if !s.Test && !codemap.IsTestPath(s.File) {
+					t.Errorf("%s is not a test", s.ID)
+				}
+			}
+		})
 	}
 }
 
 func TestScriptNoTimeoutFlag(t *testing.T) {
+	t.Parallel()
+	t.Run("js", testJSNoTimeoutFlag)
+	t.Run("py", testPyNoTimeoutFlag)
+}
+
+func TestScriptDeterministic(t *testing.T) {
+	t.Parallel()
+	cases := map[string][2]string{"js": {"js/express-routes", "ts"}, "py": {"py/fastapi", "py"}}
+	for lang, c := range cases {
+		t.Run(lang, func(t *testing.T) {
+			t.Parallel()
+			trees := map[string]codemap.Tree{
+				"golden": dirTree(t, filepath.Join("..", "testdata", "golden", filepath.FromSlash(c[0]), "src")),
+				"gen":    genTree(t, c[1], 200),
+			}
+			for name, tree := range trees {
+				one := encode(t, full(t, newBuilder(t, 1), tree))
+				eight := encode(t, full(t, newBuilder(t, 8), tree))
+				if !bytes.Equal(one, eight) {
+					t.Errorf("%s: 1 and 8 workers give different bytes", name)
+				}
+			}
+		})
+	}
+}
+
+func TestScriptOverlayEqualsFull(t *testing.T) {
+	t.Parallel()
+	t.Run("js", testJSOverlayEqualsFull)
+	t.Run("py", testPyOverlayEqualsFull)
+}
+
+func testJSNoTimeoutFlag(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		call string
@@ -413,22 +468,7 @@ func TestScriptNoTimeoutFlag(t *testing.T) {
 	}
 }
 
-func TestScriptDeterministic(t *testing.T) {
-	t.Parallel()
-	trees := map[string]codemap.Tree{
-		"golden": dirTree(t, filepath.Join("..", "testdata", "golden", "js", "express-routes", "src")),
-		"gen":    genTree(t, "ts", 200),
-	}
-	for name, tree := range trees {
-		one := encode(t, full(t, newBuilder(t, 1), tree))
-		eight := encode(t, full(t, newBuilder(t, 8), tree))
-		if !bytes.Equal(one, eight) {
-			t.Errorf("%s: 1 and 8 workers give different bytes", name)
-		}
-	}
-}
-
-func TestScriptOverlayEqualsFull(t *testing.T) {
+func testJSOverlayEqualsFull(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -487,7 +527,7 @@ func newJS(tb testing.TB) *Script {
 func newBuilder(tb testing.TB, workers int) *codemap.Builder {
 	tb.Helper()
 	now := func() time.Time { return time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC) }
-	return codemap.NewBuilder(codemap.BuilderOptions{Now: now, Frontends: []codemap.Frontend{newJS(tb)}, Workers: workers})
+	return codemap.NewBuilder(codemap.BuilderOptions{Now: now, Frontends: []codemap.Frontend{newJS(tb), newPy(tb)}, Workers: workers})
 }
 
 func full(tb testing.TB, b *codemap.Builder, t codemap.Tree) *codemap.Index {

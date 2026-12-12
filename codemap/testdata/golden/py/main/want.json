@@ -1,0 +1,91 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "py",
+      "version": 1,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "cli.py",
+      "lang": "py",
+      "lines": 12,
+      "bytes": 179,
+      "hash": "b7060fe6cf6e0490cba1c1bd8410447d34befa45",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 12,
+      "symbols": 2
+    }
+  ],
+  "symbols": [
+    {
+      "id": "cli.py#__module__",
+      "kind": "module",
+      "name": "__module__",
+      "file": "cli.py",
+      "lines": [
+        1,
+        12
+      ],
+      "signature": "",
+      "section": ".",
+      "exported": false,
+      "hash": "c86a687dc0735836"
+    },
+    {
+      "id": "cli.py#main",
+      "kind": "func",
+      "name": "main",
+      "file": "cli.py",
+      "lines": [
+        5,
+        8
+      ],
+      "signature": "def main()",
+      "purpose": "Run the build.",
+      "section": ".",
+      "exported": true,
+      "hash": "a2697660257e6418",
+      "facts": [
+        {
+          "kind": "proc",
+          "value": "subprocess.run",
+          "line": 7,
+          "src": "static",
+          "op": "X"
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "cli.py#__module__",
+      "to": "cli.py#main",
+      "line": 12,
+      "count": 1,
+      "via": "static"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": "cli.py#__module__",
+      "kind": "main",
+      "file": "cli.py",
+      "line": 11
+    }
+  ]
+}
