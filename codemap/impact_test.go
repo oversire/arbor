@@ -280,6 +280,12 @@ func graphIndex(names, tests []string, calls [][2]string) *Index {
 // a removed function, a new file and a changed README. The commits and the root name are fixed.
 func sampleWorktree(t *testing.T) *WorktreeIndex {
 	t.Helper()
+	return sampleWorktreeWith(t, nil)
+}
+
+// sampleWorktreeWith is sampleWorktree with more changes: edit runs on the folder before the index.
+func sampleWorktreeWith(t *testing.T, edit func(dir string)) *WorktreeIndex {
+	t.Helper()
 	dir, _ := sampleRepo(t)
 	retention := read(t, dir, "events/retention.go")
 	retention = strings.Replace(retention, "\treturn r.app.Append(ctx, store.Event{Kind: \"sweep\"})", "\tr.walk(1)\n\treturn r.app.Append(ctx, store.Event{Kind: \"sweep\"})", 1)
@@ -288,6 +294,9 @@ func sampleWorktree(t *testing.T) *WorktreeIndex {
 	write(t, dir, "events/retention.go", retention)
 	write(t, dir, "events/sweep.go", "package events\n\nimport \"context\"\n\n// Sweep runs one sweep.\nfunc Sweep(r *Retention) error {\n\treturn r.Run(context.Background())\n}\n")
 	write(t, dir, "README.md", read(t, dir, "README.md")+"More text.\n")
+	if edit != nil {
+		edit(dir)
+	}
 	s, _ := newCountingStore()
 	wi, err := s.Worktree(context.Background(), Worktree{Dir: dir})
 	if err != nil {

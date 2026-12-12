@@ -1,0 +1,279 @@
+{
+  "schema": 2,
+  "worktree": "sample",
+  "mode": "diff",
+  "base": {
+    "ref": "main",
+    "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+    "dirty": false
+  },
+  "head": {
+    "ref": "feature",
+    "commit": "7d1e0a5b3c9f8e2d4a6b1c0f9e8d7c6b5a493827",
+    "dirty": true
+  },
+  "versions": {
+    "indexers": [
+      {
+        "lang": "go",
+        "version": 4
+      }
+    ],
+    "rules": 1
+  },
+  "summary": {
+    "high": 1,
+    "medium": 2,
+    "low": 0,
+    "gain": 1,
+    "accepted": 0,
+    "shown": 4
+  },
+  "kinds": [
+    {
+      "kind": "sql",
+      "count": 2,
+      "new": 0,
+      "changed": 1,
+      "removed": 0,
+      "state": "changed"
+    },
+    {
+      "kind": "file",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "in",
+      "count": 2,
+      "new": 1,
+      "changed": 0,
+      "removed": 0,
+      "state": "changed"
+    },
+    {
+      "kind": "out",
+      "count": 1,
+      "new": 1,
+      "changed": 0,
+      "removed": 0,
+      "state": "new"
+    },
+    {
+      "kind": "exe",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "loop",
+      "count": 2,
+      "new": 1,
+      "changed": 0,
+      "removed": 1,
+      "state": "changed"
+    },
+    {
+      "kind": "wait",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "conc",
+      "count": 1,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "cpu",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "join",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "scan",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "star",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "sort",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    },
+    {
+      "kind": "mat",
+      "count": 0,
+      "new": 0,
+      "changed": 0,
+      "removed": 0,
+      "state": "same"
+    }
+  ],
+  "findings": [
+    {
+      "id": "out-in-loop:events#Notify:ba2f0ad2",
+      "risk": "high",
+      "rule": "out-in-loop",
+      "symbol": "events#Notify",
+      "name": "Notify",
+      "file": "events/notify.go",
+      "line": 8,
+      "mark": {
+        "kind": "out",
+        "fact": "out",
+        "value": "http.Get",
+        "op": "C",
+        "line": 8,
+        "state": "new"
+      },
+      "loop": {
+        "symbol": "events#Notify",
+        "file": "events/notify.go",
+        "line": 8
+      },
+      "path": [
+        "events#Notify"
+      ],
+      "entries": [
+        "POST /notify",
+        "main"
+      ],
+      "entry_count": 2,
+      "detail": "new OUT \"http.Get\", one time for each pass of the loop at events/notify.go:8",
+      "check": "How many calls can this loop make? Can one batch call do the work?",
+      "also": [
+        "net-in-request",
+        "client-no-timeout"
+      ],
+      "code_hash": "ec8b883009d314db"
+    },
+    {
+      "id": "net-in-request:events#Retention.Loop:0f97e96b",
+      "risk": "medium",
+      "rule": "net-in-request",
+      "symbol": "events#Retention.Loop",
+      "name": "Retention.Loop",
+      "file": "events/retention.go",
+      "line": 30,
+      "mark": {
+        "kind": "wait",
+        "fact": "wait",
+        "value": "time.Sleep",
+        "line": 30,
+        "state": "new"
+      },
+      "loop": {
+        "symbol": "events#Retention.Loop",
+        "file": "events/retention.go",
+        "line": 30
+      },
+      "path": [
+        "events#Retention.Loop"
+      ],
+      "entries": [
+        "POST /notify",
+        "main"
+      ],
+      "entry_count": 2,
+      "detail": "new WAIT \"time.Sleep\" in the request path",
+      "check": "Can this run after the response, or with a timeout?",
+      "code_hash": "38056f40535216c9"
+    },
+    {
+      "id": "sql-changed:events#Retention.Run:40da5259",
+      "risk": "medium",
+      "rule": "sql-changed",
+      "symbol": "events#Retention.Run",
+      "name": "Retention.Run",
+      "file": "events/retention.go",
+      "line": 40,
+      "mark": {
+        "kind": "sql",
+        "fact": "db",
+        "value": "SELECT events",
+        "detail": "select id, kind from events",
+        "base": "select id from events",
+        "op": "R",
+        "line": 40,
+        "state": "changed"
+      },
+      "path": [
+        "events#Retention.Run"
+      ],
+      "entries": [
+        "POST /notify",
+        "main"
+      ],
+      "entry_count": 2,
+      "detail": "the SQL text changed from \"select id from events\" to \"select id, kind from events\"",
+      "check": "Is there an index for the new filter or join? How many rows can come back?",
+      "code_hash": "39ce342b9b0a5451"
+    },
+    {
+      "id": "cost-removed:store#SQLStore.Backup:97d24234",
+      "risk": "gain",
+      "rule": "cost-removed",
+      "symbol": "store#SQLStore.Backup",
+      "name": "SQLStore.Backup",
+      "file": "store/store.go",
+      "line": 40,
+      "mark": {
+        "kind": "exe",
+        "fact": "proc",
+        "value": "exec.Command",
+        "detail": "tar",
+        "op": "X",
+        "line": 40,
+        "state": "removed"
+      },
+      "loop": {
+        "symbol": "store#SQLStore.Backup",
+        "file": "store/store.go",
+        "line": 40
+      },
+      "path": [
+        "store#SQLStore.Backup"
+      ],
+      "entries": [],
+      "entry_count": 0,
+      "detail": "exe-in-loop is gone: EXE \"exec.Command\"",
+      "check": "",
+      "code_hash": "5e20bb2e5e5f52b6"
+    }
+  ]
+}
+

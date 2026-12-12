@@ -64,6 +64,44 @@ func BenchmarkOverlay(b *testing.B) {
 	})
 }
 
+// BenchmarkScanOf times a scan in diff mode of 20 changed Go files on the index of 1,000 files. The base index is warm.
+func BenchmarkScanOf(b *testing.B) {
+	b.Run("gen-1000/diff-20", func(b *testing.B) {
+		dir := b.TempDir()
+		paths, err := corpus.Write(dir, corpus.Spec{Lang: "go", Files: 1000, FuncsPerFile: 4, CallsPerFunc: 3, Seed: 1})
+		if err != nil {
+			b.Fatal(err)
+		}
+		ctx := context.Background()
+		bl := NewBuilder(BuilderOptions{Now: fixedNow, Frontends: []Frontend{NewGoIndexer()}})
+		base, err := bl.Full(ctx, dirTree(b, dir), fixedCommit, "root")
+		if err != nil {
+			b.Fatal(err)
+		}
+		changed := paths[:20]
+		if err := corpus.Mutate(dir, changed, 9); err != nil {
+			b.Fatal(err)
+		}
+		changes := make([]Change, len(changed))
+		for i, p := range changed {
+			changes[i] = Change{Path: p, Status: "M"}
+		}
+		head, err := bl.Overlay(ctx, base, dirTree(b, dir), changes)
+		if err != nil {
+			b.Fatal(err)
+		}
+		wi := &WorktreeIndex{Index: head, Base: base, Changes: changes}
+		imp := ImpactOf(base, head, changes)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			if _, err := ScanOf(wi, imp, ScanOptions{Diff: true}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
 // BenchmarkStoreWorktree times Store.Worktree on a git repo of 1,000 Go files with 20 changed files that are not committed.
 // Each round uses a new Store, as a new process does. The index file of the base commit is on disk.
 func BenchmarkStoreWorktree(b *testing.B) {

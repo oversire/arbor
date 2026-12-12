@@ -17,7 +17,7 @@ var update = flag.Bool("update", false, "write the expected output of the fixtur
 func TestSchemaFilesHaveVersion(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("schema/*.json")
-	if err != nil || len(files) != 8 {
+	if err != nil || len(files) != 9 {
 		t.Fatalf("schema files = %v, %v", files, err)
 	}
 	for _, f := range files {
@@ -71,6 +71,12 @@ func TestSchemaMatchesTypes(t *testing.T) {
 		{"marks.json", "FlowNode", reflect.TypeFor[FlowNode]()},
 		{"marks.json", "FlowEdge", reflect.TypeFor[FlowEdge]()},
 		{"marks.json", "SymbolMarks", reflect.TypeFor[SymbolMarks]()},
+		{"scan.json", "ScanReport", reflect.TypeFor[ScanReport]()},
+		{"scan.json", "ScanSide", reflect.TypeFor[ScanSide]()},
+		{"scan.json", "ScanVersions", reflect.TypeFor[ScanVersions]()},
+		{"scan.json", "ScanSummary", reflect.TypeFor[ScanSummary]()},
+		{"scan.json", "Finding", reflect.TypeFor[Finding]()},
+		{"scan.json", "LoopSite", reflect.TypeFor[LoopSite]()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.def, func(t *testing.T) {
@@ -113,7 +119,7 @@ func TestSchemaMatchesTypes(t *testing.T) {
 
 func TestSchemaConstAndRefs(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"index.json", "layout.json", "show.json", "outline.json", "impact.json", "marks.json"} {
+	for _, name := range []string{"index.json", "layout.json", "show.json", "outline.json", "impact.json", "marks.json", "scan.json"} {
 		m := readSchema(t, name)
 		props := m["properties"]
 		if root, ok := m["$ref"].(string); ok {

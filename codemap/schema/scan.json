@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/oversire/arbor/main/codemap/schema/scan.json",
+  "title": "Code map scan: the cost findings of a worktree, compared with the base",
+  "x-codemap-schema": 2,
+  "$ref": "#/$defs/ScanReport",
+  "$defs": {
+    "ScanReport": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schema", "worktree", "mode", "base", "head", "versions", "summary", "kinds", "findings"],
+      "properties": {
+        "schema": { "const": 2 },
+        "worktree": { "type": "string", "description": "The worktree id. The op that makes the document sets it." },
+        "mode": { "enum": ["baseline", "diff"], "description": "baseline gives all findings of the head. diff gives only the changes and the gains." },
+        "base": { "$ref": "#/$defs/ScanSide" },
+        "head": { "$ref": "#/$defs/ScanSide" },
+        "versions": { "$ref": "#/$defs/ScanVersions" },
+        "summary": { "$ref": "#/$defs/ScanSummary" },
+        "kinds": { "type": "array", "items": { "$ref": "marks.json#/$defs/MarkCount" }, "description": "All mark kinds of the worktree, compared with the base." },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/Finding" }, "description": "Sorted by risk, then by entry_count (most first), then by id." }
+      }
+    },
+    "ScanSide": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["commit", "dirty"],
+      "properties": {
+        "ref": { "type": "string", "description": "The base ref or the branch. The op sets it." },
+        "commit": { "type": "string" },
+        "dirty": { "type": "boolean", "description": "True when the worktree has changes that are not committed." }
+      }
+    },
+    "ScanVersions": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["indexers", "rules"],
+      "properties": {
+        "indexers": { "type": "array", "items": { "$ref": "index.json#/$defs/IndexerInfo" } },
+        "rules": { "type": "integer", "minimum": 1, "description": "The version of the cost rules." }
+      }
+    },
+    "ScanSummary": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["high", "medium", "low", "gain", "accepted", "shown"],
+      "description": "The counts after the kinds filter and before the limit. An accepted finding counts only in accepted.",
+      "properties": {
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 },
+        "gain": { "type": "integer", "minimum": 0 },
+        "accepted": { "type": "integer", "minimum": 0 },
+        "shown": { "type": "integer", "minimum": 0, "description": "The number of findings in the document." }
+      }
+    },
+    "LoopSite": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["symbol", "file", "line"],
+      "properties": {
+        "symbol": { "$ref": "index.json#/$defs/SymbolID", "description": "The loop owner." },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0, "description": "The line of the loop fact." }
+      }
+    },
+    "Finding": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "risk", "rule", "symbol", "name", "file", "line", "mark", "path", "entries", "entry_count", "detail", "check", "code_hash"],
+      "properties": {
+        "id": { "type": "string", "description": "<rule>:<symbol>:<8 hex digits>. It has no file and no line, so a move keeps it." },
+        "risk": { "enum": ["high", "medium", "low", "gain"], "description": "The risk after the lowering." },
+        "rule": { "type": "string", "description": "The rule name. Later versions add rules." },
+        "symbol": { "$ref": "index.json#/$defs/SymbolID" },
+        "name": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0, "description": "The line of the main fact." },
+        "mark": { "$ref": "marks.json#/$defs/Mark", "description": "The mark of the main fact. state compares with the base." },
+        "loop": { "$ref": "#/$defs/LoopSite" },
+        "path": { "type": "array", "items": { "$ref": "index.json#/$defs/SymbolID" }, "description": "From the loop owner, or from the symbol, down to the symbol." },
+        "entries": { "type": "array", "items": { "type": "string" }, "description": "At most 3 sorted entry labels above the loop owner or the symbol." },
+        "entry_count": { "type": "integer", "minimum": 0 },
+        "detail": { "type": "string", "description": "One sentence." },
+        "check": { "type": "string", "description": "The question for the reviewer. Empty for a gain." },
+        "answered": { "type": "string", "description": "The index that covers a column of the main fact." },
+        "lowered": { "type": "array", "items": { "enum": ["conf-name", "conf-guess", "index"] } },
+        "also": { "type": "array", "items": { "type": "string" }, "description": "The other rules that match the same site." },
+        "code_hash": { "type": "string", "description": "16 hex digits from the hashes of the symbols of path. A change of the code opens an accepted finding again." },
+        "accepted": { "type": "boolean" }
+      }
+    }
+  }
+}
