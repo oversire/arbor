@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+  <title>Inline scripts</title>
+</head>
+<body>
+  <script>
+    const urls = ['/a', '/b']
+
+    // load fetches each URL in turn.
+    async function load() {
+      for (const u of urls) await fetch(u)
+    }
+
+    load()
+  </script>
+  <p>Between the scripts.</p>
+  <script>
+    load()
+  </script>
+</body>
+</html>

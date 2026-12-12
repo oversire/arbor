@@ -1,0 +1,96 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "html",
+      "version": 2,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "index.html",
+      "lang": "html",
+      "lines": 22,
+      "bytes": 338,
+      "hash": "ec64c4b0c05ba08925157b31bfdac50578af500c",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 22,
+      "symbols": 2
+    }
+  ],
+  "symbols": [
+    {
+      "id": "index.html#__module__",
+      "kind": "module",
+      "name": "index.html",
+      "file": "index.html",
+      "lines": [
+        1,
+        22
+      ],
+      "signature": "Inline scripts",
+      "section": ".",
+      "exported": true,
+      "hash": "d5689799ee3140a5"
+    },
+    {
+      "id": "index.html#load",
+      "kind": "func",
+      "name": "load",
+      "file": "index.html",
+      "lines": [
+        11,
+        13
+      ],
+      "signature": "async function load()",
+      "purpose": "load fetches each URL in turn.",
+      "section": ".",
+      "exported": false,
+      "hash": "87b5f27da5331772",
+      "facts": [
+        {
+          "kind": "out",
+          "value": "fetch",
+          "line": 12,
+          "src": "static",
+          "in_loop": true,
+          "op": "C",
+          "flags": [
+            "no-timeout"
+          ]
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "from": "index.html#__module__",
+      "to": "index.html#load",
+      "line": 15,
+      "count": 1,
+      "via": "static"
+    }
+  ],
+  "entries": [
+    {
+      "symbol": "index.html#__module__",
+      "kind": "page",
+      "file": "index.html",
+      "line": 1
+    }
+  ]
+}
+

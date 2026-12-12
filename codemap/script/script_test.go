@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/codemap/htmlfront"
 	"github.com/oversire/arbor/codemap/internal/corpus"
 	"github.com/oversire/arbor/codemap/internal/golden"
 )
@@ -311,6 +312,47 @@ func TestJSReexportAlias(t *testing.T) {
 	}
 	if _, ok := ix.Symbol("index.ts#x"); ok {
 		t.Error("a re-export of a package gives a symbol")
+	}
+}
+
+func TestScriptIndexInline(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	src := "export function a() {\n  b()\n  c()\n  for (const u of [1]) fetch(u)\n}\nimport { b } from './lib/b.js'\nimport { c } from '@app/c'\n"
+	part, err := newJS(t).IndexInline(ctx, "web/index.html", 20, []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(part.Symbols) != 1 || part.Symbols[0].ID != "web/index.html#a" || part.Symbols[0].File != "web/index.html" ||
+		part.Symbols[0].Lines != [2]int{20, 24} || len(part.Symbols[0].Facts) != 1 || part.Symbols[0].Facts[0].Line != 23 {
+		t.Errorf("symbols = %+v", part.Symbols)
+	}
+	var to []string
+	for _, c := range part.Calls {
+		to = append(to, c.To)
+	}
+	if want := []string{"web/lib/b.js#b", "web/lib/b.ts#b", "web/lib/b.tsx#b"}; !slices.Equal(to, want) {
+		t.Errorf("calls = %q, want %q", to, want)
+	}
+	tree := treeOf(t, map[string]string{
+		"web/index.html": "<script type=\"module\">\n" + src + "</script>\n",
+		"web/lib/b.js":   "export function b() {}\n",
+		"src/c.ts":       "export function c() {}\n",
+		"tsconfig.json":  `{"compilerOptions": {"baseUrl": ".", "paths": {"@app/*": ["src/*"]}}}`,
+	})
+	js := newJS(t)
+	b := codemap.NewBuilder(codemap.BuilderOptions{Frontends: []codemap.Frontend{js, htmlfront.New(js)}})
+	ix := full(t, b, tree)
+	if got := calleeIDs(ix, "web/index.html#a"); !slices.Equal(got, []string{"web/lib/b.js#b"}) {
+		t.Errorf("a calls %q, want only b: a bare import does not read tsconfig.json", got)
+	}
+	if _, err := newPy(t).IndexInline(ctx, "p.html", 1, []byte("x = 1\n")); !errors.Is(err, ErrInline) {
+		t.Errorf("py IndexInline = %v, want ErrInline", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := newJS(t).IndexInline(cancelled, "p.html", 1, []byte("x = 1\n")); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled IndexInline = %v", err)
 	}
 }
 

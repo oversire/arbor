@@ -1,0 +1,69 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "html",
+      "version": 2,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "login.html",
+      "lang": "html",
+      "lines": 12,
+      "bytes": 263,
+      "hash": "3edd30ed7cfa37b4acf2f100d6be2340ca6dc6d6",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 12,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "login.html#__module__",
+      "kind": "module",
+      "name": "login.html",
+      "file": "login.html",
+      "lines": [
+        1,
+        12
+      ],
+      "signature": "Login",
+      "section": ".",
+      "exported": true,
+      "hash": "66a121e3d3bdf092",
+      "facts": [
+        {
+          "kind": "out",
+          "value": "html.form",
+          "detail": "auth.example.com",
+          "line": 5,
+          "src": "static"
+        }
+      ]
+    }
+  ],
+  "calls": [],
+  "entries": [
+    {
+      "symbol": "login.html#__module__",
+      "kind": "page",
+      "file": "login.html",
+      "line": 1
+    }
+  ]
+}
+

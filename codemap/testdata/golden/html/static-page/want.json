@@ -1,0 +1,61 @@
+{
+  "schema": 2,
+  "kind": "commit",
+  "commit": "9f2c41e0c3d8a7b6f5e4d3c2b1a0998877665544",
+  "lens": "folder",
+  "created_at": "2026-12-11T08:00:00Z",
+  "indexers": [
+    {
+      "lang": "html",
+      "version": 2,
+      "catalog": 1
+    }
+  ],
+  "files": [
+    {
+      "path": "index.html",
+      "lang": "html",
+      "lines": 12,
+      "bytes": 252,
+      "hash": "c9da06f8115df6dcfcfc0205771d3fb46dadf150",
+      "section": "."
+    }
+  ],
+  "sections": [
+    {
+      "id": ".",
+      "parent": "",
+      "name": "golden",
+      "files": 1,
+      "lines": 12,
+      "symbols": 1
+    }
+  ],
+  "symbols": [
+    {
+      "id": "index.html#__module__",
+      "kind": "module",
+      "name": "index.html",
+      "file": "index.html",
+      "lines": [
+        1,
+        12
+      ],
+      "signature": "Static page",
+      "purpose": "A page with no script.",
+      "section": ".",
+      "exported": true,
+      "hash": "8bb9a38904d812d3"
+    }
+  ],
+  "calls": [],
+  "entries": [
+    {
+      "symbol": "index.html#__module__",
+      "kind": "page",
+      "file": "index.html",
+      "line": 1
+    }
+  ]
+}
+
