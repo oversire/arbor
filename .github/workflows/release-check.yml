@@ -31,8 +31,8 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { dir: darwin_arm64, platform: darwin/arm64, runner: macos-14 }
-          - { dir: darwin_amd64, platform: darwin/amd64, runner: macos-14 }
+          - { dir: darwin_arm64, platform: darwin/arm64, runner: macos-15 }
+          - { dir: darwin_amd64, platform: darwin/amd64, runner: macos-15 }
           - { dir: linux_amd64, platform: linux/amd64, runner: ubuntu-22.04 }
           - { dir: linux_arm64, platform: linux/arm64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
@@ -91,7 +91,7 @@ jobs:
   # Load the darwin arm64 library: the go job of ci.yml runs without it on macOS.
   polyglot-darwin:
     needs: polyglot
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
