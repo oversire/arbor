@@ -90,7 +90,7 @@ export type Show = {
   symbols?: CodeSymbol[]
 }
 
-export type Focus = { kind: 'symbol' | 'file' | 'section'; id: string }
+export type Focus = { kind: 'symbol' | 'file' | 'section' | 'entries'; id: string }
 
 export type OutlineRow = {
   id: string
@@ -109,7 +109,19 @@ export type OutlineRow = {
   cycle: boolean
   via?: string
   change?: SymbolChange
+  // The own marks, compared with the base.
+  marks?: Mark[]
+  // The mark kinds that the callees reach.
+  below?: KindState[]
+  // The callers that are not tests: USED BY for a dbt model.
+  callers?: number
+  changed_below?: boolean
+  // The badge of the entry: "POST /orders", "main", "page" or "exposure".
+  entry?: string
 }
+
+// A mark kind below a row: the count of its marks in head and the strongest state.
+export type KindState = { kind: MarkKind; count: number; state: MarkState }
 
 // Output of `map outline`.
 export type Outline = {
@@ -121,9 +133,14 @@ export type Outline = {
   symbol_change?: SymbolChange
   called_by?: OutlineRow[]
   rows: OutlineRow[]
+  // Only for a symbol focus: the row of the symbol.
+  root?: OutlineRow
+  entry_paths?: EntryPath[]
+  // True while a new index builds and the last one serves.
+  stale?: boolean
 }
 
-export type EntryPath = { ids: string[]; complete: boolean }
+export type EntryPath = { ids: string[]; complete: boolean; entry?: string }
 
 export type ImpactSymbol = {
   id: string
@@ -172,7 +189,21 @@ export type IndexResult = {
   took_ms: number
 }
 
-export type KnownMarkKind = 'sql' | 'file' | 'in' | 'out' | 'exe' | 'loop' | 'wait' | 'conc' | 'cpu'
+export type KnownMarkKind =
+  | 'sql'
+  | 'file'
+  | 'in'
+  | 'out'
+  | 'exe'
+  | 'loop'
+  | 'wait'
+  | 'conc'
+  | 'cpu'
+  | 'join'
+  | 'scan'
+  | 'star'
+  | 'sort'
+  | 'mat'
 // A later front end can add a kind. The decoders accept each string.
 export type MarkKind = KnownMarkKind | (string & {})
 export type MarkState = 'new' | 'changed' | 'removed' | 'same'
@@ -403,10 +434,19 @@ function row(v: unknown, path: string): void {
     .opt('string', 'purpose', 'via')
     .list('facts', fact, false)
     .object('change', symbolChange, false)
+    .list('marks', mark, false)
+    .list('below', kindState, false)
+    .opt('number', 'callers')
+    .opt('boolean', 'changed_below')
+    .opt('string', 'entry')
+}
+
+function kindState(v: unknown, path: string): void {
+  Fields.of(v, path).str('kind').num('count').oneOf('state', MARK_STATES)
 }
 
 function entryPath(v: unknown, path: string): void {
-  Fields.of(v, path).list('ids').bool('complete')
+  Fields.of(v, path).list('ids').bool('complete').opt('string', 'entry')
 }
 
 function impactSymbol(v: unknown, path: string): void {
@@ -427,7 +467,7 @@ function impactSection(v: unknown, path: string): void {
 }
 
 function focus(v: unknown, path: string): void {
-  Fields.of(v, path).str('id').oneOf('kind', ['symbol', 'file', 'section'])
+  Fields.of(v, path).str('id').oneOf('kind', ['symbol', 'file', 'section', 'entries'])
 }
 
 function indexer(v: unknown, path: string): void {
@@ -461,6 +501,9 @@ export function decodeOutline(x: unknown): Outline {
     .object('symbol_change', symbolChange, false)
     .list('called_by', row, false)
     .list('rows', row)
+    .object('root', row, false)
+    .list('entry_paths', entryPath, false)
+    .opt('boolean', 'stale')
   return x as Outline
 }
 

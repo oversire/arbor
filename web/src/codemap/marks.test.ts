@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   cellItems,
   litIds,
+  MARK_GROUPS,
+  MARK_KINDS,
   markKindOf,
   markLabel,
+  matShort,
   mergeCounts,
   PRESETS,
   pillFit,
@@ -77,6 +80,12 @@ describe('markKindOf', () => {
     ['wait', 'wait'],
     ['conc', 'conc'],
     ['cpu', 'cpu'],
+    ['join', 'join'],
+    ['scan', 'scan'],
+    ['star', 'star'],
+    ['sort', 'sort'],
+    ['mat', 'mat'],
+    ['jinja', 'loop'],
     ['later', undefined],
     ['', undefined],
     ['toString', undefined],
@@ -180,5 +189,33 @@ describe('pillFit', () => {
 describe('markLabel', () => {
   it('gives the upper case of an unknown kind', () => {
     expect(markLabel('join')).toBe('JOIN')
+  })
+})
+
+describe('query and model kinds', () => {
+  it('gives the 5 new kinds a label and a group', () => {
+    const got = MARK_KINDS.filter((k) => ['join', 'scan', 'star', 'sort', 'mat'].includes(k.kind)).map(
+      (k) => [k.kind, k.label, k.group],
+    )
+    expect(got).toEqual([
+      ['join', 'JOIN', 'query'],
+      ['scan', 'SCAN', 'query'],
+      ['star', 'STAR', 'query'],
+      ['sort', 'SORT', 'query'],
+      ['mat', 'MAT', 'model'],
+    ])
+    expect(MARK_GROUPS.map((g) => g.group)).toEqual(['external', 'repeat', 'cpu', 'query', 'model'])
+  })
+  it('puts the query kinds and MAT in the cost preset', () => {
+    for (const k of ['join', 'scan', 'star', 'sort', 'mat']) expect(PRESETS.cost).toContain(k)
+    expect(PRESETS.io).not.toContain('join')
+  })
+  it('gives the short text of a materialization', () => {
+    expect(['incremental', 'ephemeral', 'table', 'view'].map(matShort)).toEqual([
+      'incr',
+      'eph',
+      'table',
+      'view',
+    ])
   })
 })

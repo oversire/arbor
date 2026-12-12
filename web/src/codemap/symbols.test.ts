@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayName, languageOf, shortId, symbolAt } from './symbols'
+import { displayName, languageOf, qualifierOf, shortId, symbolAt } from './symbols'
 import type { CodeSymbol } from './types'
 
 function sym(id: string, from: number, to: number): CodeSymbol {
@@ -50,5 +50,18 @@ describe('names', () => {
   it('names the language of a path', () => {
     expect(languageOf('a/b.tsx')).toBe('TypeScript')
     expect(languageOf('Makefile')).toBe('code')
+  })
+})
+
+describe('qualifierOf', () => {
+  it('gives the last segment of the id before the name', () => {
+    expect(qualifierOf('api#Server.CreateOrder', 'Server.CreateOrder')).toBe('api.')
+    expect(qualifierOf('internal/ops#mapper.outline', 'mapper.outline')).toBe('ops.')
+    expect(qualifierOf('web/src/a.ts#f', 'f')).toBe('a.')
+  })
+  it('gives nothing for a dbt model and for an id with no #', () => {
+    expect(qualifierOf('models/marts/orders.sql#orders', 'orders')).toBe('')
+    expect(qualifierOf('orders', 'orders')).toBe('')
+    expect(qualifierOf('.#main', 'main')).toBe('')
   })
 })

@@ -2,7 +2,7 @@
 import { ROOT_FILES, ROOT_ID, type TreemapItem } from './sections'
 import type { Fact, MarkCell, MarkCount, MarkKind, MarkState, Marks } from './types'
 
-export type MarkGroup = 'external' | 'repeat' | 'cpu'
+export type MarkGroup = 'external' | 'repeat' | 'cpu' | 'query' | 'model'
 
 export const MARK_KINDS: readonly { kind: MarkKind; label: string; group: MarkGroup; text: string }[] = [
   { kind: 'sql', label: 'SQL', group: 'external', text: 'Reads or writes a database.' },
@@ -14,23 +14,43 @@ export const MARK_KINDS: readonly { kind: MarkKind; label: string; group: MarkGr
   { kind: 'wait', label: 'WAIT', group: 'repeat', text: 'Waits: sleep, timer, ticker.' },
   { kind: 'conc', label: 'CONC', group: 'cpu', text: 'Uses goroutines, channels or locks.' },
   { kind: 'cpu', label: 'CPU', group: 'cpu', text: 'Uses much CPU: regexp, reflect, sort, hash.' },
+  { kind: 'join', label: 'JOIN', group: 'query', text: 'Joins tables.' },
+  {
+    kind: 'scan',
+    label: 'SCAN',
+    group: 'query',
+    text: 'Reads a full table, or filters with a function on a column.',
+  },
+  { kind: 'star', label: 'STAR', group: 'query', text: 'Selects all columns.' },
+  { kind: 'sort', label: 'SORT', group: 'query', text: 'Sorts: ORDER BY, DISTINCT, UNION or a window.' },
+  {
+    kind: 'mat',
+    label: 'MAT',
+    group: 'model',
+    text: 'Builds a model: table, view, incremental or ephemeral.',
+  },
 ]
 
 export const MARK_GROUPS: readonly { group: MarkGroup; title: string }[] = [
   { group: 'external', title: 'External systems' },
   { group: 'repeat', title: 'Repeats and delays' },
   { group: 'cpu', title: 'Concurrency and CPU' },
+  { group: 'query', title: 'Queries' },
+  { group: 'model', title: 'Models' },
 ]
 
 export type PresetName = 'cost' | 'io' | 'all' | 'none'
 export type PresetState = PresetName | 'custom' | 'off'
 
 export const PRESETS: Record<PresetName, readonly MarkKind[]> = {
-  cost: ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait'],
+  cost: ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait', 'join', 'scan', 'star', 'sort', 'mat'],
   io: ['sql', 'file', 'in', 'out', 'exe'],
   all: MARK_KINDS.map((k) => k.kind),
   none: [],
 }
+
+// The cost preset of v0.1.2. A saved setting with exactly these kinds loads as the cost preset of now.
+export const LEGACY_COST: readonly MarkKind[] = ['sql', 'file', 'in', 'out', 'exe', 'loop', 'wait']
 
 export const PRESET_LABELS: Record<PresetState, string> = {
   cost: 'Cost',
@@ -128,10 +148,21 @@ const FACT_KINDS: Record<string, MarkKind> = {
   wait: 'wait',
   conc: 'conc',
   cpu: 'cpu',
+  join: 'join',
+  scan: 'scan',
+  star: 'star',
+  sort: 'sort',
+  mat: 'mat',
+  jinja: 'loop',
 }
 
 export function markKindOf(f: Fact): MarkKind | undefined {
   return Object.hasOwn(FACT_KINDS, f.kind) ? FACT_KINDS[f.kind] : undefined
+}
+
+// The short text of a materialization: incremental gives incr, ephemeral gives eph.
+export function matShort(value: string): string {
+  return value === 'incremental' ? 'incr' : value === 'ephemeral' ? 'eph' : value
 }
 
 // The file cells of a level, in id order.

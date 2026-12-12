@@ -108,3 +108,17 @@ describe('decode', () => {
     expect(() => decodeOutline([])).toThrow(DecodeError)
   })
 })
+
+describe('outline costs', () => {
+  const costs = outlines.find(([f]) => f === 'costs.json')?.[1] as { rows: { below?: unknown[] }[] }
+  it('has the costs and entries fixtures', () => {
+    expect(outlines.map(([f]) => f)).toEqual(expect.arrayContaining(['costs.json', 'entries.json']))
+  })
+  it('rejects a below item with a bad state', () => {
+    const fx = structuredClone(costs)
+    const at = fx.rows.findIndex((r) => (r.below?.length ?? 0) > 0)
+    expect(at).toBeGreaterThanOrEqual(0)
+    ;(fx.rows[at] as { below: unknown[] }).below = [{ kind: 'sql', count: 1, state: 'odd' }]
+    expect(() => decodeOutline(fx)).toThrow(DecodeError)
+  })
+})

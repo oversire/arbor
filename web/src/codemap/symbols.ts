@@ -36,3 +36,14 @@ export function languageOf(path: string): string {
 export function shortId(id: string): string {
   return id.slice(id.indexOf('#') + 1)
 }
+
+// The qualifier before a name: the last segment of the part of the id before "#", without its extension, plus ".".
+// It gives "" when that segment equals the name, or when the id has no "#".
+export function qualifierOf(id: string, name: string): string {
+  const at = id.indexOf('#')
+  if (at < 0) return ''
+  const last = id.slice(0, at).split('/').pop() ?? ''
+  const dot = last.lastIndexOf('.')
+  const seg = dot > 0 ? last.slice(0, dot) : last
+  return seg === '' || seg === '.' || seg === name ? '' : `${seg}.`
+}
