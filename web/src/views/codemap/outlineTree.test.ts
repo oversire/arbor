@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { Mark, Outline, OutlineRow } from '../../codemap/types'
+import type { Finding, Mark, Outline, OutlineRow } from '../../codemap/types'
 import {
   callsTree,
   changeCell,
   changesOnly,
   columnsOf,
   costCell,
+  riskCell,
   type TreeRow,
   tagsOf,
   treeKeyAction,
@@ -366,5 +367,29 @@ describe('treeKeyAction', () => {
   })
   it('passes Alt+Left, so the history goes back', () => {
     expect(treeKeyAction(key('ArrowLeft', { altKey: true }), t, 'a')).toBeUndefined()
+  })
+})
+
+describe('riskCell', () => {
+  const f = (risk: Finding['risk'], rule: string) => ({ risk, rule }) as Finding
+  it('shows the worst risk with its word', () => {
+    expect(riskCell([f('high', 'sql-in-loop')], false)).toEqual({
+      text: '▲ High',
+      risk: 'high',
+      label: 'High risk: sql-in-loop',
+    })
+  })
+  it('adds the count of the other findings', () => {
+    const c = riskCell([f('medium', 'net-in-request'), f('high', 'sql-in-loop')], false)
+    expect(c.text).toBe('▲ High +1')
+    expect(c.label).toBe('High risk: net-in-request, sql-in-loop')
+  })
+  it('shows the shape and the letter in narrow mode', () => {
+    expect(riskCell([f('low', 'cpu-in-loop')], true).text).toBe('●L')
+    expect(riskCell([f('high', 'sql-in-loop'), f('gain', 'cost-removed')], true).text).toBe('▲H')
+  })
+  it('is empty with no finding', () => {
+    expect(riskCell(undefined, false)).toEqual({ text: '', label: 'No risk' })
+    expect(riskCell([], true).text).toBe('')
   })
 })

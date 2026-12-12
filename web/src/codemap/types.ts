@@ -286,6 +286,55 @@ export type Marks = {
   symbols: SymbolMarks[]
 }
 
+export type Risk = 'high' | 'medium' | 'low' | 'gain'
+export type ScanSide = { ref?: string; commit: string; dirty: boolean }
+export type ScanVersions = { indexers: IndexerInfo[]; rules: number }
+export type ScanSummary = {
+  high: number
+  medium: number
+  low: number
+  gain: number
+  accepted: number
+  shown: number
+}
+export type LoopSite = { symbol: string; file: string; line: number }
+
+// One finding of `scan`. path goes from the loop owner, or from the symbol, down to the symbol.
+export type Finding = {
+  id: string
+  risk: Risk
+  rule: string
+  symbol: string
+  name: string
+  file: string
+  line: number
+  mark: Mark
+  loop?: LoopSite
+  path: string[]
+  entries: string[]
+  entry_count: number
+  detail: string
+  check: string
+  answered?: string
+  lowered?: string[]
+  also?: string[]
+  code_hash: string
+  accepted?: boolean
+}
+
+// Output of `scan` (codemap/schema/scan.json).
+export type ScanReport = {
+  schema: 2
+  worktree: string
+  mode: 'baseline' | 'diff'
+  base: ScanSide
+  head: ScanSide
+  versions: ScanVersions
+  summary: ScanSummary
+  kinds: MarkCount[]
+  findings: Finding[]
+}
+
 export type LayoutItem = { id: string; value: number }
 export type LayoutInput = { aspect: number; items: LayoutItem[] }
 // A normalized rectangle: x and w are fractions of the width, y and h of the height.
@@ -588,4 +637,49 @@ export function decodeMarks(x: unknown): Marks {
     .list('edges', flowEdge)
     .list('symbols', symbolMarks)
   return x as Marks
+}
+
+const RISK_VALUES = ['high', 'medium', 'low', 'gain'] as const
+
+function scanSide(v: unknown, path: string): void {
+  Fields.of(v, path).str('commit').bool('dirty').opt('string', 'ref')
+}
+
+function finding(v: unknown, path: string): void {
+  Fields.of(v, path)
+    .str('id', 'rule', 'symbol', 'name', 'file', 'detail', 'check', 'code_hash')
+    .oneOf('risk', RISK_VALUES)
+    .num('line', 'entry_count')
+    .object('mark', mark)
+    .object(
+      'loop',
+      (l, p) => {
+        Fields.of(l, p).str('symbol', 'file').num('line')
+      },
+      false,
+    )
+    .list('path')
+    .list('entries')
+    .opt('string', 'answered')
+    .list('lowered', undefined, false)
+    .list('also', undefined, false)
+    .opt('boolean', 'accepted')
+}
+
+export function decodeScanReport(x: unknown): ScanReport {
+  Fields.of(x, '$')
+    .schema()
+    .str('worktree')
+    .oneOf('mode', ['baseline', 'diff'])
+    .object('base', scanSide)
+    .object('head', scanSide)
+    .object('versions', (v, p) => {
+      Fields.of(v, p).list('indexers', indexer).num('rules')
+    })
+    .object('summary', (v, p) => {
+      Fields.of(v, p).num('high', 'medium', 'low', 'gain', 'accepted', 'shown')
+    })
+    .list('kinds', markCount)
+    .list('findings', finding)
+  return x as ScanReport
 }

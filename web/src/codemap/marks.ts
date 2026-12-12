@@ -1,6 +1,6 @@
 // The cost marks: kinds, presets, counts and the pill layout of the treemap. No component and no fetch here.
 import { ROOT_FILES, ROOT_ID, type TreemapItem } from './sections'
-import type { Fact, MarkCell, MarkCount, MarkKind, MarkState, Marks } from './types'
+import type { Fact, Finding, MarkCell, MarkCount, MarkKind, MarkState, Marks, Risk } from './types'
 
 export type MarkGroup = 'external' | 'repeat' | 'cpu' | 'query' | 'model'
 
@@ -92,6 +92,26 @@ export function visibleCounts(
 
 export function signOf(s: MarkState): '+' | '~' | '−' | '' {
   return s === 'new' ? '+' : s === 'changed' ? '~' : s === 'removed' ? '−' : ''
+}
+
+// The shape, the word and the letter of each risk. The color is never the only signal.
+export const RISKS: Record<Risk, { glyph: string; word: string; letter: string; rank: number }> = {
+  high: { glyph: '▲', word: 'High', letter: 'H', rank: 3 },
+  medium: { glyph: '◆', word: 'Medium', letter: 'M', rank: 2 },
+  low: { glyph: '●', word: 'Low', letter: 'L', rank: 1 },
+  gain: { glyph: '○', word: 'Gain', letter: 'G', rank: 0 },
+}
+
+// The risk with the highest rank, or undefined for no finding.
+export function worstRisk(findings: readonly Finding[]): Risk | undefined {
+  let best: Risk | undefined
+  for (const f of findings) if (best === undefined || RISKS[f.risk].rank > RISKS[best].rank) best = f.risk
+  return best
+}
+
+// The text of a review note for a finding.
+export function findingNote(f: Finding): string {
+  return `${RISKS[f.risk].word} risk, ${f.rule}: ${f.detail} Check: ${f.check}`
 }
 
 const STRENGTH: Record<MarkState, number> = { new: 3, changed: 2, removed: 1, same: 0 }

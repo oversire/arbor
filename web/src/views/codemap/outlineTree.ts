@@ -1,5 +1,5 @@
-import { MARK_KINDS, markLabel, matShort, signOf, strongest } from '../../codemap/marks'
-import type { MarkKind, MarkState, Outline, OutlineRow } from '../../codemap/types'
+import { MARK_KINDS, markLabel, matShort, RISKS, signOf, strongest, worstRisk } from '../../codemap/marks'
+import type { Finding, MarkKind, MarkState, Outline, OutlineRow, Risk } from '../../codemap/types'
 
 // One visible line of the call tree. level is the depth on screen. key is the path of ids joined by "/".
 export type TreeRow = {
@@ -237,6 +237,20 @@ export function changeCell(row: OutlineRow, open: boolean): { text: string; stat
   }
   if (!open && row.changed_below) return { text: '• inside', state: 'inside' }
   return { text: '', state: 'same' }
+}
+
+// The RISK cell: the worst own finding of the row. Wide: "▲ High", plus "+n" for more findings. Narrow: "▲H".
+// label is the text for a screen reader, with all rule names.
+export function riskCell(
+  findings: readonly Finding[] | undefined,
+  narrow: boolean,
+): { text: string; risk?: Risk; label: string } {
+  const risk = worstRisk(findings ?? [])
+  if (risk === undefined || !findings) return { text: '', label: 'No risk' }
+  const r = RISKS[risk]
+  const more = findings.length > 1 ? ` +${findings.length - 1}` : ''
+  const text = narrow ? `${r.glyph}${r.letter}` : `${r.glyph} ${r.word}${more}`
+  return { text, risk, label: `${r.word} risk: ${findings.map((f) => f.rule).join(', ')}` }
 }
 
 // The USED BY cell of a dbt model.

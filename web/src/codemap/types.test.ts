@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DecodeError, decodeImpact, decodeMarks, decodeOutline, decodeShow } from './types'
+import { DecodeError, decodeImpact, decodeMarks, decodeOutline, decodeScanReport, decodeShow } from './types'
 
 const glob = (m: Record<string, unknown>) =>
   Object.entries(m).map(([f, v]) => [f.split('/').pop() ?? f, v] as const)
@@ -18,11 +18,16 @@ const marks = glob(
   import.meta.glob('../../../codemap/testdata/fixtures/marks/*.json', { eager: true, import: 'default' }),
 )
 
+const scans = glob(
+  import.meta.glob('../../../codemap/testdata/fixtures/scan/*.json', { eager: true, import: 'default' }),
+)
+
 const groups = [
   ['show', shows, decodeShow],
   ['outline', outlines, decodeOutline],
   ['impact', impacts, decodeImpact],
   ['marks', marks, decodeMarks],
+  ['scan', scans, decodeScanReport],
 ] as const
 
 describe('decode', () => {
@@ -120,5 +125,23 @@ describe('outline costs', () => {
     expect(at).toBeGreaterThanOrEqual(0)
     ;(fx.rows[at] as { below: unknown[] }).below = [{ kind: 'sql', count: 1, state: 'odd' }]
     expect(() => decodeOutline(fx)).toThrow(DecodeError)
+  })
+})
+
+describe('scan report', () => {
+  it('rejects a finding with an unknown risk', () => {
+    const fx = structuredClone(scans.find(([f]) => f === 'diff.json')?.[1]) as {
+      findings: { risk: string }[]
+    }
+    const first = fx.findings[0]
+    expect(first).toBeDefined()
+    if (first) first.risk = 'severe'
+    expect(() => decodeScanReport(fx)).toThrow(/\$\.findings\[0\]\.risk/)
+  })
+  it('rejects a bad mode and a summary with no shown', () => {
+    const fx = structuredClone(scans[0]?.[1]) as { mode: string; summary: Record<string, unknown> }
+    expect(() => decodeScanReport({ ...fx, mode: 'full' })).toThrow(DecodeError)
+    const { shown: _drop, ...summary } = fx.summary
+    expect(() => decodeScanReport({ ...fx, summary })).toThrow(/\$\.summary\.shown/)
   })
 })

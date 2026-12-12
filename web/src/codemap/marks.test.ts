@@ -11,12 +11,14 @@ import {
   PRESETS,
   pillFit,
   presetOf,
+  RISKS,
   rootFileCells,
   signOf,
   visibleCounts,
+  worstRisk,
 } from './marks'
 import { ROOT_FILES, ROOT_ID } from './sections'
-import type { MarkCell, MarkCount, MarkKind, MarkState, Marks } from './types'
+import type { Finding, MarkCell, MarkCount, MarkKind, MarkState, Marks, Risk } from './types'
 
 function mc(
   kind: MarkKind,
@@ -216,6 +218,24 @@ describe('query and model kinds', () => {
       'eph',
       'table',
       'view',
+    ])
+  })
+})
+
+describe('risks', () => {
+  const f = (risk: Risk) => ({ risk }) as Finding
+  it('gives the worst risk: high over medium, gain last, and none for an empty list', () => {
+    expect(worstRisk([f('medium'), f('high'), f('low')])).toBe('high')
+    expect(worstRisk([f('gain'), f('low')])).toBe('low')
+    expect(worstRisk([f('gain')])).toBe('gain')
+    expect(worstRisk([])).toBeUndefined()
+  })
+  it('has a glyph, a word and a letter for each risk', () => {
+    expect(Object.entries(RISKS).map(([k, r]) => [k, r.glyph, r.word, r.letter])).toEqual([
+      ['high', '▲', 'High', 'H'],
+      ['medium', '◆', 'Medium', 'M'],
+      ['low', '●', 'Low', 'L'],
+      ['gain', '○', 'Gain', 'G'],
     ])
   })
 })

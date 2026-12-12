@@ -1,4 +1,4 @@
-import type { Impact, IndexResult, Marks, Outline, Show } from '../codemap/types'
+import type { Impact, IndexResult, Marks, Outline, ScanReport, Show } from '../codemap/types'
 import type { OpName } from './ops.gen'
 
 // Output types of the ops. They follow the JSON tags of the Go structs.
@@ -268,6 +268,20 @@ export type Removal = { removed: Removed[]; pruned: string[]; group_dirs_removed
 // Output of `worktree remove` with no confirm: the dry run.
 export type RemovePlan = { worktrees: string[]; commands: string[]; trash: string[] }
 
+// Output of `scan`. failed is true when a finding is at or above fail_on. markdown is set for format md.
+export type ScanResult = ScanReport & { fail_on?: string; failed: boolean; markdown?: string }
+
+// One accepted finding of `scan accept`.
+export type AcceptEntry = {
+  id: string
+  rule: string
+  symbol: string
+  code_hash: string
+  note?: string
+  worktree: string
+  accepted_at: string
+}
+
 // The output type of each op. Each later ticket adds its entries.
 export interface OpOutputs {
   ops: Catalog
@@ -296,6 +310,9 @@ export interface OpOutputs {
   'map impact': Impact
   'map index': IndexResult
   'map marks': Marks
+  scan: ScanResult
+  'scan accept': { accepted: AcceptEntry[] }
+  'scan reopen': { reopened: string[] }
 }
 
 export type OpOutput<N extends OpName> = N extends keyof OpOutputs ? OpOutputs[N] : unknown
