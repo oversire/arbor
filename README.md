@@ -175,10 +175,13 @@ arbor map marks .wt/task/arbor --file codemap/store.go --json
 | py | `.py` | gotreesitter | catalog `py.json` |
 | sql | `.sql` | polyglot | Go code |
 | dbt | the models and macros of a dbt project | polyglot | Go code |
+| html | `.html`, `.htm` | `golang.org/x/net/html` (tokenizer) | inline scripts: catalog `js.json`; resources: Go code |
 
 The JS, TS and Python rules are data in `codemap/script/catalog/*.json`. A rule names a module, a callee and a kind. TypeScript paths of `tsconfig.json` and `jsconfig.json` resolve imports. The JS front end skips `.d.ts` files, minified files, `node_modules/` and files larger than 1 MiB.
 
 The Python front end follows relative imports, and absolute imports from each folder above the file and from its `src/` folder. `self.m()` and `cls.m()` give an edge when the class declares `m`. FastAPI and Flask route decorators give HTTP entries, and `if __name__ == "__main__":` gives a main entry. It skips `site-packages/`, `__pycache__/`, `node_modules/`, `vendor/` and hidden folders.
+
+A page is an entry. An external script, style sheet, image, frame or form target is an `out` fact with the host. A local `<script src>` is a call to the top-level code of the file. The JS front end indexes each inline script, and the symbols of the script belong to the page. Template tags (`{{ }}`, `{% %}`, `<% %>`) are ignored. The HTML front end skips `node_modules/`, `vendor/`, hidden folders and files larger than 1 MiB.
 
 ## SQL
 

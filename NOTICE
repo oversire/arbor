@@ -23,6 +23,11 @@ tree-sitter-python (through gotreesitter)
   Copyright (c) 2016 Max Brunsfeld
   License: MIT
 
+golang.org/x/net (the html package)
+  https://go.googlesource.com/net
+  Copyright 2009 The Go Authors
+  License: BSD-3-Clause
+
 The polyglot SQL library (a separate file, loaded at run time) contains:
 
 polyglot-sql
