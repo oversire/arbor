@@ -123,6 +123,20 @@ func TestMapOps(t *testing.T) {
 		}
 	})
 
+	t.Run("outline of the entry points has costs", func(t *testing.T) {
+		out, data := mustMap(t, ops, "map outline", map[string]any{"worktree": "solo", "entries": "."})
+		res := out.(MapOutlineResult)
+		if res.Focus.Kind != codemap.FocusEntries || len(res.Rows) == 0 {
+			t.Fatalf("outline = %+v", res.Outline)
+		}
+		if !strings.Contains(data, `"callers"`) && !strings.Contains(data, `"marks"`) {
+			t.Errorf("no row has callers or marks: %s", data)
+		}
+		if text := res.Text(); !strings.Contains(text, "used by") && !strings.Contains(text, "marks") {
+			t.Errorf("text = %s", text)
+		}
+	})
+
 	t.Run("show gives the symbols of a file", func(t *testing.T) {
 		out, _ := mustMap(t, ops, "map show", map[string]any{"worktree": ".wt/g1/solo", "file": "a/a.go"})
 		show := out.(MapShowResult)
@@ -146,6 +160,8 @@ func TestMapOpsErrors(t *testing.T) {
 	}{
 		{"map outline", map[string]any{"worktree": "solo"}, ErrValidation},
 		{"map outline", map[string]any{"worktree": "solo", "symbol": "a#Entry", "file": "a/a.go"}, ErrValidation},
+		{"map outline", map[string]any{"worktree": "solo", "entries": ".", "section": "."}, ErrValidation},
+		{"map outline", map[string]any{"worktree": "solo", "entries": "nope"}, ErrNotFound},
 		{"map outline", map[string]any{"worktree": "solo", "symbol": "a#Entry", "depth": 9}, ErrValidation},
 		{"map outline", map[string]any{"worktree": "solo", "symbol": "a#Nope"}, ErrNotFound},
 		{"map outline", map[string]any{"worktree": "solo", "file": "nope.go"}, ErrNotFound},

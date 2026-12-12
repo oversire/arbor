@@ -57,7 +57,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor map impact` | `GET /v1/map/impact` | read | Show the symbols, files and sections that the changes touch |
 | `arbor map index` | `POST /v1/map/index` | write | Build the code map index of a worktree or a commit |
 | `arbor map marks` | `GET /v1/map/marks` | read | Show the marks of costly code: I/O, loops, waits, concurrency and CPU |
-| `arbor map outline` | `GET /v1/map/outline` | read | Show the call tree of a symbol, a file or a section |
+| `arbor map outline` | `GET /v1/map/outline` | read | Show the call tree of a symbol, a file, a section or the entry points, with the cost of each call |
 | `arbor map show` | `GET /v1/map` | read | Show the sections of a worktree with the change counts |
 | `arbor note add` | `POST /v1/notes/add` | write | Add a review note |
 | `arbor note close` | `POST /v1/notes/close` | write | Close the review round and archive its notes |

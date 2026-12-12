@@ -1,10 +1,12 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,12 +89,13 @@ func MapOps(maps *codemap.Store, sc *scan.Service, fs *files.Service, pub publis
 			Run:  m.show,
 		},
 		{
-			Name: "map outline", Summary: "Show the call tree of a symbol, a file or a section", Kind: Read, Method: http.MethodGet, Path: "/v1/map/outline",
+			Name: "map outline", Summary: "Show the call tree of a symbol, a file, a section or the entry points, with the cost of each call", Kind: Read, Method: http.MethodGet, Path: "/v1/map/outline",
 			Args: []Arg{
 				worktree, base,
 				{Name: "symbol", Type: TypeString, Help: "symbol id, for example events#Retention.Run"},
 				{Name: "file", Type: TypeString, Help: "file path: the entry functions of the file"},
 				{Name: "section", Type: TypeString, Help: "section id: the entry functions of the section"},
+				{Name: "entries", Type: TypeString, Help: "section id: the entry points (routes, main, pages, exposures) in it; . is all"},
 				{Name: "depth", Type: TypeInt, Default: "2", Help: "levels of the tree, 1 to 6"},
 			},
 			Run: m.outline,
@@ -205,25 +208,27 @@ func (m *mapper) show(ctx context.Context, in Input) (any, error) {
 
 func (m *mapper) outline(ctx context.Context, in Input) (any, error) {
 	var focus codemap.Focus
-	for _, kind := range []string{codemap.FocusSymbol, codemap.FocusFile, codemap.FocusSection} {
+	for _, kind := range []string{codemap.FocusSymbol, codemap.FocusFile, codemap.FocusSection, codemap.FocusEntries} {
 		if id := in.String(kind); id != "" {
 			if focus.Kind != "" {
-				return nil, fmt.Errorf("%w: give only one of symbol, file and section", ErrValidation)
+				return nil, fmt.Errorf("%w: give only one of symbol, file, section and entries", ErrValidation)
 			}
 			focus = codemap.Focus{Kind: kind, ID: id}
 		}
 	}
 	if focus.Kind == "" {
-		return nil, fmt.Errorf("%w: give one of symbol, file and section", ErrValidation)
+		return nil, fmt.Errorf("%w: give one of symbol, file, section and entries", ErrValidation)
 	}
 	wt, wi, err := m.view(ctx, in, true)
 	if err != nil {
 		return nil, err
 	}
-	out, err := codemap.BuildOutline(wi.Index, focus, in.Int("depth"), impactOf(wi))
+	imp := impactOf(wi)
+	out, err := codemap.BuildOutline(wi.Index, focus, in.Int("depth"), imp)
 	if err != nil {
 		return nil, findErr(err)
 	}
+	out.AddCosts(wi, imp)
 	return MapOutlineResult{Worktree: wt.ID, Outline: out, Stale: wi.Stale}, nil
 }
 
@@ -289,7 +294,7 @@ func (r MapShowResult) Text() string {
 	return b.String()
 }
 
-// Text prints the title, the callers and the tree, one row on each line.
+// Text prints the title, the callers, the root, the tree and the entry paths, one row on each line.
 func (r MapOutlineResult) Text() string {
 	var b strings.Builder
 	b.WriteString(r.Title + "\n")
@@ -302,11 +307,20 @@ func (r MapOutlineResult) Text() string {
 			b.WriteString("  " + rowText(row) + "\n")
 		}
 	}
+	if r.Root != nil {
+		b.WriteString("tree:\n  " + rowText(*r.Root) + "\n")
+	}
 	if len(r.Rows) > 0 {
 		b.WriteString("calls:\n")
 	}
 	for _, row := range r.Rows {
 		b.WriteString(strings.Repeat("  ", row.Depth+1) + rowText(row) + "\n")
+	}
+	if len(r.EntryPaths) > 0 {
+		b.WriteString("reached from:\n")
+		for _, p := range r.EntryPaths {
+			fmt.Fprintf(&b, "  %s: %s\n", cmp.Or(p.Entry, p.IDs[0]), strings.Join(p.IDs, " > "))
+		}
 	}
 	return b.String()
 }
@@ -327,7 +341,35 @@ func rowText(r codemap.Row) string {
 	if c := r.Change; c != nil {
 		text += fmt.Sprintf(" %s +%d -%d", c.Kind, c.Added, c.Removed)
 	}
+	if r.Entry != "" {
+		text += " [" + r.Entry + "]"
+	}
+	if marks := markItems(r.Marks); len(marks) > 0 {
+		text += " [marks " + strings.Join(marks, " ") + "]"
+	}
+	if len(r.Below) > 0 {
+		below := make([]string, len(r.Below))
+		for i, k := range r.Below {
+			below[i] = fmt.Sprintf("%s %d", strings.ToUpper(k.Kind), k.Count)
+		}
+		text += " [below " + strings.Join(below, ",") + "]"
+	}
+	if r.Callers > 0 {
+		text += fmt.Sprintf(" [used by %d]", r.Callers)
+	}
 	return text
+}
+
+// markItems gives one item for each kind and state of the marks: the sign of the state, then the kind in upper case.
+func markItems(marks []codemap.Mark) []string {
+	sign := map[string]string{codemap.StateNew: "+", codemap.StateChanged: "~", codemap.StateRemoved: "-"}
+	var out []string
+	for _, mk := range marks {
+		if item := sign[mk.State] + strings.ToUpper(mk.Kind); !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // Text prints a summary line and one line for each changed symbol, with its first entry path.
