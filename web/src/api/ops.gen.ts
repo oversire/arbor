@@ -24,6 +24,9 @@ export const OPS = [
   { name: 'ops', kind: 'read', method: 'GET', path: '/v1/ops', args: [] },
   { name: 'prompt', kind: 'read', method: 'GET', path: '/v1/prompt', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'scope', type: 'string', required: false, positional: false }, { name: 'kind', type: 'list', required: false, positional: false }] },
   { name: 'repo ls', kind: 'read', method: 'GET', path: '/v1/repos', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }] },
+  { name: 'scan', kind: 'read', method: 'GET', path: '/v1/scan', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'format', type: 'string', required: false, positional: false }, { name: 'fail_on', type: 'string', required: false, positional: false }, { name: 'kinds', type: 'list', required: false, positional: false }, { name: 'limit', type: 'int', required: false, positional: false }, { name: 'accepted', type: 'bool', required: false, positional: false }] },
+  { name: 'scan accept', kind: 'write', method: 'POST', path: '/v1/scan/accept', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'note', type: 'text', required: false, positional: false }] },
+  { name: 'scan reopen', kind: 'write', method: 'POST', path: '/v1/scan/reopen', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }] },
   { name: 'status', kind: 'read', method: 'GET', path: '/v1/status', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'tree', kind: 'read', method: 'GET', path: '/v1/tree', args: [{ name: 'worktree', type: 'worktree', required: false, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'changed_only', type: 'bool', required: false, positional: false }] },
   { name: 'worktree ls', kind: 'read', method: 'GET', path: '/v1/worktrees', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }, { name: 'status', type: 'bool', required: false, positional: false }, { name: 'repo', type: 'string', required: false, positional: false }] },
@@ -56,6 +59,9 @@ export interface OpInputs {
   'ops': Record<string, never>
   'prompt': { worktree: string; scope?: 'worktree' | 'group'; kind?: ('must' | 'should' | 'question' | 'nit')[] }
   'repo ls': { fresh?: boolean }
+  'scan': { worktree: string; base?: string; format?: 'text' | 'json' | 'md'; fail_on?: 'high' | 'medium' | 'low'; kinds?: ('sql' | 'file' | 'out' | 'exe' | 'loop' | 'conc' | 'wait' | 'cpu' | 'join' | 'scan' | 'star' | 'sort' | 'mat')[]; limit?: number; accepted?: boolean }
+  'scan accept': { worktree: string; id: string[]; base?: string; note?: string }
+  'scan reopen': { worktree: string; id: string[] }
   'status': { worktree: string; base?: string }
   'tree': { worktree?: string; path?: string; ref?: string; base?: string; changed_only?: boolean }
   'worktree ls': { fresh?: boolean; status?: boolean; repo?: string }

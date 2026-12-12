@@ -117,19 +117,25 @@ func MapOps(maps *codemap.Store, sc *scan.Service, fs *files.Service, pub publis
 // view resolves the worktree and its base, and gives the worktree index.
 // With stale set, it can give the last index while a new build runs. Else it waits for the build.
 func (m *mapper) view(ctx context.Context, in Input, stale bool) (scan.Worktree, *codemap.WorktreeIndex, error) {
+	wt, _, wi, err := m.viewBase(ctx, in, stale)
+	return wt, wi, err
+}
+
+// viewBase is view, and it also gives the resolved base.
+func (m *mapper) viewBase(ctx context.Context, in Input, stale bool) (scan.Worktree, files.Base, *codemap.WorktreeIndex, error) {
 	t, err := m.f.target(ctx, in.String("worktree"), "")
 	if err != nil {
-		return scan.Worktree{}, nil, err
+		return scan.Worktree{}, files.Base{}, nil, err
 	}
 	b, err := m.f.fs.Base(ctx, t.checkout, in.String("base"), t.base)
 	if err != nil {
-		return scan.Worktree{}, nil, findErr(err)
+		return scan.Worktree{}, files.Base{}, nil, findErr(err)
 	}
 	wi, err := m.maps.Worktree(ctx, codemap.Worktree{Dir: t.wt.Path, Base: b.MergeBase, Stale: stale})
 	if err != nil {
-		return scan.Worktree{}, nil, findErr(err)
+		return scan.Worktree{}, files.Base{}, nil, findErr(err)
 	}
-	return t.wt, wi, nil
+	return t.wt, b, wi, nil
 }
 
 // impactOf computes the impact of a worktree index.

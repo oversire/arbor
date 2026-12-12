@@ -20,6 +20,7 @@ import (
 	"github.com/oversire/arbor/codemap/polyglot"
 	"github.com/oversire/arbor/codemap/script"
 	"github.com/oversire/arbor/codemap/sqlfront"
+	"github.com/oversire/arbor/internal/accept"
 	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
@@ -208,6 +209,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		Frontends: []codemap.Frontend{codemap.NewGoIndexer(), dbtFront, sql, js, py, htmlfront.New(js)},
 	}), codemap.StoreOptions{OnBuilt: a.mapBuilt})
 	for _, op := range ops.MapOps(a.maps, a.scan, a.files, a.hub) {
+		a.reg.Add(op)
+	}
+	for _, op := range ops.CostOps(a.maps, a.scan, a.files, accept.NewStore(a.git, time.Now), a.hub) {
 		a.reg.Add(op)
 	}
 	notes := review.NewNoteStore(a.git, a.files, a.hub, ops.NewCheckoutResolver(a.scan), time.Now)

@@ -1,0 +1,21 @@
+scan sample (diff) against main @ 9f2c41e0, head 7d1e0a5b + not committed, go 4, rules 1
+
+▲ HIGH  out-in-loop  Notify  events/notify.go:8
+    new OUT "http.Get", one time for each pass of the loop at events/notify.go:8
+    from POST /notify, main
+    also net-in-request, client-no-timeout
+    check How many calls can this loop make? Can one batch call do the work?
+
+◆ MEDIUM  net-in-request  Retention.Loop  events/retention.go:30
+    new WAIT "time.Sleep" in the request path
+    from POST /notify, main
+    check Can this run after the response, or with a timeout?
+
+◆ MEDIUM  sql-changed  Retention.Run  events/retention.go:40
+    the SQL text changed from "select id from events" to "select id, kind from events"
+    from POST /notify, main
+    check Is there an index for the new filter or join? How many rows can come back?
+
+○ GAIN  cost-removed  SQLStore.Backup  store/store.go:40  exe-in-loop is gone: EXE "exec.Command"
+
+4 findings: 1 high, 2 medium, 0 low, 1 gain; exit 5 (--fail-on high)

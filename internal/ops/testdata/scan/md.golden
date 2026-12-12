@@ -1,0 +1,12 @@
+### arbor scan: 4 findings on sample
+
+4 findings: 1 high, 2 medium, 0 low, 1 gain; exit 5 (--fail-on high). Mode diff, base main @ 9f2c41e0.
+
+| Risk | Rule | Where | What changed | Check |
+|---|---|---|---|---|
+| ▲ HIGH | out-in-loop | `Notify` events/notify.go:8<br>from POST /notify, main | new OUT "http.Get", one time for each pass of the loop at events/notify.go:8 | How many calls can this loop make? Can one batch call do the work? |
+| ◆ MEDIUM | net-in-request | `Retention.Loop` events/retention.go:30<br>from POST /notify, main | new WAIT "time.Sleep" in the request path | Can this run after the response, or with a timeout? |
+| ◆ MEDIUM | sql-changed | `Retention.Run` events/retention.go:40<br>from POST /notify, main | the SQL text changed from "select id from events" to "select id, kind from events" | Is there an index for the new filter or join? How many rows can come back? |
+| ○ GAIN | cost-removed | `SQLStore.Backup` store/store.go:40 | exe-in-loop is gone: EXE "exec.Command" |  |
+
+Arbor does not know table sizes or traffic. Each finding asks a question for the reviewer.

@@ -520,6 +520,48 @@ func TestNoGrammarRegistry(t *testing.T) {
 }
 
 // opsTable renders one row for each op: command, route, kind and summary.
+// TestScanFailOnExit checks that a finding at --fail-on gives exit 5, in the text and the JSON output.
+func TestScanFailOnExit(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	scanRepo(t, root)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--root", root, "scan", "solo", "--fail-on", "high"}, "exit 5 (--fail-on high)"},
+		{[]string{"--root", root, "scan", "solo", "--fail-on", "high", "--json"}, `"failed": true`},
+	} {
+		var out, errOut bytes.Buffer
+		if code := run(context.Background(), tc.args, getenv, cli.IO{Out: &out, Err: &errOut}); code != 5 {
+			t.Errorf("%v: exit %d, err %q", tc.args, code, &errOut)
+		}
+		if !strings.Contains(out.String(), tc.want) {
+			t.Errorf("%v: output misses %q:\n%s", tc.args, tc.want, &out)
+		}
+	}
+}
+
+// TestScanHTTP200 checks that the API gives findings as a result with 200, not as an error.
+func TestScanHTTP200(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	scanRepo(t, root)
+	a, err := wire(config{root: root, depth: defaultDepth}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.close)
+	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	req := httptest.NewRequest(http.MethodGet, "/v1/scan?worktree=solo&fail_on=high", nil)
+	req.Host = "127.0.0.1:7691"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"failed": true`) {
+		t.Errorf("status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
 func opsTable(a *app) string {
 	var b strings.Builder
 	b.WriteString("| Command | Route | Kind | Summary |\n| --- | --- | --- | --- |\n")
@@ -576,4 +618,13 @@ func (f *fakeTailnet) count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls
+}
+
+// scanRepo makes a repo "solo" with an exec call in a loop: one high finding.
+func scanRepo(t *testing.T, root string) {
+	t.Helper()
+	repo := gittest.New(t, filepath.Join(root, "solo"))
+	repo.Write("go.mod", "module example.com/m\n\ngo 1.26\n")
+	repo.Write("a/a.go", "package a\n\nimport \"os/exec\"\n\n// Run packs each file.\nfunc Run(xs []string) {\n\tfor _, x := range xs {\n\t\texec.Command(\"tar\", x).Run()\n\t}\n}\n")
+	repo.Commit("first")
 }
