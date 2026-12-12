@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// ErrLang means that the language is not in the list: go, js, ts, tsx, py, sql, dbt.
+// ErrLang means that the language is not in the list: go, js, ts, tsx, py, sql, dbt, html.
 var ErrLang = errors.New("corpus: unknown language")
 
 // Spec describes one corpus. For sql and dbt, a function is a statement or a CTE, and a call is a join or a ref.
@@ -69,21 +69,9 @@ func Repos(listFile string, getenv func(string) string) []Repo {
 // dbt_packages/ are not in the list: git ignores them.
 func Write(dir string, s Spec) ([]string, error) {
 	g := &gen{s: s, rng: rand.New(rand.NewPCG(uint64(s.Seed), 0x9e3779b97f4a7c15))}
-	var file func(f int) (string, string)
-	var extra map[string]string
-	switch s.Lang {
-	case "go":
-		file, extra = g.goFile, map[string]string{"go.mod": "module corpus\n\ngo 1.22\n"}
-	case "js", "ts", "tsx":
-		file = g.scriptFile
-	case "py":
-		file = g.pyFile
-	case "sql":
-		file = g.sqlFile
-	case "dbt":
-		file, extra = g.dbtFile, map[string]string{"dbt_project.yml": "name: corpus\nversion: '1.0'\nprofile: corpus\nmodel-paths: [models]\n"}
-	default:
-		return nil, fmt.Errorf("%w: %q", ErrLang, s.Lang)
+	file, extra, err := g.generator()
+	if err != nil {
+		return nil, err
 	}
 	out := make([]string, 0, s.Files)
 	for f := range s.Files {
@@ -112,6 +100,25 @@ func Write(dir string, s Spec) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// generator gives the file maker of the language and the extra files that are not in the list.
+func (g *gen) generator() (func(f int) (string, string), map[string]string, error) {
+	switch g.s.Lang {
+	case "go":
+		return g.goFile, map[string]string{"go.mod": "module corpus\n\ngo 1.22\n"}, nil
+	case "js", "ts", "tsx":
+		return g.scriptFile, nil, nil
+	case "py":
+		return g.pyFile, nil, nil
+	case "html":
+		return g.htmlFile, nil, nil
+	case "sql":
+		return g.sqlFile, nil, nil
+	case "dbt":
+		return g.dbtFile, map[string]string{"dbt_project.yml": "name: corpus\nversion: '1.0'\nprofile: corpus\nmodel-paths: [models]\n"}, nil
+	}
+	return nil, nil, fmt.Errorf("%w: %q", ErrLang, g.s.Lang)
 }
 
 // dbtExtra writes models/sources.yml, the project macros and the package macros. It gives the paths that are
@@ -173,6 +180,8 @@ func mutation(p, body string, seed int64) (string, error) {
 		return fmt.Sprintf("\nexport async function mutated%d() {\n  for (let k = 0; k < 3; k++) {\n    f%s_0(k)\n    await fetch('http://mutated.example/' + k)\n  }\n}\n", seed, num), nil
 	case ".py":
 		return fmt.Sprintf("\n\ndef mutated%d():\n    for k in range(3):\n        f%s_0(k)\n        requests.get('http://mutated.example/%%d' %% k)\n", seed, num), nil
+	case ".html":
+		return fmt.Sprintf("\n<script>\nasync function mutated%d() {\n  for (let k = 0; k < 3; k++) {\n    await fetch('http://mutated.example/' + k)\n  }\n}\n</script>\n", seed), nil
 	case ".sql":
 		if strings.Contains(body, "{{") {
 			return fmt.Sprintf("\n{%% for i in range(3) %%}\n-- mutated%d {{ ref('model_0000') }}\n{%% endfor %%}\n", seed), nil
@@ -294,6 +303,37 @@ func (g *gen) pyFile(f int) (string, string) {
 		body.WriteString("    return n\n")
 	}
 	return fmt.Sprintf("%s/f%04d.py", dirOf(f), f), "import requests\n\ncur = None\n" + imp.lines("from .f%04[2]d import %[1]s\n", "f") + body.String()
+}
+
+// htmlFile makes one page: a title, a description, external assets, a local module script that does not exist,
+// paragraphs, a form and one inline script. A call of the inline script goes to an earlier function of the page,
+// because a call across pages is not possible for inline code.
+func (g *gen) htmlFile(f int) (string, string) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "<!doctype html>\n<html>\n<head>\n  <meta charset=\"utf-8\">\n  <title>Page %04d</title>\n", f)
+	fmt.Fprintf(&b, "  <meta name=\"description\" content=\"Page %04d of the corpus. It has text and one script.\">\n", f)
+	b.WriteString("  <link rel=\"stylesheet\" href=\"https://cdn.example.test/site.css?v=1\">\n")
+	b.WriteString("  <script src=\"https://cdn.example.test/lib.js\"></script>\n")
+	fmt.Fprintf(&b, "  <script type=\"module\" src=\"./f%04d.js\"></script>\n</head>\n<body>\n", f)
+	for i := range g.s.FuncsPerFile * 5 {
+		fmt.Fprintf(&b, "  <p>Paragraph %d of page %04d.</p>\n", i, f)
+	}
+	fmt.Fprintf(&b, "  <img src=\"https://img.example.test/p%04d.png\" alt=\"\">\n", f)
+	b.WriteString("  <form action=\"https://api.example.test/submit\" method=\"post\"><input name=\"q\"></form>\n  <script>\n")
+	for i := range g.s.FuncsPerFile {
+		fmt.Fprintf(&b, "    async function h%04d_%d(n) {\n", f, i)
+		for range g.s.CallsPerFunc {
+			if i > 0 {
+				fmt.Fprintf(&b, "      await h%04d_%d(n)\n", f, g.rng.IntN(i))
+			}
+		}
+		if i%4 == 0 {
+			b.WriteString("      for (let k = 0; k < 3; k++) {\n        await fetch('/api/' + k)\n      }\n")
+		}
+		b.WriteString("      return n\n    }\n")
+	}
+	b.WriteString("  </script>\n</body>\n</html>\n")
+	return fmt.Sprintf("%s/f%04d.html", dirOf(f), f), b.String()
 }
 
 // sqlFile makes one migration-like file: a table, an index and one query for each function.

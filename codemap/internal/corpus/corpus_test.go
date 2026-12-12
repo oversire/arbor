@@ -14,7 +14,7 @@ import (
 	"github.com/oversire/arbor/codemap"
 )
 
-var langs = []string{"go", "js", "ts", "tsx", "py", "sql", "dbt"}
+var langs = []string{"go", "js", "ts", "tsx", "py", "sql", "dbt", "html"}
 
 func TestCorpusRepos(t *testing.T) {
 	t.Parallel()
