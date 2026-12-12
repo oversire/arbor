@@ -343,6 +343,25 @@ func TestIndexTable(t *testing.T) {
 	}
 }
 
+func TestEntryLabel(t *testing.T) {
+	t.Parallel()
+	ix := marksIndex(fn("m#weekly_report", "m/x.yml"), fn("a#Run", "a/a.go"))
+	for _, tc := range []struct {
+		e    Entry
+		want string
+	}{
+		{Entry{Symbol: "a#Run", Kind: "http", Method: "POST", Route: "/orders"}, "POST /orders"},
+		{Entry{Symbol: "a#Run", Kind: "http", Route: "/x"}, "/x"},
+		{Entry{Symbol: "a#Run", Kind: "main"}, "main"},
+		{Entry{Symbol: "m#weekly_report", Kind: "exposure"}, "exposure weekly_report"},
+		{Entry{Symbol: "m#gone", Kind: "page"}, "page"},
+	} {
+		if got := ix.EntryLabel(tc.e); got != tc.want {
+			t.Errorf("EntryLabel(%+v) = %q, want %q", tc.e, got, tc.want)
+		}
+	}
+}
+
 func fixtureBytes(t *testing.T, rel string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("testdata", "fixtures", rel))

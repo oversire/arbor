@@ -407,6 +407,42 @@ func TestResourceOfScriptSQLDir(t *testing.T) {
 	}
 }
 
+func TestReachIOPaths(t *testing.T) {
+	t.Parallel()
+	call := func(from, to, via string) Call { return Call{From: from, To: to, Count: 1, Via: via} }
+	hits := func(ix *Index, depth int) []string {
+		var out []string
+		for _, h := range ix.reachIO("a#A", depth) {
+			out = append(out, h.Kind+" "+strings.Join(h.Path, ">"))
+		}
+		return out
+	}
+	chainIx := withCalls(marksIndex(
+		fn("a#A", "a/a.go", fact("out", "http.Get", 2)),
+		fn("a#B", "a/a.go"),
+		fn("a#C", "a/a.go", fact("db", "SELECT t", 3), fact("disk", "os.ReadFile", 4), fact("db", "DELETE t", 5)),
+	), []Call{call("a#A", "a#B", "static"), call("a#B", "a#C", "static")})
+	if got, want := hits(chainIx, 4), []string{"out a#A", "sql a#A>a#B>a#C", "file a#A>a#B>a#C"}; !slices.Equal(got, want) {
+		t.Errorf("chain = %v, want %v", got, want)
+	}
+	if got := hits(chainIx, 2); !slices.Equal(got, []string{"out a#A"}) {
+		t.Errorf("chain at depth 2 = %v", got)
+	}
+	diamond := withCalls(marksIndex(
+		fn("a#A", "a/a.go"),
+		fn("a#B", "a/a.go"),
+		fn("a#C", "a/a.go"),
+		fn("a#D", "a/a.go", fact("proc", "exec.Command", 2)),
+		fn("a#E", "a/a.go", fact("disk", "os.ReadFile", 2)),
+	), []Call{
+		call("a#A", "a#C", "static"), call("a#A", "a#B", "static"), call("a#B", "a#D", "static"),
+		call("a#C", "a#D", "static"), call("a#A", "a#E", "impl"),
+	})
+	if got, want := hits(diamond, 4), []string{"exe a#A>a#B>a#D"}; !slices.Equal(got, want) {
+		t.Errorf("diamond = %v, want %v", got, want)
+	}
+}
+
 // fn makes a function symbol in a file. The section is the folder of the file.
 func fn(id, file string, facts ...Fact) Symbol {
 	_, name, _ := strings.Cut(id, "#")

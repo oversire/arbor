@@ -360,25 +360,8 @@ func (m *marker) reaches(ix *Index, id string) []string {
 		return r
 	}
 	found := map[string]bool{}
-	seen := map[string]bool{id: true}
-	level := []string{id}
-	for depth := 0; depth < loopReach && len(level) > 0; depth++ {
-		var next []string
-		for _, x := range level {
-			s, _ := ix.Symbol(x)
-			for _, f := range s.Facts {
-				if k := MarkKindOf(f); isIOKind(k) {
-					found[k] = true
-				}
-			}
-			for _, c := range ix.Callees(x) {
-				if c.Via != "impl" && !seen[c.To] {
-					seen[c.To] = true
-					next = append(next, c.To)
-				}
-			}
-		}
-		level = next
+	for _, h := range ix.reachIO(id, loopReach) {
+		found[h.Kind] = true
 	}
 	var out []string
 	for _, k := range markKinds() {
@@ -387,6 +370,57 @@ func (m *marker) reaches(ix *Index, id string) []string {
 		}
 	}
 	m.reach[key] = out
+	return out
+}
+
+// reachHit is a symbol with a fact of one I/O mark kind. Path holds the IDs from the start of the walk to Symbol.
+type reachHit struct {
+	Symbol, Kind string
+	Path         []string
+}
+
+// reachIO walks from id down the calls, depth levels deep (id is the first level). impl edges do not count.
+// It gives one hit for each symbol and I/O kind, with the shortest path. The order is the level, then the symbol ID,
+// then the order of markKinds.
+func (ix *Index) reachIO(id string, depth int) []reachHit {
+	var out []reachHit
+	parent := map[string]string{id: ""}
+	level := []string{id}
+	for d := 0; d < depth && len(level) > 0; d++ {
+		slices.Sort(level)
+		var next []string
+		for _, x := range level {
+			s, _ := ix.Symbol(x)
+			found := map[string]bool{}
+			for _, f := range s.Facts {
+				if k := MarkKindOf(f); isIOKind(k) {
+					found[k] = true
+				}
+			}
+			for _, k := range markKinds() {
+				if found[k] {
+					out = append(out, reachHit{Symbol: x, Kind: k, Path: pathTo(parent, x)})
+				}
+			}
+			for _, c := range ix.Callees(x) {
+				if _, seen := parent[c.To]; c.Via != "impl" && !seen {
+					parent[c.To] = x
+					next = append(next, c.To)
+				}
+			}
+		}
+		level = next
+	}
+	return out
+}
+
+// pathTo gives the IDs from the start of a walk down to id. parent maps each ID to the ID before it.
+func pathTo(parent map[string]string, id string) []string {
+	var out []string
+	for x := id; x != ""; x = parent[x] {
+		out = append(out, x)
+	}
+	slices.Reverse(out)
 	return out
 }
 

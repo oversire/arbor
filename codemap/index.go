@@ -298,6 +298,21 @@ func (ix *Index) Clone() *Index {
 	return &c
 }
 
+// EntryLabel gives the label of an entry: "<method> <route>" for http, "main" for main, else "<kind> <name>".
+// An entry whose symbol is not in the index gives the kind only.
+func (ix *Index) EntryLabel(e Entry) string {
+	switch e.Kind {
+	case "http":
+		return strings.TrimSpace(e.Method + " " + e.Route)
+	case "main":
+		return "main"
+	}
+	if s, ok := ix.Symbol(e.Symbol); ok {
+		return e.Kind + " " + symbolName(s)
+	}
+	return e.Kind
+}
+
 // Table merges the rows whose TableKey equals that of name. The first row with a Kind gives Name, Kind, File,
 // Line, Symbol and Mat. Columns and Indexes are the unions. No row gives false.
 func (ix *Index) Table(name string) (Table, bool) {
