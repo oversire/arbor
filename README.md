@@ -285,6 +285,8 @@ arbor scan reopen .wt/task/arbor 'out-in-loop:events#Notify:ba2f0ad2'
 
 `arbor scan accept` and `arbor scan reopen` are commands. Thus a worktree with the name `accept` or `reopen` needs a path: `arbor scan ./accept`.
 
+The web UI shows the same findings. A linked worktree scans against the base of its repo (diff mode). The main checkout scans in baseline mode. The Calls tab has a RISK column: the worst finding of the call itself, with a shape and a word (`▲ High`, `◆ Medium`, `● Low`, `○ Gain`). The narrow panel shows a pill with the shape and a letter (`▲H`). The inspector shows a risk box for each finding of the selected call, with Accept or Reopen. The Risks tab of the panel lists the findings by risk. The Scan tab (palette: "Scan this worktree for cost risks") shows the full report, the cost against the baseline and the rules. Its button `Copy for a PR` copies the Markdown report. In the Scan tab, accept the selected findings with a note, add all findings as review notes, or reopen an accepted finding with "Show accepted".
+
 The steps for a review agent:
 
 1. Run `arbor scan WORKTREE --base main --format json`.
