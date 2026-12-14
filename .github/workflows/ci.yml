@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - { os: macos, hosted: macos-latest, runner: '["self-hosted","macOS","ARM64"]' }
-          - { os: linux, hosted: ubuntu-latest, runner: '["self-hosted","Linux","X64"]' }
+          - { os: linux, hosted: ubuntu-latest, runner: '"ubuntu-latest"' }
     name: go (${{ matrix.os }})
     # A pull request from a fork runs on a GitHub runner, never on our machines.
     runs-on: ${{ github.event.pull_request.head.repo.fork && matrix.hosted || fromJSON(matrix.runner) }}
@@ -74,7 +74,7 @@ jobs:
           ARBOR_REQUIRE_POLYGLOT: "1"
 
   lint:
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -94,7 +94,7 @@ jobs:
           working-directory: codemap
 
   web:
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","Linux","X64"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
