@@ -307,7 +307,7 @@ scripts/bench-compare.sh main HEAD   # compare the codemap benchmarks of two com
 
 Without `scripts/polyglot.sh build`, a local build has no SQL library, and the SQL analysis uses the fallback.
 
-Read `CLAUDE.md` for the code rules.
+Read `AGENTS.md` for the code rules.
 
 ## Release
 
