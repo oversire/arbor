@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
-import type { ExNode, ExplorerModel, NodeKind, Row } from './explorerModel'
+import { ExplorerIcon } from './ExplorerIcon'
+import type { ExplorerModel, Row } from './explorerModel'
 
 // A change mark has a letter and a shape, so color is not the only signal.
 const MARKS: Record<string, { shape: string; label: string }> = {
@@ -8,14 +9,6 @@ const MARKS: Record<string, { shape: string; label: string }> = {
   D: { shape: '−', label: 'Deleted' },
   R: { shape: '→', label: 'Renamed' },
   '?': { shape: '◌', label: 'Untracked' },
-}
-
-const ICONS: Partial<Record<NodeKind, string>> = { repo: '▣', group: '▤', branch: '⎇', symlink: '↪' }
-
-function iconOf(n: ExNode): string {
-  if (n.kind !== 'worktree') return ICONS[n.kind] ?? ''
-  if (n.gone) return '✕'
-  return n.main ? '■' : '⑂'
 }
 
 export function ExplorerRow(props: {
@@ -47,9 +40,7 @@ export function ExplorerRow(props: {
       <span class="chev" aria-hidden="true">
         {n.expandable ? (row.expanded ? '▾' : '▸') : ''}
       </span>
-      <span class="ri" aria-hidden="true">
-        {iconOf(n)}
-      </span>
+      <ExplorerIcon node={n} open={row.expanded} />
       <span class="nm">{n.name}</span>
       {n.gone && <span class="vh"> (gone)</span>}
       {n.main && <span class="vh"> (main checkout)</span>}

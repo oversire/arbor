@@ -20,6 +20,12 @@
   --add: light-dark(#007a5a, var(--grn));
   --del: light-dark(#b54700, var(--ver));
   --sel: light-dark(#e8eefb, #1a2a55);
+  /* the explorer icons: Okabe-Ito accents, with a darker folder blue in light mode */
+  --ic-dir: light-dark(#5878a6, #8fa8d0);
+  --ic-code: light-dark(var(--blu), var(--sky));
+  --ic-config: var(--mod);
+  --ic-data: light-dark(#007a5a, #1bab80);
+  --ic-doc: light-dark(#9c4f82, var(--pur));
   /* a dark tone of the Okabe-Ito reddish purple, for ↻ */
   --loop: light-dark(#8e4b75, var(--pur));
   /* The risks: Okabe-Ito vermillion, orange, blue and grey. The text also has a shape and a word or a letter. */
@@ -466,10 +472,49 @@ kbd {
 }
 .ri {
   flex: none;
-  width: 14px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
   color: var(--mute);
-  font-size: 12px;
-  text-align: center;
+}
+.ri svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ri[data-kind="folder"],
+.ri[data-kind="folder-open"],
+.ri[data-kind="repo"],
+.ri[data-kind="group"] {
+  color: var(--ic-dir);
+}
+.ri[data-kind="code"] {
+  color: var(--ic-code);
+}
+.ri[data-kind="config"] {
+  color: var(--ic-config);
+}
+.ri[data-kind="data"] {
+  color: var(--ic-data);
+}
+.ri[data-kind="doc"] {
+  color: var(--ic-doc);
+}
+.ri[data-kind="branch"] {
+  color: var(--pur);
+}
+.trow.sel .ri {
+  filter: brightness(1.12);
+}
+.trow.dim .ri,
+.trow.ign .ri {
+  opacity: 0.65;
 }
 .trow .meta {
   overflow: hidden;
