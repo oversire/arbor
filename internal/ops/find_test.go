@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,6 +37,7 @@ func TestFindOps(t *testing.T) {
 		{"file ls", map[string]any{"worktree": ".wt/g1/solo", "ref": "main"}, []string{`"ref":"main"`}},
 		{"file read", map[string]any{"worktree": ".wt/g1/solo", "path": "a.txt"}, []string{`"revision":"sha256:`, `"read_only":false`, `"text":"a changed`}},
 		{"file read", map[string]any{"worktree": "solo", "path": "a.txt"}, []string{`"read_only":true`}},
+		{"file read", map[string]any{"path": "root.txt"}, []string{`"worktree":""`, `"read_only":true`, `"text":"at root`}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"merge_base"`, `"hunks":[{`, `"stats"`, `"commits":[{`, `"status":"untracked"`, `"no_newline_old"`}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo", "mode": "commits", "context": 0}, []string{`"mode":"commits"`, `"path":"c.txt"`}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo", "stat": true, "ignore_whitespace": true, "base": "main"}, []string{`"files":[`}},
@@ -90,6 +92,7 @@ func TestFindOpsErrors(t *testing.T) {
 		{"file read", map[string]any{"worktree": "nope", "path": "a.txt"}},
 		{"file read", map[string]any{"worktree": "solo", "path": "nope.txt"}},
 		{"file read", map[string]any{"worktree": "solo", "path": "a.txt", "ref": "nope"}},
+		{"file read", map[string]any{"path": "nope.txt"}},
 		{"diff", map[string]any{"worktree": "nope"}},
 		{"diff", map[string]any{"worktree": "solo", "base": "nope"}},
 		{"status", map[string]any{"worktree": "nope"}},
@@ -118,7 +121,9 @@ func TestFindOpsValidation(t *testing.T) {
 		{"file read", map[string]any{"worktree": "solo", "path": "/etc/hosts"}},
 		{"file read", map[string]any{"worktree": "solo", "path": "a.txt", "ref": "main", "extra": 1}},
 		{"file read", map[string]any{"worktree": "solo"}},
-		{"file read", map[string]any{"path": "a.txt"}},
+		{"file read", map[string]any{}},
+		{"file read", map[string]any{"path": "../x"}},
+		{"file read", map[string]any{"path": "root.txt", "ref": "main"}},
 		{"tree", map[string]any{"worktree": "solo", "path": "../x"}},
 		{"tree", map[string]any{"ref": "main"}},
 		{"tree", map[string]any{"path": "../.."}},
@@ -162,6 +167,7 @@ func TestFindOpsText(t *testing.T) {
 		want []string
 	}{
 		{"file read", map[string]any{"worktree": ".wt/g1/solo", "path": "a.txt"}, []string{"a changed\n"}},
+		{"file read", map[string]any{"path": "root.txt"}, []string{"at root\n"}},
 		{"file ls", map[string]any{"worktree": ".wt/g1/solo"}, []string{"a.txt\n", "c.txt"}},
 		{"tree", map[string]any{"worktree": ".wt/g1/solo"}, []string{"~1", "sub/", "M  ", "a.txt"}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{"modified a.txt", "-a\n", "+a changed", "untracked d.txt", "added c.txt"}},
@@ -229,6 +235,12 @@ func findOps(t *testing.T) map[string]Op {
 		t.Fatal(err)
 	}
 	root := filepath.Join(real, "ws")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "root.txt"), []byte("at root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	repo := gittest.New(t, filepath.Join(root, "solo"))
 	repo.Write("a.txt", "a\n")
 	repo.Write("sub/b.txt", "b\n")

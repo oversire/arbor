@@ -52,7 +52,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor diff` | `GET /v1/diff` | read | Show the diff of a worktree against its base |
 | `arbor events watch` | `GET /v1/events` | read | Stream change events |
 | `arbor file ls` | `GET /v1/files` | read | List the files of a worktree |
-| `arbor file read` | `GET /v1/file` | read | Read one file of a worktree |
+| `arbor file read` | `GET /v1/file` | read | Read one file of a worktree or the root folder |
 | `arbor file write` | `POST /v1/file/write` | write | Replace the text of a file, if it did not change since you read it |
 | `arbor map impact` | `GET /v1/map/impact` | read | Show the symbols, files and sections that the changes touch |
 | `arbor map index` | `POST /v1/map/index` | write | Build the code map index of a worktree or a commit |

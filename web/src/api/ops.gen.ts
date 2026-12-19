@@ -9,7 +9,7 @@ export const OPS = [
   { name: 'diff', kind: 'read', method: 'GET', path: '/v1/diff', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'mode', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'context', type: 'int', required: false, positional: false }, { name: 'ignore_whitespace', type: 'bool', required: false, positional: false }, { name: 'stat', type: 'bool', required: false, positional: false }] },
   { name: 'events watch', kind: 'read', method: 'GET', path: '/v1/events', args: [{ name: 'worktree', type: 'worktree_list', required: false, positional: false }] },
   { name: 'file ls', kind: 'read', method: 'GET', path: '/v1/files', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
-  { name: 'file read', kind: 'read', method: 'GET', path: '/v1/file', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
+  { name: 'file read', kind: 'read', method: 'GET', path: '/v1/file', args: [{ name: 'worktree', type: 'worktree', required: false, positional: true }, { name: 'path', type: 'string', required: true, positional: true }, { name: 'ref', type: 'string', required: false, positional: false }] },
   { name: 'file write', kind: 'write', method: 'POST', path: '/v1/file/write', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'path', type: 'string', required: true, positional: true }, { name: 'if_match', type: 'string', required: true, positional: false }, { name: 'content', type: 'text', required: true, positional: false }] },
   { name: 'map impact', kind: 'read', method: 'GET', path: '/v1/map/impact', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'map index', kind: 'write', method: 'POST', path: '/v1/map/index', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'commit', type: 'string', required: false, positional: false }, { name: 'force', type: 'bool', required: false, positional: false }] },
@@ -44,7 +44,7 @@ export interface OpInputs {
   'diff': { worktree: string; path?: string; base?: string; mode?: 'all' | 'commits' | 'uncommitted' | 'commit'; commit?: string; ref?: string; context?: number; ignore_whitespace?: boolean; stat?: boolean }
   'events watch': { worktree?: string[] }
   'file ls': { worktree: string; ref?: string }
-  'file read': { worktree: string; path: string; ref?: string }
+  'file read': { worktree?: string; path: string; ref?: string }
   'file write': { worktree: string; path: string; if_match: string; content: string }
   'map impact': { worktree: string; base?: string }
   'map index': { worktree: string; base?: string; commit?: string; force?: boolean }

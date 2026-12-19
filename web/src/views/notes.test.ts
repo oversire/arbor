@@ -214,6 +214,19 @@ describe('NotesModel', () => {
     expect(store.activeTab.value?.target).toMatchObject({ path: 'x/y.go', line: 7, worktree: 'a' })
   })
 
+  it('does not load or take notes for a file below the root folder', () => {
+    const { model, store } = setup({})
+    store.open({ kind: 'code', worktree: '', path: 'config.toml' })
+    expect(model.worktree.value).toBeUndefined()
+    expect(model.ids.value).toEqual([])
+    expect(
+      model.bridgeFor({ target: { worktree: '', path: 'config.toml' }, mode: 'code', side: 'new' }),
+    ).toBeNull()
+    model.composeAtCursor()
+    expect(model.composer.value).toBeUndefined()
+    expect(store.message.value).toBe('This view cannot take notes. Open the file on disk.')
+  })
+
   it('gives a bridge only to an editor that shows the disk text', () => {
     const { model } = setup({})
     const target = { worktree: 'a', path: 'a.go' }

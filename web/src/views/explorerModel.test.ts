@@ -302,4 +302,29 @@ describe('targetFor', () => {
     expect(model.targetFor(file('M'))?.kind).toBe('diff')
     expect(model.targetFor(file(''))?.kind).toBe('code')
   })
+
+  it('opens a file below a folder root with no worktree', () => {
+    const n = entryNode(entry('config.toml'), { base: 'root' })
+    expect(model.targetFor(n)).toEqual({ kind: 'code', worktree: '', path: 'config.toml' })
+    expect(model.isSelected(n, { kind: 'code', worktree: '', path: 'config.toml' })).toBe(true)
+  })
+})
+
+describe('plain root file', () => {
+  it('opens from the explorer and reveals the row', async () => {
+    const storage = { getItem: () => null, setItem: () => undefined } as unknown as Storage
+    const store = createStore({ storage })
+    store.root.value = root
+    const model = new ExplorerModel({} as ApiClient, store)
+    model.snapshot.value = { state: 'ready', value: snap() }
+    model.rootTree.value = tree([entry('config.toml')])
+    const row = model.rows.value[0]
+    if (!row) throw new Error('no root file row')
+    expect(row.node.worktree).toBeUndefined()
+    await model.activate(row.node, false)
+    expect(store.activeTab.value?.target).toEqual({ kind: 'code', worktree: '', path: 'config.toml' })
+    expect(model.isSelected(row.node, store.activeTab.value?.target)).toBe(true)
+    await model.reveal({ kind: 'code', worktree: '', path: 'config.toml' })
+    expect(model.focused.value).toBe('root/config.toml')
+  })
 })

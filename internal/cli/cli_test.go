@@ -41,6 +41,9 @@ func TestCLIRun(t *testing.T) {
 		{name: "longest prefix", args: []string{"file", "read", "wt", "a.go"}, out: []string{`"path": "a.go"`, `"worktree": "wt"`}},
 		{name: "shorter name", args: []string{"file"}, out: []string{`"file"`}},
 		{name: "flags mixed", args: []string{"file", "read", "--end-line", "7", "wt", "--ref=a", "a.go"}, out: []string{`"end_line": 7`, `"ref": "a"`, `"path": "a.go"`}},
+		{name: "optional positional skipped", args: []string{"root", "read", "a.go"}, out: []string{`"path": "a.go"`, `"worktree": ""`}},
+		{name: "optional positional with arg", args: []string{"root", "read", "wt", "a.go"}, out: []string{`"worktree": "wt"`, `"path": "a.go"`}},
+		{name: "optional positional flags mixed", args: []string{"root", "read", "--ref", "a", "a.go"}, out: []string{`"ref": "a"`, `"path": "a.go"`, `"worktree": ""`}},
 		{name: "flag as positional", args: []string{"file", "read", "--path", "p.go", "wt"}, out: []string{`"path": "p.go"`}},
 		{name: "after dashes", args: []string{"file", "read", "wt", "--", "--odd"}, out: []string{`"path": "--odd"`}},
 		{name: "list positional", args: []string{"file", "many", "a", "b", "c"}, out: []string{`"a"`, `"c"`}},
@@ -181,6 +184,11 @@ func testRegistry(t *testing.T) *ops.Registry {
 	}})
 	reg.Add(ops.Op{Name: "file many", Kind: ops.Read, Method: "GET", Path: "/v1/many", Run: echo, Args: []ops.Arg{
 		{Name: "paths", Type: ops.TypeList, Positional: true},
+	}})
+	reg.Add(ops.Op{Name: "root read", Kind: ops.Read, Method: "GET", Path: "/v1/root/read", Run: echo, Args: []ops.Arg{
+		{Name: "worktree", Type: ops.TypeWorktree, Positional: true},
+		{Name: "path", Required: true, Positional: true},
+		{Name: "ref"},
 	}})
 	reg.Add(ops.Op{Name: "note text", Kind: ops.Write, Method: "POST", Path: "/v1/notes/text", Run: echo, Args: []ops.Arg{
 		{Name: "text", Type: ops.TypeText, Required: true},

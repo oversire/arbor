@@ -83,7 +83,11 @@ export class CodeView {
   private async load(line?: number): Promise<string> {
     const { worktree, path, ref } = this.ctx.target
     const [file, lang] = await Promise.all([
-      this.api.call('file read', { worktree, path, ...(ref ? { ref } : {}) }),
+      this.api.call('file read', {
+        ...(worktree ? { worktree } : {}),
+        path,
+        ...(ref ? { ref } : {}),
+      }),
       this.view ? null : loadLanguage(langOf(path)),
     ])
     if (this.dead) return ''

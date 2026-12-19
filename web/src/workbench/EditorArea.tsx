@@ -12,7 +12,8 @@ export function EditorArea(): JSX.Element {
   const Editor = active ? registry.editorFor(active.target)?.component : undefined
   const files = tabs.filter((t) => isFileTarget(t.target))
   const mixed = new Set(files.map((t) => t.target.worktree)).size > 1
-  const where = (t: Tab) => explorer.worktree(t.target.worktree)?.name ?? t.target.worktree
+  const rootName = store.root.value?.path.split('/').filter(Boolean).pop() ?? 'root'
+  const where = (t: Tab) => explorer.worktree(t.target.worktree)?.name ?? (t.target.worktree || rootName)
   const titleOf = (t: Tab) => registry.editorFor(t.target)?.label?.(t.target, services) ?? t.title
 
   return (

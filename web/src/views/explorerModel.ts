@@ -322,7 +322,7 @@ export class ExplorerModel {
       for (const r of this.rows.value)
         if (r.expanded && r.node.worktree && !r.node.ref) ids.add(r.node.worktree)
       const tab = this.store.activeTab.value
-      if (tab && isFileTarget(tab.target)) ids.add(tab.target.worktree)
+      if (tab && isFileTarget(tab.target) && tab.target.worktree) ids.add(tab.target.worktree)
       return [...ids].sort()
     })
     const stops = [
@@ -506,7 +506,7 @@ export class ExplorerModel {
 
   private folderChain(t: Target): { keys: string[]; base: string } | undefined {
     if (t.ref) return undefined
-    if (t.worktree === '.') return { keys: [], base: ROOT_KEY }
+    if (!t.worktree || t.worktree === '.') return { keys: [], base: ROOT_KEY }
     if (t.worktree.startsWith('/')) return undefined
     const keys: string[] = []
     const parts = t.worktree.split('/')
@@ -527,10 +527,10 @@ export class ExplorerModel {
     return undefined
   }
 
-  // The target that a file node opens.
+  // The target that a file node opens. A file below the root folder has no worktree.
   targetFor(n: ExNode): Target | undefined {
-    if (n.kind !== 'file' || !n.worktree) return undefined
-    const t: Target = { kind: n.status ? 'diff' : 'code', worktree: n.worktree, path: n.path }
+    if (n.kind !== 'file') return undefined
+    const t: Target = { kind: n.status ? 'diff' : 'code', worktree: n.worktree ?? '', path: n.path }
     if (n.ref) t.ref = n.ref
     return t
   }
@@ -539,7 +539,7 @@ export class ExplorerModel {
     return (
       active !== undefined &&
       n.kind === 'file' &&
-      n.worktree === active.worktree &&
+      (n.worktree ?? '') === active.worktree &&
       n.path === active.path &&
       (n.ref ?? '') === (active.ref ?? '')
     )

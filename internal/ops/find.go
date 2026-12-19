@@ -158,9 +158,13 @@ func (f *finder) readOps() []Op {
 			Run:  f.fileList,
 		},
 		{
-			Name: "file read", Summary: "Read one file of a worktree", Kind: Read, Method: http.MethodGet, Path: "/v1/file",
-			Args: []Arg{worktree, {Name: "path", Type: TypeString, Positional: true, Required: true, Help: "file path below the worktree"}, ref},
-			Run:  f.fileRead,
+			Name: "file read", Summary: "Read one file of a worktree or the root folder", Kind: Read, Method: http.MethodGet, Path: "/v1/file",
+			Args: []Arg{
+				{Name: "worktree", Type: TypeWorktree, Positional: true, Help: "worktree id or path, default the root folder"},
+				{Name: "path", Type: TypeString, Positional: true, Required: true, Help: "file path below the worktree or the root folder"},
+				ref,
+			},
+			Run: f.fileRead,
 		},
 		{
 			Name: "diff", Summary: "Show the diff of a worktree against its base", Kind: Read, Method: http.MethodGet, Path: "/v1/diff",
@@ -209,7 +213,7 @@ func (f *finder) target(ctx context.Context, id, ref string) (target, error) {
 
 func (f *finder) tree(ctx context.Context, in Input) (any, error) {
 	q := files.TreeQuery{Path: in.String("path"), Base: in.String("base"), ChangedOnly: in.Bool("changed_only")}
-	if !in.Has("worktree") {
+	if !in.Has("worktree") || in.String("worktree") == "" {
 		return f.plainTree(ctx, in, q)
 	}
 	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
@@ -263,6 +267,9 @@ func (f *finder) fileList(ctx context.Context, in Input) (any, error) {
 }
 
 func (f *finder) fileRead(ctx context.Context, in Input) (any, error) {
+	if !in.Has("worktree") || in.String("worktree") == "" {
+		return f.plainRead(ctx, in)
+	}
 	t, err := f.target(ctx, in.String("worktree"), in.String("ref"))
 	if err != nil {
 		return nil, err
@@ -272,6 +279,22 @@ func (f *finder) fileRead(ctx context.Context, in Input) (any, error) {
 		return nil, findErr(err)
 	}
 	return FileResult{Worktree: t.wt.ID, File: file}, nil
+}
+
+// plainRead reads one file below the root folder, outside a worktree.
+func (f *finder) plainRead(ctx context.Context, in Input) (any, error) {
+	if in.String("ref") != "" {
+		return nil, fmt.Errorf("%w: ref needs a worktree", ErrValidation)
+	}
+	snap, err := f.sc.Snapshot(ctx, false)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	file, err := f.fs.Read(ctx, files.Checkout{Dir: snap.Root, Main: true}, in.String("path"))
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return FileResult{File: file}, nil
 }
 
 func (f *finder) diff(ctx context.Context, in Input) (any, error) {

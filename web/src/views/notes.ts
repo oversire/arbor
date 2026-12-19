@@ -113,7 +113,7 @@ export class NotesModel {
   ) {
     this.worktree = computed(() => {
       const t = this.store.activeTab.value?.target
-      return isFileTarget(t) ? t?.worktree : undefined
+      return isFileTarget(t) && t?.worktree ? t.worktree : undefined
     })
     this.grouped = computed(() => {
       const w = this.worktree.value
@@ -280,7 +280,7 @@ export class NotesModel {
     const tab = this.store.activeTab.peek()
     if (!tab) return
     const { target } = tab
-    if (!canNote(target, target.kind === 'diff' ? 'diff' : 'code', 'new')) {
+    if (!target.worktree || !canNote(target, target.kind === 'diff' ? 'diff' : 'code', 'new')) {
       this.store.message.value = 'This view cannot take notes. Open the file on disk.'
       return
     }
@@ -317,7 +317,7 @@ export class NotesModel {
     side: NoteSide
   }): NotesBridge | null {
     const { target, mode, side } = ctx
-    if (!canNote(target, mode, side)) return null
+    if (!target.worktree || !canNote(target, mode, side)) return null
     const { worktree, path } = target
     return {
       notes: computed(() =>

@@ -43,7 +43,6 @@ type call struct {
 	fs     *flag.FlagSet
 	raw    map[string]any
 	pos    []ops.Arg
-	next   int
 	asJSON bool
 	yes    bool
 }
@@ -347,6 +346,7 @@ func (k *call) parse(args []string) error {
 	if i := slices.Index(args, "--"); i >= 0 {
 		args, tail = args[:i], args[i+1:]
 	}
+	var words []string
 	for {
 		if err := k.fs.Parse(args); err != nil {
 			return err
@@ -355,34 +355,43 @@ func (k *call) parse(args []string) error {
 		if len(args) == 0 {
 			break
 		}
-		if err := k.take(args[0]); err != nil {
-			return err
-		}
+		words = append(words, args[0])
 		args = args[1:]
 	}
-	for _, word := range tail {
-		if err := k.take(word); err != nil {
-			return err
-		}
-	}
-	return nil
+	words = append(words, tail...)
+	return k.assign(words)
 }
 
-// take gives a positional word to the next positional arg that has no value.
-func (k *call) take(word string) error {
-	for k.next < len(k.pos) {
-		a := k.pos[k.next]
+// assign gives the positional words to the positional args. An optional arg stays empty while
+// the words that remain are needed by a required arg after it.
+func (k *call) assign(words []string) error {
+	at := 0
+	for i, a := range k.pos {
+		if at >= len(words) {
+			return nil
+		}
 		if a.Type.IsList() {
-			k.add(a, word)
+			for _, word := range words[at:] {
+				k.add(a, word)
+			}
 			return nil
 		}
-		k.next++
-		if _, set := k.raw[a.Name]; !set {
-			k.raw[a.Name] = word
-			return nil
+		need := 0
+		for _, next := range k.pos[i+1:] {
+			if next.Required {
+				need++
+			}
 		}
+		if !a.Required && len(words)-at <= need {
+			continue
+		}
+		k.raw[a.Name] = words[at]
+		at++
 	}
-	return fmt.Errorf("unexpected argument %q", word)
+	if at < len(words) {
+		return fmt.Errorf("unexpected argument %q", words[at])
+	}
+	return nil
 }
 
 func (k *call) add(a ops.Arg, v string) {
