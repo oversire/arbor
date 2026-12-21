@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/internal/events"
+	"github.com/oversire/arbor/internal/home"
 )
 
 func TestRegistryAdd(t *testing.T) {
@@ -150,9 +151,45 @@ func TestTypeScript(t *testing.T) {
 		"'file read': { worktree: string; end_line?: number; side?: 'old' | 'new'; kind?: string[]; all?: boolean }",
 		"'ops': Record<string, never>",
 		"export type OpName",
+		"scope: 'workspace'",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("TypeScript misses %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestScopeInfo(t *testing.T) {
+	t.Parallel()
+	r := NewRegistry()
+	hub := events.NewHub(time.Hour)
+	for _, op := range MetaOps(r, hub, About{Version: "v1", Root: "/r"}) {
+		r.Add(op)
+	}
+	for _, op := range EditOps(nil, nil, home.Home{}, nil) {
+		r.Add(op)
+	}
+	for _, op := range WorkspaceOps(nil, "", time.Now) {
+		r.Add(op)
+	}
+	for _, name := range []string{"diff", "file read"} {
+		r.Add(Op{Name: name, Kind: Read, Method: "GET", Path: "/v1/" + strings.ReplaceAll(name, " ", "-"), Run: run})
+	}
+	if err := r.Err(); err != nil {
+		t.Fatal(err)
+	}
+	hubOps := []string{"ops", "config get", "config ls", "config set", "workspace ls", "workspace add", "workspace rm"}
+	workspaceOps := []string{"diff", "events watch", "file read"}
+	for _, name := range hubOps {
+		op, ok := r.Lookup(name)
+		if !ok || op.Info().Scope != "hub" {
+			t.Errorf("%s scope = %q, want hub", name, op.Info().Scope)
+		}
+	}
+	for _, name := range workspaceOps {
+		op, ok := r.Lookup(name)
+		if !ok || op.Info().Scope != "workspace" {
+			t.Errorf("%s scope = %q, want workspace", name, op.Info().Scope)
 		}
 	}
 }

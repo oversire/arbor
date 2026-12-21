@@ -1,9 +1,13 @@
 // Package home owns the paths of Arbor. No other package builds a path in the Arbor folder.
 //
+// The folder holds config.json, the hub files (server.lock, server.json, server.log, workspaces.json,
+// workspaces.json.lock, run/), the notes and accept stores, and prompt.md.
 // The cache folder holds lib/ (the polyglot SQL library), and sql/ and dbt/ (codemap.DiskCache).
 package home
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -68,4 +72,50 @@ func (h Home) LibDir() string {
 // PromptTemplate gives the path of the template of the review prompt. The file may be absent.
 func (h Home) PromptTemplate() string {
 	return filepath.Join(h.dir, "prompt.md")
+}
+
+// ServerLock gives the path of server.lock.
+func (h Home) ServerLock() string {
+	return filepath.Join(h.dir, "server.lock")
+}
+
+// ServerJSON gives the path of server.json.
+func (h Home) ServerJSON() string {
+	return filepath.Join(h.dir, "server.json")
+}
+
+// ServerLog gives the path of server.log.
+func (h Home) ServerLog() string {
+	return filepath.Join(h.dir, "server.log")
+}
+
+// WorkspacesFile gives the path of workspaces.json.
+func (h Home) WorkspacesFile() string {
+	return filepath.Join(h.dir, "workspaces.json")
+}
+
+// RunDir gives the folder of the worker sockets. It does not make it.
+func (h Home) RunDir() string {
+	return filepath.Join(h.dir, "run")
+}
+
+// ErrSocketPath says that a socket path is too long for the system.
+var ErrSocketPath = errors.New("the socket path is too long")
+
+// maxSocketLen is the limit of sun_path on macOS (104 bytes with the final zero).
+const maxSocketLen = 103
+
+// Socket gives the socket path of the worker of root. The path has a limit of 103 bytes.
+func (h Home) Socket(root string) (string, error) {
+	path := filepath.Join(h.RunDir(), WorkspaceID(root)+".sock")
+	if len(path) > maxSocketLen {
+		return "", fmt.Errorf("%w: %s has %d bytes; set a shorter ARBOR_HOME", ErrSocketPath, path, len(path))
+	}
+	return path, nil
+}
+
+// WorkspaceID gives 16 hex characters of the SHA-256 of the cleaned root.
+func WorkspaceID(root string) string {
+	sum := sha256.Sum256([]byte(filepath.Clean(root)))
+	return hex.EncodeToString(sum[:8])
 }

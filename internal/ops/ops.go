@@ -15,6 +15,9 @@ import (
 // Kind tells what an op does to data. It sets the HTTP method.
 type Kind int
 
+// Scope tells which process runs an op: the hub, or the worker of a workspace.
+type Scope int
+
 // ArgType is the type of an op argument.
 type ArgType int
 
@@ -34,6 +37,7 @@ type Op struct {
 	Name    string
 	Summary string
 	Kind    Kind
+	Scope   Scope
 	Method  string
 	Path    string
 	Args    []Arg
@@ -65,6 +69,11 @@ type Fault struct {
 }
 
 const (
+	ScopeWorkspace Scope = iota
+	ScopeHub
+)
+
+const (
 	Read Kind = iota
 	Write
 	Destroy
@@ -78,6 +87,7 @@ const (
 	TypeText
 	TypeWorktree
 	TypeWorktreeList
+	TypePath
 )
 
 // Sentinel errors. A domain error wraps one of them: fmt.Errorf("%w: %w", ErrNotFound, err).
@@ -97,6 +107,16 @@ func (k Kind) String() string {
 		return "write"
 	case Destroy:
 		return "destroy"
+	}
+	return "unknown"
+}
+
+func (s Scope) String() string {
+	switch s {
+	case ScopeHub:
+		return "hub"
+	case ScopeWorkspace:
+		return "workspace"
 	}
 	return "unknown"
 }
@@ -122,6 +142,8 @@ func (t ArgType) String() string {
 		return "worktree"
 	case TypeWorktreeList:
 		return "worktree_list"
+	case TypePath:
+		return "path"
 	}
 	return "unknown"
 }
@@ -298,6 +320,26 @@ func (in Input) Has(name string) bool {
 // Confirmed tells if the caller confirmed a Destroy op.
 func (in Input) Confirmed() bool {
 	return in.confirm
+}
+
+// Problem is an error with one full sentence for a person and an op error kind.
+type Problem struct {
+	kind, err error
+}
+
+// Fail makes a Problem with kind. The message is one full sentence for a person.
+func Fail(kind error, format string, args ...any) error {
+	return &Problem{kind: kind, err: fmt.Errorf(format, args...)}
+}
+
+// Error gives the message of err only.
+func (p *Problem) Error() string {
+	return p.err.Error()
+}
+
+// Unwrap gives kind and err, so errors.Is matches the op sentinel and the sentinel of err.
+func (p *Problem) Unwrap() []error {
+	return []error{p.kind, p.err}
 }
 
 // Code gives the API code of an error.

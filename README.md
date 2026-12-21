@@ -72,6 +72,9 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor scan reopen` | `POST /v1/scan/reopen` | write | Show accepted scan findings again |
 | `arbor status` | `GET /v1/status` | read | Show the branch, the counts and the base of a worktree |
 | `arbor tree` | `GET /v1/tree` | read | List one folder, with the change marks |
+| `arbor workspace add` | `POST /v1/workspaces/add` | write | Add a folder as a workspace of the hub |
+| `arbor workspace ls` | `GET /v1/workspaces` | read | List the workspaces and the state of their workers |
+| `arbor workspace rm` | `POST /v1/workspaces/remove` | write | Remove a workspace from the list. No file changes |
 | `arbor worktree ls` | `GET /v1/worktrees` | read | List the worktrees and groups under the root |
 | `arbor worktree remove` | `POST /v1/worktrees/remove` | destroy | Remove worktrees with git worktree remove, and delete their merged branches |
 <!-- ops:end -->
@@ -86,6 +89,17 @@ Arbor serves /src on http://mbp.example.ts.net:7691
 ```
 
 `serve` reads the tailnet each minute. Thus Tailscale can start after Arbor. `serve` prints a line when a tailnet listener opens or closes.
+
+The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
+
+| File | Content |
+| --- | --- |
+| `server.lock` | The lock that the running hub holds. |
+| `server.json` | The pid, port, version, URLs, owner and token of the running hub. |
+| `server.log` | The log of a hub that runs in the background. |
+| `workspaces.json` | The workspace roots and their last use. |
+| `workspaces.json.lock` | The file lock of `workspaces.json`. |
+| `run/` | The sockets of the workers, one for each workspace. |
 
 `--host` sets the listeners:
 

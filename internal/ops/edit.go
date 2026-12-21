@@ -62,13 +62,13 @@ func EditOps(sc *scan.Service, fs *files.Service, h home.Home, cache *home.Confi
 			Run: e.write,
 		},
 		{
-			Name: "config get", Summary: "Show the settings of Arbor", Kind: Read, Method: http.MethodGet, Path: "/v1/config",
+			Name: "config get", Summary: "Show the settings of Arbor", Kind: Read, Scope: ScopeHub, Method: http.MethodGet, Path: "/v1/config",
 			Run: func(context.Context, Input) (any, error) {
 				return ConfigResult{Config: e.cache.Get(), File: e.home.ConfigFile()}, nil
 			},
 		},
 		{
-			Name: "config ls", Summary: "List the settings of Arbor with the defaults", Kind: Read, Method: http.MethodGet, Path: "/v1/config/ls",
+			Name: "config ls", Summary: "List the settings of Arbor with the defaults", Kind: Read, Scope: ScopeHub, Method: http.MethodGet, Path: "/v1/config/ls",
 			Run: func(context.Context, Input) (any, error) {
 				cfg := e.cache.Get()
 				list := ConfigList{}
@@ -79,7 +79,7 @@ func EditOps(sc *scan.Service, fs *files.Service, h home.Home, cache *home.Confi
 			},
 		},
 		{
-			Name: "config set", Summary: "Change one setting of Arbor", Kind: Write, Method: http.MethodPost, Path: "/v1/config/set",
+			Name: "config set", Summary: "Change one setting of Arbor", Kind: Write, Scope: ScopeHub, Method: http.MethodPost, Path: "/v1/config/set",
 			Args: []Arg{
 				{Name: "key", Type: TypeString, Positional: true, Required: true, Enum: home.ConfigKeys(), Help: "setting name"},
 				{Name: "value", Type: TypeString, Positional: true, Required: true, Help: "the new value"},

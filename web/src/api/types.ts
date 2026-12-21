@@ -17,6 +17,7 @@ export type OpInfo = {
   name: string
   summary: string
   kind: 'read' | 'write' | 'destroy'
+  scope: 'hub' | 'workspace'
   method: 'GET' | 'POST'
   path: string
   usage: string

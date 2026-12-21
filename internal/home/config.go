@@ -14,8 +14,11 @@ import (
 
 // Config is the content of <ARBOR_HOME>/config.json. A missing file gives the defaults.
 type Config struct {
-	EditMain     bool  `json:"edit_main"`
-	ServeTailnet *bool `json:"serve_tailnet,omitempty"`
+	EditMain     bool   `json:"edit_main"`
+	HubIdle      string `json:"hub_idle,omitempty"`
+	Port         int    `json:"port,omitempty"`
+	ServeTailnet *bool  `json:"serve_tailnet,omitempty"`
+	WorkerIdle   string `json:"worker_idle,omitempty"`
 }
 
 // Setting is one key of `config set` and one row of `config ls`.
@@ -60,11 +63,53 @@ func Settings() []Setting {
 			},
 		},
 		{
+			Key: "hub_idle", Default: "0", Description: "Stop the hub after this idle time, for example 8h. 0: never",
+			value: func(c Config) string {
+				if c.HubIdle == "" {
+					return "0"
+				}
+				return c.HubIdle
+			},
+			set: func(c *Config, v string) error {
+				s, err := parseIdle(v)
+				c.HubIdle = s
+				return err
+			},
+		},
+		{
+			Key: "port", Default: "7691", Description: "Port of the hub. Applies at the next hub start",
+			value: func(c Config) string {
+				if c.Port == 0 {
+					return "7691"
+				}
+				return strconv.Itoa(c.Port)
+			},
+			set: func(c *Config, v string) error {
+				p, err := parsePort(v)
+				c.Port = p
+				return err
+			},
+		},
+		{
 			Key: "serve_tailnet", Default: "true", Description: "Serve on the tailnet when Tailscale is up. Only your own devices get access",
 			value: func(c Config) string { return strconv.FormatBool(c.Tailnet()) },
 			set: func(c *Config, v string) error {
 				b, err := parseBool(v)
 				c.ServeTailnet = &b
+				return err
+			},
+		},
+		{
+			Key: "worker_idle", Default: "30m", Description: "Stop the worker of a workspace after this idle time. 0: never",
+			value: func(c Config) string {
+				if c.WorkerIdle == "" {
+					return "30m"
+				}
+				return c.WorkerIdle
+			},
+			set: func(c *Config, v string) error {
+				s, err := parseIdle(v)
+				c.WorkerIdle = s
 				return err
 			},
 		},
@@ -83,6 +128,32 @@ func ConfigKeys() []string {
 // Tailnet tells if serve opens the tailnet listeners. A missing serve_tailnet gives true.
 func (c Config) Tailnet() bool {
 	return c.ServeTailnet == nil || *c.ServeTailnet
+}
+
+// HubPort gives the port of the hub. A zero port gives 7691.
+func (c Config) HubPort() int {
+	if c.Port == 0 {
+		return 7691
+	}
+	return c.Port
+}
+
+// WorkerIdleTime gives the idle time of a worker. An empty or bad value gives 30m. Zero means never.
+func (c Config) WorkerIdleTime() time.Duration {
+	d, err := time.ParseDuration(c.WorkerIdle)
+	if c.WorkerIdle == "" || err != nil || d < 0 {
+		return 30 * time.Minute
+	}
+	return d
+}
+
+// HubIdleTime gives the idle time of the hub. An empty or bad value gives 0 (never).
+func (c Config) HubIdleTime() time.Duration {
+	d, err := time.ParseDuration(c.HubIdle)
+	if err != nil || d < 0 {
+		return 0
+	}
+	return d
 }
 
 // Value gives the value of the setting in c, as text.
@@ -113,24 +184,35 @@ func (h Home) LoadConfig() (Config, error) {
 
 // SaveConfig writes config.json through a temp file and a rename.
 func (h Home) SaveConfig(c Config) error {
-	if err := h.Ensure(); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode config: %w", err)
 	}
-	tmp, err := os.CreateTemp(h.dir, ".config-*.tmp")
-	if err != nil {
+	if err := h.writeFile(h.ConfigFile(), append(data, '\n'), 0o644); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
-	_, werr := tmp.Write(append(data, '\n'))
+	return nil
+}
+
+// writeFile writes data to path with mode through a temp file and a rename.
+func (h Home) writeFile(path string, data []byte, mode os.FileMode) error {
+	if err := h.Ensure(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(h.dir, "."+filepath.Base(path)+"-*.tmp")
+	if err != nil {
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return errors.Join(err, tmp.Close(), os.Remove(tmp.Name()))
+	}
+	_, werr := tmp.Write(data)
 	cerr := tmp.Close()
 	if err := errors.Join(werr, cerr); err != nil {
-		return errors.Join(fmt.Errorf("write config: %w", err), os.Remove(tmp.Name()))
+		return errors.Join(err, os.Remove(tmp.Name()))
 	}
-	if err := os.Rename(tmp.Name(), h.ConfigFile()); err != nil {
-		return errors.Join(fmt.Errorf("write config: %w", err), os.Remove(tmp.Name()))
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return errors.Join(err, os.Remove(tmp.Name()))
 	}
 	return nil
 }
@@ -192,4 +274,20 @@ func parseBool(v string) (bool, error) {
 		return false, fmt.Errorf("%w: give true or false", ErrBadValue)
 	}
 	return b, nil
+}
+
+func parsePort(v string) (int, error) {
+	p, err := strconv.Atoi(v)
+	if err != nil || p < 1 || p > 65535 {
+		return 0, fmt.Errorf("%w: give a port from 1 to 65535", ErrBadValue)
+	}
+	return p, nil
+}
+
+func parseIdle(v string) (string, error) {
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return "", fmt.Errorf("%w: give a duration, for example 30m or 8h, or 0", ErrBadValue)
+	}
+	return v, nil
 }

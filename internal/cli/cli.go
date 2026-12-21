@@ -26,6 +26,7 @@ type IO struct {
 // Local is a command that is not an op, for example `serve`.
 type Local struct {
 	Name, Summary, Usage string
+	Hidden               bool
 	Run                  func(ctx context.Context, args []string) error
 }
 
@@ -93,6 +94,9 @@ func (c *CLI) Commands() []string {
 		names = append(names, op.Name)
 	}
 	for _, l := range c.local {
+		if l.Hidden {
+			continue
+		}
 		names = append(names, l.Name)
 	}
 	slices.Sort(names)
@@ -201,9 +205,17 @@ func (c *CLI) runLocal(ctx context.Context, l Local, args []string) int {
 		return 0
 	default:
 		c.log.Debug("command failed", "command", l.Name, "err", err)
-		fmt.Fprintf(c.io.Err, "arbor: %v\n", err)
+		fmt.Fprintf(c.io.Err, "%s", errText(err))
 		return exitCode(err)
 	}
+}
+
+// errText gives the error line. An *ops.Problem prints its bare sentence with no prefix.
+func errText(err error) string {
+	if p, ok := err.(*ops.Problem); ok {
+		return p.Error() + "\n"
+	}
+	return fmt.Sprintf("arbor: %v\n", err)
 }
 
 func (c *CLI) runOp(ctx context.Context, op ops.Op, args []string) int {
@@ -258,7 +270,7 @@ func (c *CLI) fail(k *call, err error, out any) int {
 			fmt.Fprintf(c.io.Err, "arbor: %v\n", showErr)
 		}
 	}
-	fmt.Fprintf(c.io.Err, "arbor: %v\n", err)
+	fmt.Fprintf(c.io.Err, "%s", errText(err))
 	if errors.Is(err, ops.ErrConfirmRequired) {
 		fmt.Fprintln(c.io.Err, "Add --yes to confirm.")
 	}
@@ -399,7 +411,7 @@ func (k *call) add(a ops.Arg, v string) {
 	k.raw[a.Name] = append(list, v)
 }
 
-// resolve reads stdin for a text value "-" and makes worktree paths absolute.
+// resolve reads stdin for a text value "-", makes worktree paths absolute and makes path arguments absolute.
 func (k *call) resolve(stdin io.Reader) error {
 	for _, a := range k.op.Args {
 		switch {
@@ -412,6 +424,16 @@ func (k *call) resolve(stdin io.Reader) error {
 				return fmt.Errorf("read stdin for %s: %w", a.Name, err)
 			}
 			k.raw[a.Name] = string(data)
+		case a.Type == ops.TypePath:
+			if s, ok := k.raw[a.Name].(string); ok {
+				if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "/") {
+					abs, err := filepath.Abs(s)
+					if err != nil {
+						return fmt.Errorf("make %s absolute: %w", s, err)
+					}
+					k.raw[a.Name] = abs
+				}
+			}
 		case a.Type == ops.TypeWorktree:
 			if s, ok := k.raw[a.Name].(string); ok {
 				abs, err := absWorktree(s)

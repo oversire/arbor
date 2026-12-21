@@ -121,6 +121,38 @@ func TestOpsJSONSame(t *testing.T) {
 	}
 }
 
+func TestWorkspaceCLI(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	dir := filepath.Join(root, "a")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdio := cli.IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
+	if code := run(context.Background(), []string{"workspace", "add", dir}, getenv, stdio); code != 0 {
+		t.Fatalf("workspace add: exit %d, err %v", code, stdio.Err)
+	}
+	if code := run(context.Background(), []string{"workspace", "rm", filepath.Join(root, "other")}, getenv, stdio); code != 3 {
+		t.Errorf("workspace rm of another path: exit %d, want 3", code)
+	}
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"workspace", "ls", "--json"}, getenv, cli.IO{Out: &out, Err: io.Discard}); code != 0 {
+		t.Fatalf("workspace ls: exit %d", code)
+	}
+	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	req := httptest.NewRequest(http.MethodGet, "/v1/workspaces", nil)
+	req.Host = "127.0.0.1:7691"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != out.String() {
+		t.Errorf("API body differs from CLI output:\napi: %s\ncli: %s", rec.Body, &out)
+	}
+}
+
 func TestOpsGenTS(t *testing.T) {
 	a := testApp(t)
 	got := a.reg.TypeScript()

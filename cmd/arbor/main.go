@@ -45,20 +45,21 @@ type config struct {
 
 // app is the wired process: the registry and the services that the ops use.
 type app struct {
-	reg     *ops.Registry
-	hub     *events.Hub
-	home    home.Home
-	git     *git.Runner
-	scan    *scan.Service
-	files   *files.Service
-	lib     *polyglot.Lazy
-	maps    *codemap.Store
-	config  *home.ConfigCache
-	tailnet tailscale
-	cfg     config
-	getenv  func(string) string
-	browse  func(ctx context.Context, url string) error
-	log     *slog.Logger
+	reg        *ops.Registry
+	hub        *events.Hub
+	home       home.Home
+	workspaces *home.Workspaces
+	git        *git.Runner
+	scan       *scan.Service
+	files      *files.Service
+	lib        *polyglot.Lazy
+	maps       *codemap.Store
+	config     *home.ConfigCache
+	tailnet    tailscale
+	cfg        config
+	getenv     func(string) string
+	browse     func(ctx context.Context, url string) error
+	log        *slog.Logger
 }
 
 const (
@@ -168,6 +169,7 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		browse:  openBrowser,
 		log:     slog.Default().With("source", "arbor"),
 	}
+	a.workspaces = h.NewWorkspaces(time.Now)
 	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
 		a.reg.Add(op)
 	}
@@ -175,6 +177,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.EditOps(a.scan, a.files, a.home, a.config) {
+		a.reg.Add(op)
+	}
+	for _, op := range ops.WorkspaceOps(a.workspaces, getenv("HOME"), time.Now) {
 		a.reg.Add(op)
 	}
 	planner := clean.NewPlanner(a.scan, a.git, clean.NewGuard(a.git, time.Now), a.hub, time.Now)

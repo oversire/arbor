@@ -113,23 +113,23 @@ func TestConfigList(t *testing.T) {
 	}
 	code, out, _ := e.cli("", "config", "ls")
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	if code != 0 || len(lines) != 3 {
+	if code != 0 || len(lines) != 6 {
 		t.Fatalf("ls: exit %d:\n%s", code, out)
 	}
 	col := strings.Index(lines[0], "VALUE")
-	if !strings.HasPrefix(lines[0], "KEY ") || col < 0 || !strings.HasPrefix(lines[2], "serve_tailnet") || lines[2][col:col+5] != "false" {
+	if !strings.HasPrefix(lines[0], "KEY ") || col < 0 || !strings.HasPrefix(lines[4], "serve_tailnet") || lines[4][col:col+5] != "false" {
 		t.Errorf("ls text is not an aligned table:\n%s", out)
 	}
 	code, out, _ = e.cli("", "config", "ls", "--json")
 	var rows []ops.ConfigRow
-	if err := json.Unmarshal([]byte(out), &rows); code != 0 || err != nil || len(rows) != 2 {
+	if err := json.Unmarshal([]byte(out), &rows); code != 0 || err != nil || len(rows) != 5 {
 		t.Fatalf("ls --json: exit %d, %v: %s", code, err, out)
 	}
-	want := ops.ConfigRow{Key: "serve_tailnet", Value: "false", Default: "true", Description: rows[1].Description}
-	if rows[1] != want || rows[1].Description == "" || rows[0].Key != "edit_main" {
+	want := ops.ConfigRow{Key: "serve_tailnet", Value: "false", Default: "true", Description: rows[3].Description}
+	if rows[3] != want || rows[3].Description == "" || rows[0].Key != "edit_main" || rows[1].Key != "hub_idle" || rows[2].Key != "port" || rows[4].Key != "worker_idle" {
 		t.Errorf("rows = %+v", rows)
 	}
-	if code, out, _ := e.cli("", "config", "get"); code != 0 || !strings.Contains(out, "edit_main false\nserve_tailnet false\nfile ") {
+	if code, out, _ := e.cli("", "config", "get"); code != 0 || !strings.Contains(out, "edit_main false\nhub_idle 0\nport 7691\nserve_tailnet false\nworker_idle 30m\nfile ") {
 		t.Errorf("get text: %s", out)
 	}
 }

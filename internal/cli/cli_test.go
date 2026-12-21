@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -152,6 +153,83 @@ func TestCLILocal(t *testing.T) {
 	}
 }
 
+func TestCLIPathArg(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, arg, want string
+	}{
+		{"relative", "carromator", filepath.Join(cwd, "carromator")},
+		{"absolute", "/abs", "/abs"},
+		{"URL", "http://127.0.0.1:7691/~/x", "http://127.0.0.1:7691/~/x"},
+		{"line suffix", "a.go:12", filepath.Join(cwd, "a.go:12")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			c := New(testRegistry(t), nil, IO{Out: &out, Err: &bytes.Buffer{}})
+			if code := c.Run(context.Background(), []string{"path", "echo", tc.arg, "--json"}); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			var got struct{ Path string }
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Path != tc.want {
+				t.Errorf("path = %q, want %q", got.Path, tc.want)
+			}
+		})
+	}
+}
+
+func TestCLIProblem(t *testing.T) {
+	local := func() []Local {
+		return []Local{{Name: "problem local", Run: func(context.Context, []string) error {
+			return ops.Fail(ops.ErrNotFound, "x is not a workspace.")
+		}}}
+	}
+	tests := []struct {
+		name   string
+		args   []string
+		code   int
+		out    string
+		errOut string
+		notErr string
+	}{
+		{"op", []string{"problem", "op"}, 3, "", "x is not a workspace.\n", "arbor:"},
+		{"local", []string{"problem", "local"}, 3, "", "x is not a workspace.\n", "arbor:"},
+		{"plain", []string{"fail", "boom"}, 1, "", "arbor: it failed: boom", ""},
+		{"json", []string{"problem", "op", "--json"}, 3, `"code": "not_found"`, "", "arbor:"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			c := New(testRegistry(t), local(), IO{Out: &out, Err: &errOut})
+			if code := c.Run(context.Background(), tc.args); code != tc.code {
+				t.Errorf("exit = %d, want %d\nout: %s\nerr: %s", code, tc.code, &out, &errOut)
+			}
+			if tc.out != "" && !strings.Contains(out.String(), tc.out) {
+				t.Errorf("stdout misses %q: %s", tc.out, &out)
+			}
+			if tc.errOut != "" && !strings.Contains(errOut.String(), tc.errOut) {
+				t.Errorf("stderr misses %q: %s", tc.errOut, &errOut)
+			}
+			if tc.notErr != "" && strings.Contains(errOut.String()+out.String(), tc.notErr) {
+				t.Errorf("output has %q: out %s err %s", tc.notErr, &out, &errOut)
+			}
+		})
+	}
+	// The JSON envelope keeps the bare message too.
+	var out, errOut bytes.Buffer
+	c := New(testRegistry(t), local(), IO{Out: &out, Err: &errOut})
+	c.Run(context.Background(), []string{"problem", "op", "--json"})
+	if !strings.Contains(out.String(), `"message": "x is not a workspace."`) {
+		t.Errorf("json = %s", &out)
+	}
+}
+
 func TestCLIStreamStopsOnCancel(t *testing.T) {
 	reg := ops.NewRegistry()
 	reg.Add(ops.Op{Name: "wait", Kind: ops.Read, Method: "GET", Path: "/v1/wait", Run: func(context.Context, ops.Input) (any, error) {
@@ -211,6 +289,15 @@ func testRegistry(t *testing.T) *ops.Registry {
 	reg.Add(ops.Op{Name: "scan", Kind: ops.Read, Method: "GET", Path: "/v1/scan", Run: func(context.Context, ops.Input) (any, error) {
 		return exity{Failed: true}, nil
 	}})
+	reg.Add(ops.Op{Name: "path echo", Kind: ops.Read, Method: "GET", Path: "/v1/path", Args: []ops.Arg{
+		{Name: "path", Type: ops.TypePath, Required: true, Positional: true},
+	}, Run: func(_ context.Context, in ops.Input) (any, error) {
+		return map[string]string{"path": in.String("path")}, nil
+	}})
+	reg.Add(ops.Op{Name: "problem op", Kind: ops.Read, Method: "GET", Path: "/v1/problem",
+		Run: func(context.Context, ops.Input) (any, error) {
+			return nil, ops.Fail(ops.ErrNotFound, "x is not a workspace.")
+		}})
 	reg.Add(ops.Op{Name: "tick", Kind: ops.Read, Method: "GET", Path: "/v1/tick", Run: func(context.Context, ops.Input) (any, error) {
 		ch := make(chan any, 2)
 		ch <- map[string]int{"n": 1}

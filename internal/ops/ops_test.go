@@ -153,6 +153,25 @@ func TestKindAndTypeNames(t *testing.T) {
 	if TypeWorktreeList.String() != "worktree_list" || !TypeWorktreeList.IsList() {
 		t.Error("TypeWorktreeList is wrong")
 	}
+	if TypePath.String() != "path" || TypePath.IsList() {
+		t.Error("TypePath is wrong")
+	}
+	if ScopeHub.String() != "hub" || ScopeWorkspace.String() != "workspace" {
+		t.Errorf("scopes = %q, %q", ScopeHub, ScopeWorkspace)
+	}
+}
+
+func TestProblem(t *testing.T) {
+	t.Parallel()
+	err := Fail(ErrNotFound, "x")
+	if !errors.Is(err, ErrNotFound) || err.Error() != "x" || Code(err) != "not_found" {
+		t.Errorf("Fail = %v, code %q", err, Code(err))
+	}
+	inner := errors.New("boom")
+	wrapped := Fail(ErrNotFound, "%w", inner)
+	if !errors.Is(wrapped, inner) || wrapped.Error() != "boom" {
+		t.Errorf("wrapped = %v", wrapped)
+	}
 }
 
 func testOp() Op {
