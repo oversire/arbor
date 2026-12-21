@@ -24,6 +24,9 @@ type Branch struct {
 	CommittedAt time.Time `json:"committed_at"`
 }
 
+// BaseCheckout is the base rule: the branch of the main checkout of the repo.
+const BaseCheckout = "checkout"
+
 const (
 	branchFields = "%(refname)%00%(objectname)%00%(upstream:short)%00%(upstream:track,nobracket)%00" +
 		"%(worktreepath)%00%(committerdate:iso-strict)%00%(contents:subject)"
@@ -64,6 +67,37 @@ func (s *Service) Branches(ctx context.Context, repo string, remote bool) ([]Bra
 		out = append(out, lists[i]...)
 	}
 	return out, nil
+}
+
+// BaseFor gives the base ref for a repo with a base rule. rule "" gives the default base of the repo,
+// BaseCheckout gives the branch of its main checkout, and any other rule is a ref. The note explains a
+// fallback when the repo has no main checkout.
+func (snap *Snapshot) BaseFor(repo, rule string) (ref, note string) {
+	var r Repo
+	for _, item := range snap.Repos {
+		if item.ID == repo {
+			r = item
+			break
+		}
+	}
+	switch rule {
+	case "":
+		return r.Base, ""
+	case BaseCheckout:
+		for _, wt := range snap.Worktrees {
+			if wt.Repo != repo || !wt.Main || wt.Gone {
+				continue
+			}
+			if wt.Detached {
+				return wt.Head, ""
+			}
+			return wt.Branch, ""
+		}
+		ref = r.Base
+		return ref, fmt.Sprintf("%s has no main checkout. Arbor uses the base %s.", r.Name, ref)
+	default:
+		return rule, ""
+	}
 }
 
 // DefaultBase gives the base of a repo: origin/HEAD, then main, then master, else HEAD.

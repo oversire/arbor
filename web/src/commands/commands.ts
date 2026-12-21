@@ -1,4 +1,5 @@
 import type { Store } from '../state/store'
+import type { ExplorerModel } from '../views/explorerModel'
 import type { Command, Services } from '../workbench/registry'
 import { cleanCommands } from './clean'
 import { diffCommands } from './diffCommands'
@@ -77,6 +78,22 @@ export function rankCommands(query: string, list: Command[]): Command[] {
   return rank(query, list, (c) => c.title)
 }
 
+function changesFolder(explorer: ExplorerModel | undefined): string {
+  const key = explorer?.focused?.value
+  if (!key) return '.'
+  const node = explorer.nodeOf(key)
+  if (!node) return '.'
+  if (node.kind === 'group') return node.key.startsWith('g:') ? node.key.slice(2) : node.path || '.'
+  if (node.kind === 'worktree') return node.worktree || '.'
+  if (node.kind === 'dir') {
+    const parts: string[] = []
+    if (node.worktree) parts.push(node.worktree)
+    if (node.path) parts.push(node.path)
+    return parts.join('/') || '.'
+  }
+  return '.'
+}
+
 export function coreCommands(sv: Services): Command[] {
   const { store, explorer, palette } = sv
   const scope = (id: 'folder' | 'worktrees' | 'branches', title: string): Command => ({
@@ -111,6 +128,14 @@ export function coreCommands(sv: Services): Command[] {
       title: 'Rescan the start folder',
       op: 'worktree ls',
       run: () => explorer.refresh(true),
+    },
+    {
+      id: 'changes.open',
+      title: 'Show the changes of this folder',
+      op: 'changes',
+      run: (s) => {
+        s.open({ kind: 'changes', worktree: '', path: changesFolder(explorer), changes: { parts: [] } })
+      },
     },
     {
       id: 'view.side.toggle',

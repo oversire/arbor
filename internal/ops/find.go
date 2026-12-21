@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/home"
@@ -85,6 +86,7 @@ type target struct {
 	wt       scan.Worktree
 	checkout files.Checkout
 	base     string
+	snap     *scan.Snapshot
 }
 
 // FindOps gives the ops that find repos, worktrees and branches, and read trees, files, diffs and status.
@@ -141,6 +143,7 @@ func (f *finder) readOps() []Op {
 	worktree := Arg{Name: "worktree", Type: TypeWorktree, Positional: true, Required: true, Help: "worktree id or path"}
 	ref := Arg{Name: "ref", Type: TypeString, Help: "read this ref, not the working tree"}
 	base := Arg{Name: "base", Type: TypeString, Help: "base ref, default the base of the repo"}
+	diffBase := Arg{Name: "base", Type: TypeString, Help: "base ref, or checkout: the branch of the main checkout of the repo. Default the base of the repo"}
 	return []Op{
 		{
 			Name: "tree", Summary: "List one folder, with the change marks", Kind: Read, Method: http.MethodGet, Path: "/v1/tree",
@@ -171,7 +174,7 @@ func (f *finder) readOps() []Op {
 			Args: []Arg{
 				worktree,
 				{Name: "path", Type: TypeString, Help: "only this file or folder"},
-				base,
+				diffBase,
 				{Name: "mode", Type: TypeString, Default: files.ModeAll, Enum: []string{files.ModeAll, files.ModeCommits, files.ModeUncommitted, files.ModeCommit}, Help: "what to compare"},
 				{Name: "commit", Type: TypeString, Help: "the commit for the mode commit"},
 				{Name: "ref", Type: TypeString, Help: "compare the base with this ref, not the working tree (mode all)"},
@@ -202,7 +205,7 @@ func (f *finder) target(ctx context.Context, id, ref string) (target, error) {
 	if err != nil {
 		return target{}, findErr(err)
 	}
-	t := target{wt: wt, checkout: files.Checkout{Dir: wt.Path, Ref: ref, Main: wt.Main}}
+	t := target{wt: wt, checkout: files.Checkout{Dir: wt.Path, Ref: ref, Main: wt.Main}, snap: snap}
 	for _, r := range snap.Repos {
 		if r.ID == wt.Repo {
 			t.base = r.Base
@@ -306,6 +309,9 @@ func (f *finder) diff(ctx context.Context, in Input) (any, error) {
 		Base: in.String("base"), Mode: in.String("mode"), Commit: in.String("commit"), Path: in.String("path"),
 		Context: in.Int("context"), IgnoreWhitespace: in.Bool("ignore_whitespace"), Stat: in.Bool("stat"),
 	}
+	if q.Base == scan.BaseCheckout {
+		q.Base, _ = t.snap.BaseFor(t.wt.Repo, scan.BaseCheckout)
+	}
 	d, err := f.fs.Diff(ctx, t.checkout, q, t.base)
 	if err != nil {
 		return nil, findErr(err)
@@ -390,12 +396,12 @@ func worktreeList(snap *scan.Snapshot, repo string) (WorktreeList, error) {
 // findErr maps the errors of the find, file and code map services to the errors of ops.
 func findErr(err error) error {
 	switch {
-	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev), errors.Is(err, codemap.ErrNotFound):
+	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev), errors.Is(err, codemap.ErrNotFound), errors.Is(err, changes.ErrNotFound):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)
 	case errors.Is(err, files.ErrConflict):
 		return fmt.Errorf("%w: %w", ErrConflict, err)
 	case errors.Is(err, files.ErrBadPath), errors.Is(err, files.ErrBadQuery), errors.Is(err, files.ErrReadOnly),
-		errors.Is(err, codemap.ErrInvalid), errors.Is(err, home.ErrUnknownKey), errors.Is(err, home.ErrBadValue):
+		errors.Is(err, codemap.ErrInvalid), errors.Is(err, home.ErrUnknownKey), errors.Is(err, home.ErrBadValue), errors.Is(err, changes.ErrBadQuery):
 		return fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return err

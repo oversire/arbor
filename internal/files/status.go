@@ -21,6 +21,7 @@ type Status struct {
 	Ahead       int    `json:"ahead"`
 	Behind      int    `json:"behind"`
 	AheadOfBase int    `json:"ahead_of_base"`
+	BehindBase  int    `json:"behind_base"`
 	Staged      int    `json:"staged"`
 	Unstaged    int    `json:"unstaged"`
 	Untracked   int    `json:"untracked"`
@@ -48,11 +49,15 @@ func (s *Service) Status(ctx context.Context, c Checkout, want, fallback string)
 	if st.Base, err = s.Base(ctx, c, want, fallback); err != nil {
 		return st, err
 	}
-	count, err := s.git.Read(ctx, c.Dir, "rev-list", "--count", st.Base.MergeBase+"..HEAD")
+	count, err := s.git.Read(ctx, c.Dir, "rev-list", "--left-right", "--count", st.Base.Commit+"...HEAD")
 	if err != nil {
 		return st, fmt.Errorf("count commits of %s: %w", c.Dir, err)
 	}
-	st.AheadOfBase, _ = strconv.Atoi(strings.TrimSpace(string(count))) //nolint:errcheck // git prints a number
+	fields := strings.Fields(string(count))
+	if len(fields) == 2 {
+		st.BehindBase, _ = strconv.Atoi(fields[0])  //nolint:errcheck // git prints a number
+		st.AheadOfBase, _ = strconv.Atoi(fields[1]) //nolint:errcheck // git prints a number
+	}
 	changes, err := s.Changes(ctx, c, st.Base)
 	if err != nil {
 		return st, err
@@ -71,7 +76,7 @@ func (st Status) Text() string {
 	for _, c := range []struct {
 		n    int
 		what string
-	}{{st.AheadOfBase, "ahead of base"}, {st.Staged, "staged"}, {st.Unstaged, "unstaged"}, {st.Untracked, "untracked"}, {st.Conflicted, "conflicted"}} {
+	}{{st.AheadOfBase, "ahead of base"}, {st.BehindBase, "behind base"}, {st.Staged, "staged"}, {st.Unstaged, "unstaged"}, {st.Untracked, "untracked"}, {st.Conflicted, "conflicted"}} {
 		if c.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.what))
 		}

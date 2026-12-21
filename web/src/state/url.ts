@@ -1,28 +1,38 @@
 import { effect } from '@preact/signals'
-import type { DiffSpec, Scope, State, Store, Target } from './store'
+import type { ChangesSpec, DiffSpec, Scope, State, Store, Target } from './store'
 
 const SCOPES: readonly string[] = ['folder', 'worktrees', 'branches']
 const MODES: readonly string[] = ['all', 'commits', 'uncommitted', 'commit']
-const KNOWN = ['scope', 'wt', 'f', 'ref', 'kind', 'base', 'mode', 'layout']
-const KINDS: readonly string[] = ['diff', 'clean', 'flow', 'map', 'scan']
+const KNOWN = ['scope', 'wt', 'f', 'ref', 'kind', 'base', 'mode', 'layout', 'part', 'group', 'file']
+const KINDS: readonly string[] = ['changes', 'diff', 'clean', 'flow', 'map', 'scan']
 
 // Makes the link of the state. keep is the current query: its unknown keys stay.
+function addTarget(q: URLSearchParams, t: Target): void {
+  q.set('wt', t.worktree)
+  q.set('f', t.path)
+  if (t.ref) q.set('ref', t.ref)
+  q.set('kind', t.kind)
+  if (t.diff?.base) q.set('base', t.diff.base)
+  if (t.diff) {
+    q.set('mode', t.diff.mode)
+    q.set('layout', t.diff.layout)
+  }
+  if (t.changes) addChanges(q, t.changes)
+}
+
+function addChanges(q: URLSearchParams, c: ChangesSpec): void {
+  for (const part of c.parts) q.append('part', part)
+  if (c.base) q.set('base', c.base)
+  if (c.group) q.set('group', c.group)
+  if (c.file) q.set('file', c.file)
+}
+
 export function toUrl(s: State, keep = ''): string {
   const q = new URLSearchParams()
   q.set('scope', s.scope)
   const tab = s.tabs.find((t) => t.id === s.active)
   const t = tab?.target
-  if (t) {
-    q.set('wt', t.worktree)
-    q.set('f', t.path)
-    if (t.ref) q.set('ref', t.ref)
-    q.set('kind', t.kind)
-    if (t.diff?.base) q.set('base', t.diff.base)
-    if (t.diff) {
-      q.set('mode', t.diff.mode)
-      q.set('layout', t.diff.layout)
-    }
-  }
+  if (t) addTarget(q, t)
   for (const [k, v] of new URLSearchParams(keep)) if (!KNOWN.includes(k)) q.append(k, v)
   const line = s.cursor?.line ?? t?.line
   return `/?${q.toString()}${t && line !== undefined ? `#L${line}` : ''}`
@@ -46,6 +56,7 @@ export function fromUrl(search: string, hash: string): Partial<State> & { target
   if (line) target.line = Number(line)
   const diff = diffOf(q, target.kind)
   if (diff) target.diff = diff
+  if (target.kind === 'changes') target.changes = changesOf(q)
   out.target = target
   return out
 }
@@ -54,7 +65,19 @@ function kindOf(kind: string | null): string {
   return kind && KINDS.includes(kind) ? kind : 'code'
 }
 
+function changesOf(q: URLSearchParams): ChangesSpec {
+  const changes: ChangesSpec = { parts: q.getAll('part') }
+  const base = q.get('base')
+  const group = q.get('group')
+  const file = q.get('file')
+  if (base) changes.base = base
+  if (group === 'part' || group === 'repo') changes.group = group
+  if (file) changes.file = file
+  return changes
+}
+
 function diffOf(q: URLSearchParams, kind: string): DiffSpec | undefined {
+  if (kind === 'changes') return undefined
   const mode = q.get('mode')
   const layout = q.get('layout')
   const base = q.get('base')

@@ -5,6 +5,7 @@ import type { OpName } from '../api/ops.gen'
 import type { Catalog } from '../api/types'
 import type { ActiveEditor } from '../editors/activeEditor'
 import type { EditorExtension } from '../editors/extensions'
+import type { ChangesModel } from '../state/changes'
 import type { CleanModel } from '../state/clean'
 import type { EditModel } from '../state/edit'
 import type { Store, Target } from '../state/store'
@@ -119,6 +120,7 @@ export type Services = {
   scan: ScanModel
   edit: EditModel
   clean: CleanModel
+  changes: ChangesModel
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)

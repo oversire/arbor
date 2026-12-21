@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/git/gittest"
@@ -17,7 +18,7 @@ import (
 
 func TestFindOps(t *testing.T) {
 	t.Parallel()
-	byName := findOps(t)
+	byName, heads := findOpsAt(t)
 	tests := []struct {
 		name string
 		args map[string]any
@@ -41,7 +42,9 @@ func TestFindOps(t *testing.T) {
 		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"merge_base"`, `"hunks":[{`, `"stats"`, `"commits":[{`, `"status":"untracked"`, `"no_newline_old"`}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo", "mode": "commits", "context": 0}, []string{`"mode":"commits"`, `"path":"c.txt"`}},
 		{"diff", map[string]any{"worktree": ".wt/g1/solo", "stat": true, "ignore_whitespace": true, "base": "main"}, []string{`"files":[`}},
-		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"worktree":".wt/g1/solo"`, `"branch":"g1"`, `"ahead_of_base":1`, `"base":{"ref":"main"`}},
+		{"diff", map[string]any{"worktree": ".wt/d1/dev", "base": "checkout"}, []string{`"base":{"ref":"dev"`, `"mode":"all"`, `"status":"untracked"`, `"path":"u.txt"`}},
+		{"diff", map[string]any{"worktree": ".wt/x1/det", "base": "checkout"}, []string{`"base":{"ref":"` + heads.det + `"`, `"mode":"all"`}},
+		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"worktree":".wt/g1/solo"`, `"branch":"g1"`, `"ahead_of_base":1`, `"behind_base":0`, `"base":{"ref":"main"`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -216,19 +219,27 @@ func TestFindErr(t *testing.T) {
 	if err := findErr(other); !errors.Is(err, other) || errors.Is(err, ErrNotFound) {
 		t.Errorf("other error: %v", err)
 	}
-	for _, in := range []error{scan.ErrNotFound, git.ErrUnknownRev, files.ErrNotFound} {
+	for _, in := range []error{scan.ErrNotFound, git.ErrUnknownRev, files.ErrNotFound, changes.ErrNotFound} {
 		if err := findErr(in); !errors.Is(err, ErrNotFound) || !errors.Is(err, in) {
 			t.Errorf("findErr(%v) = %v", in, err)
 		}
 	}
-	for _, in := range []error{files.ErrBadPath, files.ErrBadQuery} {
+	for _, in := range []error{files.ErrBadPath, files.ErrBadQuery, changes.ErrBadQuery} {
 		if err := findErr(in); !errors.Is(err, ErrValidation) || !errors.Is(err, in) {
 			t.Errorf("findErr(%v) = %v", in, err)
 		}
 	}
 }
 
+type findHeads struct{ det string }
+
 func findOps(t *testing.T) map[string]Op {
+	t.Helper()
+	ops, _ := findOpsAt(t)
+	return ops
+}
+
+func findOpsAt(t *testing.T) (map[string]Op, findHeads) {
 	t.Helper()
 	real, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -255,11 +266,28 @@ func findOps(t *testing.T) map[string]Op {
 	g1.Git("add", "a.txt")
 	g1.Write("sub/b.txt", "b changed\n")
 	g1.Write("d.txt", "d\n")
+	dev := gittest.New(t, filepath.Join(root, "dev"))
+	dev.Write("a.txt", "a\n")
+	dev.Commit("first")
+	dev.Git("checkout", "-q", "-b", "dev")
+	dev.Write("dev.txt", "d\n")
+	dev.Commit("on dev")
+	devWT := dev.Worktree(filepath.Join(root, ".wt", "d1", "dev"), "d1")
+	devWT.Write("u.txt", "u\n")
+	det := gittest.New(t, filepath.Join(root, "det"))
+	det.Write("a.txt", "a\n")
+	det.Commit("first")
+	det.Git("checkout", "-q", "-b", "dev")
+	det.Write("dev.txt", "d\n")
+	det.Commit("on dev")
+	detHead := det.Git("rev-parse", "HEAD")
+	det.Git("checkout", "-q", "--detach")
+	det.Worktree(filepath.Join(root, ".wt", "x1", "det"), "x1")
 	g := gittest.Runner(t)
 	sc := scan.NewService(root, 4, g)
 	out := map[string]Op{}
 	for _, op := range FindOps(sc, files.NewService(g, files.DefaultLimits(), nil, nil)) {
 		out[op.Name] = op
 	}
-	return out
+	return out, findHeads{det: detHead}
 }

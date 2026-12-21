@@ -49,6 +49,7 @@ export type Status = {
   ahead: number
   behind: number
   ahead_of_base: number
+  behind_base: number
   staged: number
   unstaged: number
   untracked: number
@@ -175,6 +176,43 @@ export type Diff = {
   commits: Commit[]
 }
 
+export type ChangesRepo = {
+  worktree: string
+  repo: string
+  name: string
+  path: string
+  branch: string
+  head: string
+  detached: boolean
+  main: boolean
+  base: Base
+  note: string
+  ahead: number
+  behind: number
+  dirty: boolean
+  stats: { files: number; additions: number; deletions: number }
+  files: FileDiff[]
+  error: string
+}
+
+export type ChangesPart = {
+  id: string
+  name: string
+  key: string
+  path: string
+  group: boolean
+  stats: { files: number; additions: number; deletions: number }
+  repos: ChangesRepo[]
+}
+
+export type Changes = {
+  folder: string
+  base: string
+  parts: ChangesPart[]
+  missing: string[]
+  stats: { files: number; additions: number; deletions: number }
+}
+
 export type BranchList = { branches: Branch[] }
 
 export type RepoList = { root: string; root_kind: 'repo' | 'folder'; repos: Repo[] }
@@ -299,6 +337,7 @@ export interface OpOutputs {
   'clean plan': CleanPlan
   'worktree remove': Removal
   diff: Diff
+  changes: Changes
   status: Status & { worktree: string }
   'note ls': NoteBook
   'note add': { revision: string; note: Note }

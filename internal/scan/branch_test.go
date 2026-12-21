@@ -124,3 +124,39 @@ func TestDefaultBase(t *testing.T) {
 		})
 	}
 }
+
+func TestBaseFor(t *testing.T) {
+	t.Parallel()
+	snap := &Snapshot{
+		Repos: []Repo{
+			{ID: "cli", Name: "cli", Base: "main"},
+			{ID: "app", Name: "app", Base: "main"},
+			{ID: "gone", Name: "gone", Base: "main"},
+			{ID: "nom", Name: "nom", Base: "main"},
+		},
+		Worktrees: []Worktree{
+			{ID: "cli", Repo: "cli", Main: true, Branch: "dev", Head: "111"},
+			{ID: "app", Repo: "app", Main: true, Detached: true, Head: "222"},
+			{ID: "gone", Repo: "gone", Main: true, Branch: "gone", Gone: true},
+		},
+	}
+	tests := []struct {
+		name, repo, rule, wantRef, wantNote string
+	}{
+		{"default", "cli", "", "main", ""},
+		{"checkout", "cli", BaseCheckout, "dev", ""},
+		{"checkout detached", "app", BaseCheckout, "222", ""},
+		{"checkout gone", "gone", BaseCheckout, "main", "gone has no main checkout. Arbor uses the base main."},
+		{"checkout no main", "nom", BaseCheckout, "main", "nom has no main checkout. Arbor uses the base main."},
+		{"ref", "cli", "feature/x", "feature/x", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ref, note := snap.BaseFor(tc.repo, tc.rule)
+			if ref != tc.wantRef || note != tc.wantNote {
+				t.Errorf("BaseFor(%q, %q) = %q, %q; want %q, %q", tc.repo, tc.rule, ref, note, tc.wantRef, tc.wantNote)
+			}
+		})
+	}
+}

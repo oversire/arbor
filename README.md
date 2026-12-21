@@ -45,6 +45,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | Command | Route | Kind | Summary |
 | --- | --- | --- | --- |
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
+| `arbor changes` | `GET /v1/changes` | read | Show the changes of all worktrees in a folder |
 | `arbor clean plan` | `GET /v1/clean/plan` | read | List the worktrees that are safe to remove, as a dry run |
 | `arbor config get` | `GET /v1/config` | read | Show the settings of Arbor |
 | `arbor config ls` | `GET /v1/config/ls` | read | List the settings of Arbor with the defaults |
@@ -100,6 +101,8 @@ The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
 | `workspaces.json` | The workspace roots and their last use. |
 | `workspaces.json.lock` | The file lock of `workspaces.json`. |
 | `run/` | The sockets of the workers, one for each workspace. |
+
+The page address of a folder with changes uses `/-/changes`: `/<folder>/-/changes?part=.wt/oversire-12&part=.wt/oversire-13&base=checkout` shows the changes of the worktrees in those part folders. `part=` names one folder below the address folder. Give `part=` again for more parts. `base=checkout` uses the branch of the main checkout of each repo, as OverSire does. On a diff address, `/-/diff/<file>?base=checkout` compares the file against the same base.
 
 `--host` sets the listeners:
 

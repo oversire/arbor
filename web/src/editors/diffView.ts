@@ -143,7 +143,8 @@ export class DiffView {
   }
 
   goTo(line: number): void {
-    const view = this.main
+    const view =
+      this.ctx('new').target.side === 'old' && this.spec.layout === 'split' ? this.split?.a : this.main
     if (!view) return
     const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines))
     view.dispatch({

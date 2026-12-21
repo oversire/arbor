@@ -287,3 +287,16 @@ describe('neighbor', () => {
     expect(neighbor([], 'x', 1)).toBeUndefined()
   })
 })
+
+describe('changes commands', () => {
+  const storage = { getItem: () => null, setItem: () => undefined } as unknown as Storage
+  it('opens a changes target for the root with no focused node', async () => {
+    const store = createStore({ storage })
+    const explorer = { focused: signal<string | undefined>(undefined), nodeOf: () => undefined }
+    const list = coreCommands({ store, explorer } as unknown as Services)
+    const cmd = list.find((c) => c.id === 'changes.open')
+    expect(cmd?.op).toBe('changes')
+    await cmd?.run(store)
+    expect(store.activeTab.value?.target).toMatchObject({ kind: 'changes', worktree: '', path: '.' })
+  })
+})

@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { ApiClient } from './api/client'
 import { bindKeys, coreCommands } from './commands/commands'
 import { ActiveEditor } from './editors/activeEditor'
+import { changesKind } from './editors/ChangesEditor'
 import { cleanPlanKind } from './editors/CleanPlanEditor'
 import { codeKind } from './editors/CodeEditor'
 import { codeMapKind } from './editors/CodeMapEditor'
@@ -9,6 +10,7 @@ import { diffKind } from './editors/DiffEditor'
 import { flowMapKind } from './editors/FlowMapEditor'
 import { notesExtension } from './editors/notes'
 import { scanKind } from './editors/ScanEditor'
+import { ChangesModel } from './state/changes'
 import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
 import { createStore } from './state/store'
@@ -51,6 +53,7 @@ async function start(host: HTMLElement): Promise<void> {
   const scan = new ScanModel(api, store, map, explorer)
   const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
   const clean = new CleanModel({ api, store })
+  const changes = new ChangesModel(api, store, explorer)
   const services: Services = {
     api,
     store,
@@ -65,6 +68,7 @@ async function start(host: HTMLElement): Promise<void> {
     scan,
     edit,
     clean,
+    changes,
   }
 
   registry.addView({
@@ -96,6 +100,7 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditor(flowMapKind)
   registry.addEditor(codeMapKind)
   registry.addEditor(scanKind)
+  registry.addEditor(changesKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   applyUrl(store, window)
@@ -103,6 +108,7 @@ async function start(host: HTMLElement): Promise<void> {
   syncBrowserHistory(map, store, window)
   bindKeys(window, services)
   explorer.start()
+  changes.start()
   notes.start()
   map.start()
   marks.start()

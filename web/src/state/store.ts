@@ -9,13 +9,22 @@ export type DiffSpec = {
   commit?: string
   layout: 'unified' | 'split'
 }
+export type ChangesSpec = {
+  parts: string[]
+  base?: string
+  group?: 'part' | 'repo'
+  file?: string
+}
 export type Target = {
   kind: string
   worktree: string
   path: string
   ref?: string
   line?: number
+  endLine?: number
+  side?: 'old'
   diff?: DiffSpec
+  changes?: ChangesSpec
 }
 export type TabId = string
 export type Tab = { id: TabId; target: Target; title: string; preview: boolean }
@@ -51,7 +60,13 @@ export function tabId(t: Target): TabId {
 }
 
 // The titles of the page tabs: tabs with no file.
-const PAGE_TITLES: Record<string, string> = { clean: 'Clean up', flow: 'Flows', map: 'Calls', scan: 'Scan' }
+const PAGE_TITLES: Record<string, string> = {
+  changes: 'Changes',
+  clean: 'Clean up',
+  flow: 'Flows',
+  map: 'Calls',
+  scan: 'Scan',
+}
 
 // A file tab shows a file. The other tabs are pages: clean up, flow map, code map, scan.
 export function isFileTarget(t: Target | undefined): boolean {
@@ -143,19 +158,23 @@ export class Store {
     const tabs = this.tabs.peek()
     const have = tabs.find((x) => x.id === id)
     if (have) {
-      const target = t.line === undefined ? have.target : { ...have.target, line: t.line }
-      if (target !== have.target || (have.preview && !preview)) {
-        this.tabs.value = tabs.map((x) => (x.id === id ? { ...x, target, preview: x.preview && preview } : x))
-      }
-      this.activate(id)
+      this.reopen(tabs, have, t, preview)
       return
     }
     const title = PAGE_TITLES[t.kind] ?? baseName(t.path)
     const tab: Tab = { id, target: t, title, preview }
     const at = preview ? tabs.findIndex((x) => x.preview) : -1
-    if (at >= 0) this.tabs.value = tabs.map((x, i) => (i === at ? tab : x))
-    else this.tabs.value = [...tabs, tab]
+    this.tabs.value = at >= 0 ? tabs.map((x, i) => (i === at ? tab : x)) : [...tabs, tab]
     this.activate(id)
+  }
+
+  private reopen(tabs: Tab[], have: Tab, t: Target, preview: boolean): void {
+    const target = mergeTarget(have.target, t)
+    if (target !== have.target || (have.preview && !preview)) {
+      const previewNext = have.preview && preview
+      this.tabs.value = tabs.map((x) => (x.id === have.id ? { ...x, target, preview: previewNext } : x))
+    }
+    this.activate(have.id)
   }
 
   // Sets a check that runs before a tab closes. It gives false to keep the tab.
@@ -199,6 +218,13 @@ export class Store {
     this.active.value = id
     if (isFileTarget(tab.target)) this.lastFile.value = id
     this.cursor.value = lineCursor(tab)
+  }
+
+  // Changes the target of one tab in place. The tab keeps its id and its place.
+  retarget(id: TabId, patch: Partial<Target>): void {
+    const tabs = this.tabs.peek()
+    if (!tabs.some((t) => t.id === id)) return
+    this.tabs.value = tabs.map((t) => (t.id === id ? { ...t, target: { ...t.target, ...patch } } : t))
   }
 
   // Changes the diff settings of the active diff tab. The tab keeps its id.
@@ -255,6 +281,17 @@ export class Store {
     if (pin !== undefined) s.pin = pin
     return s
   }
+}
+
+function mergeTarget(have: Target, t: Target): Target {
+  if (t.kind === 'changes' && have.kind === 'changes') {
+    const target: Target = { ...have, path: t.path }
+    if (t.line !== undefined) target.line = t.line
+    if (t.changes !== undefined) target.changes = t.changes
+    if (t.side !== undefined) target.side = t.side
+    return target
+  }
+  return t.line === undefined ? have : { ...have, line: t.line }
 }
 
 function lineCursor(tab: Tab | undefined): Cursor | undefined {

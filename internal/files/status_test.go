@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/oversire/arbor/internal/git"
@@ -144,5 +145,31 @@ func TestSourceSignature(t *testing.T) {
 	}
 	if _, err := src.Signature(ctx, "unknown"); err == nil {
 		t.Error("unknown worktree gives no error")
+	}
+}
+
+func TestStatusBehindBase(t *testing.T) {
+	t.Parallel()
+	svc, repo := newRepo(t, DefaultLimits())
+	repo.Write("a.txt", "a\n")
+	repo.Commit("base")
+	repo.Git("checkout", "-q", "-b", "feat")
+	repo.Write("feat.txt", "f\n")
+	repo.Commit("feat")
+	repo.Git("checkout", "-q", "main")
+	repo.Write("m1.txt", "1\n")
+	repo.Commit("m1")
+	repo.Write("m2.txt", "2\n")
+	repo.Commit("m2")
+	repo.Git("checkout", "-q", "feat")
+	st, err := svc.Status(context.Background(), Checkout{Dir: repo.Dir}, "main", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.BehindBase != 2 || st.AheadOfBase != 1 {
+		t.Errorf("behind %d ahead %d, want 2 and 1", st.BehindBase, st.AheadOfBase)
+	}
+	if text := st.Text(); !strings.Contains(text, "2 behind base") || !strings.Contains(text, "1 ahead of base") {
+		t.Errorf("text = %q", text)
 	}
 }

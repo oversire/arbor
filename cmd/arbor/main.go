@@ -21,6 +21,7 @@ import (
 	"github.com/oversire/arbor/codemap/script"
 	"github.com/oversire/arbor/codemap/sqlfront"
 	"github.com/oversire/arbor/internal/accept"
+	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
@@ -174,6 +175,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.FindOps(a.scan, a.files) {
+		a.reg.Add(op)
+	}
+	changesSvc := changes.NewService(a.scan, a.files, a.git, cfg.depth)
+	for _, op := range ops.ChangesOps(changesSvc) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.EditOps(a.scan, a.files, a.home, a.config) {

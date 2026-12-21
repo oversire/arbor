@@ -25,6 +25,7 @@ import (
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/git/gittest"
+	"github.com/oversire/arbor/internal/ops"
 	"github.com/oversire/arbor/internal/tailnet"
 )
 
@@ -591,6 +592,95 @@ func TestScanHTTP200(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"failed": true`) {
 		t.Errorf("status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestChangesCLI(t *testing.T) {
+	t.Parallel()
+	root, getenv := testEnv(t)
+	cliRepo := gittest.New(t, filepath.Join(root, "cli"))
+	cliRepo.Write("a.txt", "a\n")
+	cliRepo.Commit("first")
+	t1 := cliRepo.Worktree(filepath.Join(root, ".wt", "t1", "cli"), "t1")
+	t1.Write("c.txt", "c\n")
+	t1.Commit("add c")
+	cliRepo.Worktree(filepath.Join(root, ".wt", "t2", "cli"), "t2")
+	app := gittest.New(t, filepath.Join(root, "app"))
+	app.Write("a.txt", "a\n")
+	app.Commit("first")
+	app.Git("checkout", "-q", "-b", "dev")
+	app.Write("dev.txt", "d\n")
+	app.Commit("on dev")
+	app.Worktree(filepath.Join(root, ".wt", "t1", "app"), "t1app")
+
+	ctx := context.Background()
+	var out, errOut bytes.Buffer
+	args := []string{"--root", root, "changes", root, "--part", ".wt/t1", "--part", ".wt/t2", "--base", "checkout", "--json"}
+	if code := run(ctx, args, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("exit %d, err %q", code, &errOut)
+	}
+	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.close)
+	op, ok := a.reg.Lookup("changes")
+	if !ok {
+		t.Fatal("the changes op is missing")
+	}
+	in, err := op.Input(map[string]any{"path": root, "part": []string{".wt/t1", ".wt/t2"}, "base": "checkout"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := op.Run(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := ops.Encode(&want, res); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want.String() {
+		t.Errorf("CLI JSON differs from the op:\ncli: %s\nop: %s", &out, &want)
+	}
+
+	// A relative PATH becomes absolute.
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(cwd, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run(ctx, []string{"--root", root, "changes", rel, "--part", ".wt/t1", "--base", "checkout", "--json"}, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("relative path: exit %d, err %q", code, &errOut)
+	}
+	var got struct{ Folder string }
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Folder != root {
+		t.Errorf("folder = %q, want %q", got.Folder, root)
+	}
+
+	// A diff with base checkout uses the branch of the main checkout.
+	out.Reset()
+	errOut.Reset()
+	wtPath := filepath.Join(root, ".wt", "t1", "app")
+	if code := run(ctx, []string{"--root", root, "diff", wtPath, "--base", "checkout", "--json"}, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("diff: exit %d, err %q", code, &errOut)
+	}
+	var diff struct {
+		Base struct{ Ref string }
+	}
+	if err := json.Unmarshal(out.Bytes(), &diff); err != nil {
+		t.Fatal(err)
+	}
+	if diff.Base.Ref != "dev" {
+		t.Errorf("diff base = %q, want dev", diff.Base.Ref)
 	}
 }
 

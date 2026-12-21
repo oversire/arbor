@@ -2,6 +2,7 @@
 
 export const OPS = [
   { name: 'branch ls', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/branches', args: [{ name: 'repo', type: 'worktree', required: false, positional: true }, { name: 'remote', type: 'bool', required: false, positional: false }] },
+  { name: 'changes', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/changes', args: [{ name: 'path', type: 'path', required: false, positional: true }, { name: 'part', type: 'list', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'clean plan', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/clean/plan', args: [{ name: 'repo', type: 'string', required: false, positional: false }, { name: 'idle_days', type: 'int', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'config get', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/config', args: [] },
   { name: 'config ls', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/config/ls', args: [] },
@@ -40,6 +41,7 @@ export type OpName = (typeof OPS)[number]['name']
 
 export interface OpInputs {
   'branch ls': { repo?: string; remote?: boolean }
+  'changes': { path?: string; part?: string[]; base?: string }
   'clean plan': { repo?: string; idle_days?: number; base?: string }
   'config get': Record<string, never>
   'config ls': Record<string, never>
