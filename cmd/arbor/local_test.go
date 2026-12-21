@@ -130,7 +130,7 @@ func TestOpenAddress(t *testing.T) {
 	if code != 0 || out != "Opens "+lineURL+"\n" || len(opened) != 1 || opened[0] != lineURL {
 		t.Errorf("open: exit %d, out %q, err %q, opened %v", code, out, errOut, opened)
 	}
-	roots, err := a.workspaces.Roots(context.Background())
+	roots, err := a.p.Workspaces().Roots(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestLocalCommandHelp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			io := cli.IO{Out: &out, Err: &errOut}
-			code := cli.New(a.reg, a.local(io), io).Run(context.Background(), []string{tc.name, "--help"})
+			code := cli.New(a.p.Registry(), a.local(io), io).Run(context.Background(), []string{tc.name, "--help"})
 			if code != 0 || out.String() != tc.want || errOut.Len() != 0 {
 				t.Errorf("exit %d\ngot:\n%s\nwant:\n%s\nerr: %s", code, &out, tc.want, &errOut)
 			}
@@ -193,7 +193,7 @@ func TestOpenStartsHub(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	port := freePort(t)
-	if _, err := a.config.Set("port", strconv.Itoa(port)); err != nil {
+	if _, err := a.p.Config().Set("port", strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
 	repo := gittest.New(t, filepath.Join(root, "proj"))
@@ -237,7 +237,7 @@ func TestStaleServerJSON(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	port := freePort(t)
-	if _, err := a.config.Set("port", strconv.Itoa(port)); err != nil {
+	if _, err := a.p.Config().Set("port", strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
 	h, err := home.New(getenv)
@@ -536,7 +536,7 @@ func TestOpenJSON(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	port := freePort(t)
-	if _, err := a.config.Set("port", strconv.Itoa(port)); err != nil {
+	if _, err := a.p.Config().Set("port", strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
 	repo := gittest.New(t, filepath.Join(root, "proj"))
@@ -550,7 +550,7 @@ func TestOpenJSON(t *testing.T) {
 	file := filepath.Join(repo.Dir, "a.go") + ":3"
 	var out, errOut bytes.Buffer
 	io := cli.IO{Out: &out, Err: &errOut}
-	code := cli.New(a.reg, a.local(io), io).Run(context.Background(), []string{"open", "--json", file})
+	code := cli.New(a.p.Registry(), a.local(io), io).Run(context.Background(), []string{"open", "--json", file})
 	if code != 0 {
 		t.Fatalf("open --json exit %d: %s", code, &errOut)
 	}
@@ -571,7 +571,7 @@ func TestOpenUnknownRev(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	port := freePort(t)
-	if _, err := a.config.Set("port", strconv.Itoa(port)); err != nil {
+	if _, err := a.p.Config().Set("port", strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
 	repo := gittest.New(t, filepath.Join(root, "proj"))
@@ -592,7 +592,7 @@ func TestOpenBadFlags(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	port := freePort(t)
-	if _, err := a.config.Set("port", strconv.Itoa(port)); err != nil {
+	if _, err := a.p.Config().Set("port", strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
 	repo := gittest.New(t, filepath.Join(root, "proj"))
@@ -620,6 +620,70 @@ func TestOpenBadFlags(t *testing.T) {
 	}
 }
 
+func TestEnsureHubOwnerLine(t *testing.T) {
+	root, getenv := testEnv(t)
+	h, err := home.New(getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := gittest.New(t, filepath.Join(root, "proj"))
+	repo.Write("a.go", "package a\n")
+	repo.Commit("first")
+	if _, err := h.NewWorkspaces(nil).Add(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := h.LockServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			t.Log(err)
+		}
+	}()
+	if err := lock.SetPID(os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/health":
+			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "hub", "version": "0.3.0"}) //nolint:errcheck // test response
+		case "/v1/workspaces/add":
+			_ = json.NewEncoder(w).Encode(map[string]any{"root": root, "added": false, "taken_in": []string{}}) //nolint:errcheck // test response
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := home.ServerInfo{PID: os.Getpid(), Port: port, Version: "0.3.0", Owner: "oversire", Token: "tok", URLs: []string{srv.URL}}
+	if err := h.WriteServerInfo(info); err != nil {
+		t.Fatal(err)
+	}
+	old := version
+	version = "0.3.1"
+	t.Cleanup(func() { version = old })
+	a := testAppFor(t, root, getenv)
+	out, errOut, code := openRun(a, "--print", filepath.Join(repo.Dir, "a.go"))
+	if code != 0 || !strings.HasPrefix(strings.TrimSpace(out), srv.URL+"/") {
+		t.Fatalf("exit %d, out %q, err %q", code, out, errOut)
+	}
+	want := "The hub of oversire runs 0.3.0. This CLI is 0.3.1.\n"
+	if errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+	if strings.Contains(errOut, "arbor server restart") {
+		t.Errorf("stderr gives restart advice for the hub of another owner: %q", errOut)
+	}
+}
+
 func runTestLock() {
 	h, err := home.New(os.Getenv)
 	if err != nil {
@@ -644,7 +708,7 @@ func runTestLock() {
 func openRun(a *app, args ...string) (string, string, int) {
 	var out, errOut bytes.Buffer
 	io := cli.IO{Out: &out, Err: &errOut}
-	code := cli.New(a.reg, a.local(io), io).Run(context.Background(), append([]string{"open"}, args...))
+	code := cli.New(a.p.Registry(), a.local(io), io).Run(context.Background(), append([]string{"open"}, args...))
 	return out.String(), errOut.String(), code
 }
 

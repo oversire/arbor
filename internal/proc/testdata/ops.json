@@ -1,0 +1,1252 @@
+{
+  "version": "dev",
+  "root": "/tmp/arbor-ops",
+  "ops": [
+    {
+      "name": "branch ls",
+      "summary": "List the branches of a repo",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/branches",
+      "usage": "arbor branch ls [REPO] [--remote]",
+      "args": [
+        {
+          "name": "repo",
+          "type": "worktree",
+          "required": false,
+          "positional": true,
+          "help": "repo id or one of its worktrees, default all repos"
+        },
+        {
+          "name": "remote",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "add the remote branches"
+        }
+      ]
+    },
+    {
+      "name": "changes",
+      "summary": "Show the changes of all worktrees in a folder",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/changes",
+      "usage": "arbor changes [PATH] [--part PART]... [--base BASE]",
+      "args": [
+        {
+          "name": "path",
+          "type": "path",
+          "required": false,
+          "positional": true,
+          "help": "folder, default the root folder"
+        },
+        {
+          "name": "part",
+          "type": "list",
+          "required": false,
+          "positional": false,
+          "help": "only the worktrees in this folder below PATH. Give it again for more parts"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "checkout (the branch of the main checkout of each repo) or a ref. Default: the base of each repo"
+        }
+      ]
+    },
+    {
+      "name": "clean plan",
+      "summary": "List the worktrees that are safe to remove, as a dry run",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/clean/plan",
+      "usage": "arbor clean plan [--repo REPO] [--idle-days IDLE_DAYS] [--base BASE]",
+      "args": [
+        {
+          "name": "repo",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "only the worktrees of this repo id"
+        },
+        {
+          "name": "idle_days",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "days with no change before a worktree is idle",
+          "default": "14"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of each repo"
+        }
+      ]
+    },
+    {
+      "name": "commit show",
+      "summary": "Show one commit: the header and the changed files",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/commit",
+      "usage": "arbor commit show WORKTREE REV [--path PATH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "rev",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "commit, branch or tag"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "only this file or folder"
+        }
+      ]
+    },
+    {
+      "name": "config get",
+      "summary": "Show the settings of Arbor",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/config",
+      "usage": "arbor config get",
+      "args": []
+    },
+    {
+      "name": "config ls",
+      "summary": "List the settings of Arbor with the defaults",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/config/ls",
+      "usage": "arbor config ls",
+      "args": []
+    },
+    {
+      "name": "config set",
+      "summary": "Change one setting of Arbor",
+      "kind": "write",
+      "scope": "hub",
+      "method": "POST",
+      "path": "/v1/config/set",
+      "usage": "arbor config set KEY VALUE",
+      "args": [
+        {
+          "name": "key",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "setting name",
+          "enum": [
+            "edit_main",
+            "hub_idle",
+            "port",
+            "serve_tailnet",
+            "worker_idle"
+          ]
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "the new value"
+        }
+      ]
+    },
+    {
+      "name": "diff",
+      "summary": "Show the diff of a worktree against its base",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/diff",
+      "usage": "arbor diff WORKTREE [--path PATH] [--base BASE] [--mode MODE] [--commit COMMIT] [--ref REF] [--context CONTEXT] [--ignore-whitespace] [--stat]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "only this file or folder"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, or checkout: the branch of the main checkout of the repo. Default the base of the repo"
+        },
+        {
+          "name": "mode",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "what to compare",
+          "default": "all",
+          "enum": [
+            "all",
+            "commits",
+            "uncommitted",
+            "commit"
+          ]
+        },
+        {
+          "name": "commit",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "the commit for the mode commit"
+        },
+        {
+          "name": "ref",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "compare the base with this ref, not the working tree (mode all)"
+        },
+        {
+          "name": "context",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "context lines around a change",
+          "default": "3"
+        },
+        {
+          "name": "ignore_whitespace",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "ignore changes of white space"
+        },
+        {
+          "name": "stat",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "give the files and the counts, no hunks"
+        }
+      ]
+    },
+    {
+      "name": "events watch",
+      "summary": "Stream change events",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/events",
+      "usage": "arbor events watch [--worktree WORKTREE]...",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree_list",
+          "required": false,
+          "positional": false,
+          "help": "worktree ids to watch"
+        }
+      ]
+    },
+    {
+      "name": "file ls",
+      "summary": "List the files of a worktree",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/files",
+      "usage": "arbor file ls WORKTREE [--ref REF]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "ref",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "read this ref, not the working tree"
+        }
+      ]
+    },
+    {
+      "name": "file read",
+      "summary": "Read one file of a worktree or the root folder",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/file",
+      "usage": "arbor file read [WORKTREE] PATH [--ref REF]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": false,
+          "positional": true,
+          "help": "worktree id or path, default the root folder"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "file path below the worktree or the root folder"
+        },
+        {
+          "name": "ref",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "read this ref, not the working tree"
+        }
+      ]
+    },
+    {
+      "name": "file write",
+      "summary": "Replace the text of a file, if it did not change since you read it",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/file/write",
+      "usage": "arbor file write WORKTREE PATH --if-match IF_MATCH --content CONTENT",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "file path below the worktree"
+        },
+        {
+          "name": "if_match",
+          "type": "string",
+          "required": true,
+          "positional": false,
+          "help": "the revision that you read, a different one gives a conflict"
+        },
+        {
+          "name": "content",
+          "type": "text",
+          "required": true,
+          "positional": false,
+          "help": "the new text, or - to read stdin"
+        }
+      ]
+    },
+    {
+      "name": "map impact",
+      "summary": "Show the symbols, files and sections that the changes touch",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/map/impact",
+      "usage": "arbor map impact WORKTREE [--base BASE]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        }
+      ]
+    },
+    {
+      "name": "map index",
+      "summary": "Build the code map index of a worktree or a commit",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/map/index",
+      "usage": "arbor map index WORKTREE [--base BASE] [--commit COMMIT] [--force]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        },
+        {
+          "name": "commit",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "index this commit and write its file, not the worktree"
+        },
+        {
+          "name": "force",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "build the index file again, also when it exists"
+        }
+      ]
+    },
+    {
+      "name": "map marks",
+      "summary": "Show the marks of costly code: I/O, loops, waits, concurrency and CPU",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/map/marks",
+      "usage": "arbor map marks WORKTREE [--base BASE] [--section SECTION] [--file FILE]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        },
+        {
+          "name": "section",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "section id, default the root"
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "file path: the marks of its functions"
+        }
+      ]
+    },
+    {
+      "name": "map outline",
+      "summary": "Show the call tree of a symbol, a file, a section or the entry points, with the cost of each call",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/map/outline",
+      "usage": "arbor map outline WORKTREE [--base BASE] [--symbol SYMBOL] [--file FILE] [--section SECTION] [--entries ENTRIES] [--depth DEPTH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "symbol id, for example events#Retention.Run"
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "file path: the entry functions of the file"
+        },
+        {
+          "name": "section",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "section id: the entry functions of the section"
+        },
+        {
+          "name": "entries",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "section id: the entry points (routes, main, pages, exposures) in it; . is all"
+        },
+        {
+          "name": "depth",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "levels of the tree, 1 to 6",
+          "default": "2"
+        }
+      ]
+    },
+    {
+      "name": "map show",
+      "summary": "Show the sections of a worktree with the change counts",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/map",
+      "usage": "arbor map show WORKTREE [--base BASE] [--file FILE]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        },
+        {
+          "name": "file",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "add the symbols of this file"
+        }
+      ]
+    },
+    {
+      "name": "note add",
+      "summary": "Add a review note",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/notes/add",
+      "usage": "arbor note add WORKTREE --text TEXT [--kind KIND] [--target TARGET] [--path PATH] [--line LINE] [--end-line END_LINE] [--side SIDE] [--symbol SYMBOL] [--if-match IF_MATCH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "required": true,
+          "positional": false,
+          "help": "the note, or - to read stdin"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "how much the note matters",
+          "default": "should",
+          "enum": [
+            "must",
+            "should",
+            "question",
+            "nit"
+          ]
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "what the note is about, default line with a path and a line, file with a path only, else change",
+          "enum": [
+            "line",
+            "file",
+            "symbol",
+            "change"
+          ]
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "file path below the worktree"
+        },
+        {
+          "name": "line",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "first line"
+        },
+        {
+          "name": "end_line",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "last line, default the first line"
+        },
+        {
+          "name": "side",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "new is the file on disk, old is the file at the merge base",
+          "default": "new",
+          "enum": [
+            "new",
+            "old"
+          ]
+        },
+        {
+          "name": "symbol",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "symbol id of a function"
+        },
+        {
+          "name": "if_match",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "the revision that you read, a different one gives a conflict"
+        }
+      ]
+    },
+    {
+      "name": "note close",
+      "summary": "Close the review round and archive its notes",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/notes/close",
+      "usage": "arbor note close WORKTREE [--if-match IF_MATCH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "if_match",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "the revision that you read, a different one gives a conflict"
+        }
+      ]
+    },
+    {
+      "name": "note edit",
+      "summary": "Change the kind or the text of a note",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/notes/edit",
+      "usage": "arbor note edit WORKTREE ID [--text TEXT] [--kind KIND] [--if-match IF_MATCH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "note id"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "required": false,
+          "positional": false,
+          "help": "the note, or - to read stdin"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "how much the note matters",
+          "enum": [
+            "must",
+            "should",
+            "question",
+            "nit"
+          ]
+        },
+        {
+          "name": "if_match",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "the revision that you read, a different one gives a conflict"
+        }
+      ]
+    },
+    {
+      "name": "note ls",
+      "summary": "List the review notes of a worktree",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/notes",
+      "usage": "arbor note ls WORKTREE [--archived]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "archived",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "add the closed rounds"
+        }
+      ]
+    },
+    {
+      "name": "note rm",
+      "summary": "Remove a note",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/notes/rm",
+      "usage": "arbor note rm WORKTREE ID [--if-match IF_MATCH]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "required": true,
+          "positional": true,
+          "help": "note id"
+        },
+        {
+          "name": "if_match",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "the revision that you read, a different one gives a conflict"
+        }
+      ]
+    },
+    {
+      "name": "ops",
+      "summary": "List all operations",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/ops",
+      "usage": "arbor ops",
+      "args": []
+    },
+    {
+      "name": "prompt",
+      "summary": "Make the prompt for an agent from the notes",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/prompt",
+      "usage": "arbor prompt WORKTREE [--scope SCOPE] [--kind KIND]...",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "one worktree, or all worktrees of its group",
+          "default": "worktree",
+          "enum": [
+            "worktree",
+            "group"
+          ]
+        },
+        {
+          "name": "kind",
+          "type": "list",
+          "required": false,
+          "positional": false,
+          "help": "only notes of this kind",
+          "enum": [
+            "must",
+            "should",
+            "question",
+            "nit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "repo ls",
+      "summary": "List the repos under the root",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/repos",
+      "usage": "arbor repo ls [--fresh]",
+      "args": [
+        {
+          "name": "fresh",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "scan again, do not use the cache"
+        }
+      ]
+    },
+    {
+      "name": "resolve",
+      "summary": "Tell the workspace, worktree, file and line of an address or a path",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/resolve",
+      "usage": "arbor resolve TARGET",
+      "args": [
+        {
+          "name": "target",
+          "type": "path",
+          "required": true,
+          "positional": true,
+          "help": "an address, a /~/ path, or a local path with :LINE"
+        }
+      ]
+    },
+    {
+      "name": "scan",
+      "summary": "Scan a worktree for risky cost: database, disk, network and CPU",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/scan",
+      "usage": "arbor scan WORKTREE [--base BASE] [--format FORMAT] [--fail-on FAIL_ON] [--kinds KINDS]... [--limit LIMIT] [--accepted]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref; with a base the scan gives only the changes"
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "text form of the output",
+          "default": "text",
+          "enum": [
+            "text",
+            "json",
+            "md"
+          ]
+        },
+        {
+          "name": "fail_on",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "exit 5 when a finding is at this risk or above",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        {
+          "name": "kinds",
+          "type": "list",
+          "required": false,
+          "positional": false,
+          "help": "keep only the findings of these mark kinds",
+          "enum": [
+            "sql",
+            "file",
+            "out",
+            "exe",
+            "loop",
+            "conc",
+            "wait",
+            "cpu",
+            "join",
+            "scan",
+            "star",
+            "sort",
+            "mat"
+          ]
+        },
+        {
+          "name": "limit",
+          "type": "int",
+          "required": false,
+          "positional": false,
+          "help": "most findings to show, 0 is all"
+        },
+        {
+          "name": "accepted",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "also show the accepted findings"
+        }
+      ]
+    },
+    {
+      "name": "scan accept",
+      "summary": "Accept scan findings until their code changes",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/scan/accept",
+      "usage": "arbor scan accept WORKTREE ID... [--base BASE] [--note NOTE]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "id",
+          "type": "list",
+          "required": true,
+          "positional": true,
+          "help": "finding ids"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref; with a base the scan gives only the changes"
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "required": false,
+          "positional": false,
+          "help": "the reason; - reads stdin"
+        }
+      ]
+    },
+    {
+      "name": "scan reopen",
+      "summary": "Show accepted scan findings again",
+      "kind": "write",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/scan/reopen",
+      "usage": "arbor scan reopen WORKTREE ID...",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "id",
+          "type": "list",
+          "required": true,
+          "positional": true,
+          "help": "finding ids"
+        }
+      ]
+    },
+    {
+      "name": "server status",
+      "summary": "Show the hub, its listeners and the worker of each workspace",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/server",
+      "usage": "arbor server status",
+      "args": []
+    },
+    {
+      "name": "server stop",
+      "summary": "Stop the hub and its workers",
+      "kind": "write",
+      "scope": "hub",
+      "method": "POST",
+      "path": "/v1/server/stop",
+      "usage": "arbor server stop",
+      "args": []
+    },
+    {
+      "name": "status",
+      "summary": "Show the branch, the counts and the base of a worktree",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/status",
+      "usage": "arbor status WORKTREE [--base BASE]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": true,
+          "positional": true,
+          "help": "worktree id or path"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        }
+      ]
+    },
+    {
+      "name": "tree",
+      "summary": "List one folder, with the change marks",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/tree",
+      "usage": "arbor tree [WORKTREE] [--path PATH] [--ref REF] [--base BASE] [--changed-only]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree",
+          "required": false,
+          "positional": true,
+          "help": "worktree id or path, default the root folder"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "folder below the worktree, default the top"
+        },
+        {
+          "name": "ref",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "read this ref, not the working tree"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of the repo"
+        },
+        {
+          "name": "changed_only",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "keep only the changed entries"
+        }
+      ]
+    },
+    {
+      "name": "workspace add",
+      "summary": "Add a folder as a workspace of the hub",
+      "kind": "write",
+      "scope": "hub",
+      "method": "POST",
+      "path": "/v1/workspaces/add",
+      "usage": "arbor workspace add PATH",
+      "args": [
+        {
+          "name": "path",
+          "type": "path",
+          "required": true,
+          "positional": true,
+          "help": "folder to add"
+        }
+      ]
+    },
+    {
+      "name": "workspace ls",
+      "summary": "List the workspaces and the state of their workers",
+      "kind": "read",
+      "scope": "hub",
+      "method": "GET",
+      "path": "/v1/workspaces",
+      "usage": "arbor workspace ls",
+      "args": []
+    },
+    {
+      "name": "workspace rm",
+      "summary": "Remove a workspace from the list. No file changes",
+      "kind": "write",
+      "scope": "hub",
+      "method": "POST",
+      "path": "/v1/workspaces/remove",
+      "usage": "arbor workspace rm PATH",
+      "args": [
+        {
+          "name": "path",
+          "type": "path",
+          "required": true,
+          "positional": true,
+          "help": "workspace root to remove"
+        }
+      ]
+    },
+    {
+      "name": "worktree ls",
+      "summary": "List the worktrees and groups under the root",
+      "kind": "read",
+      "scope": "workspace",
+      "method": "GET",
+      "path": "/v1/worktrees",
+      "usage": "arbor worktree ls [--fresh] [--status] [--repo REPO]",
+      "args": [
+        {
+          "name": "fresh",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "scan again, do not use the cache"
+        },
+        {
+          "name": "status",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "add the status of each worktree"
+        },
+        {
+          "name": "repo",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "only the worktrees of this repo id"
+        }
+      ]
+    },
+    {
+      "name": "worktree remove",
+      "summary": "Remove worktrees with git worktree remove, and delete their merged branches",
+      "kind": "destroy",
+      "scope": "workspace",
+      "method": "POST",
+      "path": "/v1/worktrees/remove",
+      "usage": "arbor worktree remove WORKTREE... [--force] [--keep-branch] [--base BASE] [--yes]",
+      "args": [
+        {
+          "name": "worktree",
+          "type": "worktree_list",
+          "required": true,
+          "positional": true,
+          "help": "worktree ids or paths"
+        },
+        {
+          "name": "force",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "remove a dirty worktree, after Arbor saves a patch"
+        },
+        {
+          "name": "keep_branch",
+          "type": "bool",
+          "required": false,
+          "positional": false,
+          "help": "do not delete the branch"
+        },
+        {
+          "name": "base",
+          "type": "string",
+          "required": false,
+          "positional": false,
+          "help": "base ref, default the base of each repo"
+        }
+      ]
+    }
+  ]
+}

@@ -55,6 +55,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: go work init . ./codemap
+      - name: Set the previous tag
+        run: |
+          prev=$(git tag --list 'v*' --sort=-v:refname | awk -v cur="$GITHUB_REF_NAME" '$0 != cur { print; exit }')
+          if [[ -n $prev ]]; then
+            echo "GORELEASER_PREVIOUS_TAG=$prev" >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22.19.0
@@ -69,3 +76,26 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The before hooks of .goreleaser.yaml run the polyglot tests with the linux amd64 library.
           ARBOR_REQUIRE_POLYGLOT: "1"
+
+  module-check:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check a module download
+        env:
+          ARBOR_REQUIRE_UI: "1"
+        run: |
+          tag=${GITHUB_REF_NAME}
+          work=$(mktemp -d)
+          cp -r scripts/modcheck/. "$work/"
+          cd "$work"
+          GOWORK=off GOPROXY=direct go mod edit -require="github.com/oversire/arbor@${tag}"
+          GOWORK=off GOPROXY=direct go mod tidy
+          GOWORK=off GOPROXY=direct go run . "$tag"

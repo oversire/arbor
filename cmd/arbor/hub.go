@@ -10,73 +10,24 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
-	"github.com/oversire/arbor/internal/api"
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/hub"
 	"github.com/oversire/arbor/internal/ops"
+	"github.com/oversire/arbor/internal/proc"
 )
-
-// hubState is the HubState of this process: the live hub when serve runs, else the client.
-type hubState struct {
-	client *hub.Client
-	mu     sync.Mutex
-	live   func(ctx context.Context) hub.Status
-	stop   func()
-	owner  string
-}
-
-func (s *hubState) Status(ctx context.Context) (hub.Status, error) {
-	s.mu.Lock()
-	live := s.live
-	s.mu.Unlock()
-	if live != nil {
-		return live(ctx), nil
-	}
-	return s.client.Status(ctx)
-}
-
-func (s *hubState) Stop(ctx context.Context) (hub.Stopped, error) {
-	s.mu.Lock()
-	live, stop, owner := s.live, s.stop, s.owner
-	s.mu.Unlock()
-	if live == nil {
-		return s.client.Stop(ctx)
-	}
-	st := live(ctx)
-	if owner != "" && owner != "arbor" {
-		return hub.Stopped{}, &hub.OtherOwner{PID: st.PID, Owner: owner}
-	}
-	workers := 0
-	for _, w := range st.Workspaces {
-		if w.Worker != hub.StateStopped {
-			workers++
-		}
-	}
-	if stop != nil {
-		go stop()
-	}
-	return hub.Stopped{PID: st.PID, Workers: workers}, nil
-}
-
-func (s *hubState) setLive(f func(ctx context.Context) hub.Status, stop func(), owner string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.live, s.stop, s.owner = f, stop, owner
-}
 
 // startDetached starts a hub in the background with a new session and waits for its health answer.
 //
 //nolint:gocyclo,funlen // the start waits for the child, its health and the log.
 func (a *app) startDetached(ctx context.Context, stdio cli.IO, args []string) (home.ServerInfo, bool, error) {
-	if err := a.home.Ensure(); err != nil {
+	if err := a.p.Home().Ensure(); err != nil {
 		return home.ServerInfo{}, false, err
 	}
-	logPath := a.home.ServerLog()
+	logPath := a.p.Home().ServerLog()
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return home.ServerInfo{}, false, fmt.Errorf("open %s: %w", logPath, err)
@@ -89,7 +40,7 @@ func (a *app) startDetached(ctx context.Context, stdio cli.IO, args []string) (h
 	argv := append([]string{"--depth", strconv.Itoa(a.cfg.depth), "serve", "--detached"}, args...)
 	cmd := exec.Command(a.exe, argv...) //nolint:gosec // the exe is the wired arbor binary
 	env := append(os.Environ(), a.spawnEnv...)
-	env = append(env, "ARBOR_HOME="+a.home.Dir())
+	env = append(env, "ARBOR_HOME="+a.p.Home().Dir())
 	if userHome := a.getenv("HOME"); userHome != "" {
 		env = append(env, "HOME="+userHome)
 	}
@@ -125,7 +76,7 @@ func (a *app) startDetached(ctx context.Context, stdio cli.IO, args []string) (h
 				return home.ServerInfo{}, false, exitErr
 			}
 			if code == 4 {
-				locked, lerr := a.home.ServerLocked()
+				locked, lerr := a.p.Home().ServerLocked()
 				if lerr == nil && locked {
 					info, ferr := a.client.Find(ctx)
 					if ferr != nil {
@@ -145,7 +96,7 @@ func (a *app) startDetached(ctx context.Context, stdio cli.IO, args []string) (h
 			}
 			return home.ServerInfo{}, false, errors.New(line)
 		}
-		if info, err := a.home.ReadServerInfo(); err == nil && info.PID == cmd.Process.Pid {
+		if info, err := a.p.Home().ReadServerInfo(); err == nil && info.PID == cmd.Process.Pid {
 			if _, herr := a.client.Health(ctx, info); herr == nil {
 				return info, true, nil
 			}
@@ -167,7 +118,7 @@ func (a *app) serverRestart(ctx context.Context, stdio cli.IO, args []string) er
 	if err := parseLocal(fset, args); err != nil {
 		return err
 	}
-	oldInfo, infoErr := a.home.ReadServerInfo()
+	oldInfo, infoErr := a.p.Home().ReadServerInfo()
 	if infoErr == nil {
 		if owner := oldInfo.OwnedBy(); owner != "arbor" {
 			return ops.Fail(ops.ErrConflict, "The hub (pid %d) belongs to %s. Arbor does not stop or restart it.", oldInfo.PID, owner)
@@ -208,9 +159,9 @@ func (a *app) restartStart(ctx context.Context, stdio cli.IO, flags []string) er
 		return err
 	}
 	if !started {
-		return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, firstURL(info.URLs, info.Port))
+		return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, proc.FirstURL(info.URLs, info.Port))
 	}
-	n := len(a.workspaces.List())
+	n := len(a.p.Workspaces().List())
 	fmt.Fprintf(stdio.Out, "Arbor starts the hub %s (pid %d). The %d %s stay.\n", version, info.PID, n, plural(n, "workspace", "workspaces"))
 	return nil
 }
@@ -223,25 +174,25 @@ func (a *app) serverLog(ctx context.Context, stdio cli.IO, args []string) error 
 	}
 	var offset int64
 	for {
-		f, err := os.Open(a.home.ServerLog())
+		f, err := os.Open(a.p.Home().ServerLog())
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			if !*follow {
 				return nil
 			}
 		case err != nil:
-			return fmt.Errorf("open %s: %w", a.home.ServerLog(), err)
+			return fmt.Errorf("open %s: %w", a.p.Home().ServerLog(), err)
 		default:
 			if st, serr := f.Stat(); serr == nil && st.Size() < offset {
 				offset = 0
 			}
 			if _, err := f.Seek(offset, io.SeekStart); err != nil {
 				f.Close()
-				return fmt.Errorf("seek %s: %w", a.home.ServerLog(), err)
+				return fmt.Errorf("seek %s: %w", a.p.Home().ServerLog(), err)
 			}
 			if _, err := io.Copy(stdio.Out, f); err != nil {
 				f.Close()
-				return fmt.Errorf("read %s: %w", a.home.ServerLog(), err)
+				return fmt.Errorf("read %s: %w", a.p.Home().ServerLog(), err)
 			}
 			if cur, err := f.Seek(0, io.SeekCurrent); err == nil {
 				offset = cur
@@ -257,62 +208,6 @@ func (a *app) serverLog(ctx context.Context, stdio cli.IO, args []string) error 
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-}
-
-func (a *app) worker(ctx context.Context, stdio cli.IO, args []string) error {
-	fset := flag.NewFlagSet("worker", flag.ContinueOnError)
-	root := fset.String("root", "", "folder to serve")
-	socket := fset.String("socket", "", "Unix socket to listen on")
-	depth := fset.Int("depth", defaultDepth, "scan depth")
-	if err := parseLocal(fset, args); err != nil {
-		return err
-	}
-	if *socket == "" {
-		return errors.New("worker: --socket is required")
-	}
-	dir, err := resolveRoot(*root)
-	if err != nil {
-		return err
-	}
-	w, err := wire(config{root: dir, depth: *depth}, a.getenv)
-	if err != nil {
-		return err
-	}
-	if err := w.reg.Err(); err != nil {
-		w.close()
-		return err
-	}
-	defer w.close()
-	startedAt := time.Now()
-	health := func() any {
-		h := hub.Health{Kind: "worker", Version: version, PID: os.Getpid(), StartedAt: startedAt, Root: dir, State: hub.StateIndexing}
-		if snap := w.scan.Last(); snap != nil {
-			h.State = hub.StateRunning
-			h.Repos = len(snap.Repos)
-			h.Worktrees = len(snap.Worktrees)
-		}
-		return h
-	}
-	srv := api.New(w.reg, api.Options{Version: version, Health: health})
-	if err := srv.ListenUnix(*socket); err != nil {
-		return err
-	}
-	serveCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stdin := stdio.In
-	if stdin == nil {
-		stdin = os.Stdin
-	}
-	go func() {
-		_, _ = io.Copy(io.Discard, stdin) //nolint:errcheck // end of file stops the worker
-		cancel()
-	}()
-	go func() {
-		if _, err := w.scan.Snapshot(serveCtx, true); err != nil {
-			w.log.Debug("first scan of the worker", "err", err)
-		}
-	}()
-	return srv.Serve(serveCtx)
 }
 
 // clientErr turns errors of the hub client into op errors with the right exit code.
@@ -363,11 +258,4 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-func firstURL(urls []string, port int) string {
-	if len(urls) > 0 {
-		return urls[0]
-	}
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }

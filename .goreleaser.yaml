@@ -5,8 +5,8 @@ project_name: arbor
 
 before:
   hooks:
-    - sh -c "cd web && npm ci && npm run build"
-    - go test ./...
+    - sh -c "if ! git ls-files --error-unmatch web/dist/index.html >/dev/null 2>&1; then (cd web && npm ci && npm run build); fi"
+    - sh -c "ARBOR_REQUIRE_UI=1 go test ./..."
     - go -C codemap test ./...
 
 builds:

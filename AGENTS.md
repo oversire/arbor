@@ -22,7 +22,9 @@ The `codemap` module is a library of its own. The OverSire daemon imports it and
 ## Repository structure
 
 ```text
-cmd/arbor/          thin main: wiring, version
+cmd/arbor/          thin main: entry point, version
+hub/                the one public package: run the hub, run a worker, a client
+internal/proc/      the wiring of the process, the hub and the worker serve flows
 internal/ops/       the operation registry. Each op makes one HTTP route and one CLI command
 internal/api/       HTTP server: listener, token, Host check, the routes from ops, the embedded UI
 internal/cli/       the command tree, made from ops
@@ -39,10 +41,14 @@ Dependency direction is one way:
 
 ```text
 cmd/arbor ──▶ cli ──▶ ops ──▶ <domain services> ──▶ codemap
-cmd/arbor ──▶ api ──▶ ops
-api ──▶ web (embed)
+cmd/arbor ──▶ proc ──▶ api ──▶ ops
+hub ──▶ proc, internal/hub, home
+proc ──▶ web (embed)
 ```
 
+- `proc` owns the process wiring. Only `cmd/arbor` and `hub` import it.
+- `hub` is the only public package. Keep it small. It exports its own types, never an internal type. Each function has a stub in `run_other.go`.
+- The hub of a host program sets no signal handler, no default logger and no exit.
 - `ops` is the only place that names an operation. `api` and `cli` are peers. Neither imports the other.
 - Domain services never import `ops`, `api` or `cli`.
 - `codemap` imports nothing from this repo. It has no dependency on the root module and keeps its dependencies few. The OverSire daemon imports it.
@@ -92,7 +98,7 @@ Each operation of the API is also a CLI command. This is a hard rule.
 
 ### Wiring and state
 
-- `cmd/arbor` owns the process wiring.
+- `proc` owns the process wiring. `cmd/arbor` is a thin entry point.
 - No package-level mutable state. Allowed: sentinel errors, `regexp.MustCompile`, `//go:embed` contents, `version`. Each other global needs `//nolint:gochecknoglobals // <reason>`.
 - No `init()`.
 - Config is a struct. Load it at the start and inject it. The exception is `config.json` (`home.ConfigCache`): it loads again when its file changes, so `arbor config set` applies to a running server.
@@ -138,9 +144,9 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
 - Each language is a `Frontend`. The Go front end (`GoIndexer`) is in the core package. The other front ends are sub-packages of `codemap`, so the core links no parser library.
 - Each front end is one file or one sub-package. The cost rules of JS, TS and Python are data in `codemap/script/catalog/`. A change of a catalog increases its `version`.
-- `codemap/polyglot`, `codemap/sqlfront`, `codemap/dbt` and `codemap/script` (JS, TS and Python, with gotreesitter) are sub-packages. Only `cmd/arbor` wires them. The core gets the analyzer through `QueryAnalyzer`.
+- `codemap/polyglot`, `codemap/sqlfront`, `codemap/dbt` and `codemap/script` (JS, TS and Python, with gotreesitter) are sub-packages. Only `proc` wires them. The core gets the analyzer through `QueryAnalyzer`.
 - A front end that reads files that git ignores (for example `dbt_packages/`) uses `Outside`.
-- The builder gives each file to the first front end that claims it. The order of the list in `cmd/arbor` is the claim order.
+- The builder gives each file to the first front end that claims it. The order of the list in `proc` is the claim order.
 - A front end returns a `Part` (symbols, calls, errors, entries, tables). It does not write files.
 - The golden cases of a front end are in `codemap/testdata/golden/<lang>/<case>/`: the input in `src/`, the expected index in `want.json`. Run `go -C codemap test -run . -update .` to write them again, then check the diff.
 
@@ -188,11 +194,12 @@ scripts/lint.sh --new    # on a branch: only the code that is new against main
 ## Build
 
 ```bash
+go work init . ./codemap                     # one time for each clone and worktree
 cd web && npm ci && npm run build && cd ..   # makes web/dist
 go build ./cmd/arbor
 ```
 
-A Go build without `web/dist` gives a binary with an empty UI. The release build always builds the UI first.
+A Go build without `web/dist` gives a binary with an empty UI. A module download has the UI only at a release tag. Release with `scripts/release.sh VERSION`. A change of `codemap` gets its own tag `codemap/vX.Y.Z` first. Then update the require in the root `go.mod`.
 
 SQL analysis needs the polyglot library: `scripts/polyglot.sh build $(go env GOOS)/$(go env GOARCH)`. A build without it compiles and uses the fallback. Always build and test with `CGO_ENABLED=0`.
 

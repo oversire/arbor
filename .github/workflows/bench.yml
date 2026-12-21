@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: go work init . ./codemap
       # The linux amd64 SQL library of ci.yml. No build on a miss: the SQL and dbt benchmarks then skip.
       - uses: actions/cache/restore@v4
         with:

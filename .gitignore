@@ -1,5 +1,7 @@
 /arbor
 /dist/
+/go.work
+/go.work.sum
 /out/
 /web/node_modules/
 /web/dist/*

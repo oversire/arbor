@@ -91,7 +91,7 @@ func TestServeRootAddsWorkspace(t *testing.T) {
 			if err := <-errc; err != nil {
 				t.Fatalf("serve: %v", err)
 			}
-			list := a.workspaces.List()
+			list := a.p.Workspaces().List()
 			if tc.wantAdd {
 				if len(list) != 1 || list[0].Root != real {
 					t.Errorf("workspaces = %+v, want [%s]", list, real)
@@ -116,13 +116,13 @@ func TestServeDetach(t *testing.T) {
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
 	info, out := startDetached(t, a)
-	if !strings.Contains(out, fmt.Sprintf("Arbor starts the hub in the background (pid %d). Log: %s", info.PID, a.home.ServerLog())) {
+	if !strings.Contains(out, fmt.Sprintf("Arbor starts the hub in the background (pid %d). Log: %s", info.PID, a.p.Home().ServerLog())) {
 		t.Errorf("out = %q", out)
 	}
 	if err := syscall.Kill(info.PID, 0); err != nil {
 		t.Errorf("the detached hub does not run: %v", err)
 	}
-	if locked, err := a.home.ServerLocked(); err != nil || !locked {
+	if locked, err := a.p.Home().ServerLocked(); err != nil || !locked {
 		t.Errorf("lock = %v, %v; want held", locked, err)
 	}
 	var outBuf, errBuf bytes.Buffer
@@ -134,10 +134,10 @@ func TestServeDetach(t *testing.T) {
 		t.Errorf("server stop = %q, want %q", got, want)
 	}
 	waitUntil(t, 3*time.Second, "the detached hub to stop", func() bool {
-		locked, err := a.home.ServerLocked()
+		locked, err := a.p.Home().ServerLocked()
 		return err == nil && !locked
 	})
-	if _, err := a.home.ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
+	if _, err := a.p.Home().ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
 		t.Errorf("server.json after stop = %v, want ErrNoServer", err)
 	}
 	waitUntil(t, 3*time.Second, "the process to end", func() bool {
@@ -164,14 +164,14 @@ func TestServerRestart(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := a.workspaces.Add(context.Background(), dir); err != nil {
+		if _, err := a.p.Workspaces().Add(context.Background(), dir); err != nil {
 			t.Fatal(err)
 		}
 	}
 	oldInfo, _ := startDetached(t, a)
 	b := testAppFor(t, root, getenv)
 	var out, errOut bytes.Buffer
-	cmd := cli.New(b.reg, b.local(cli.IO{Out: &out, Err: &errOut}), cli.IO{Out: &out, Err: &errOut})
+	cmd := cli.New(b.p.Registry(), b.local(cli.IO{Out: &out, Err: &errOut}), cli.IO{Out: &out, Err: &errOut})
 	if code := cmd.Run(context.Background(), []string{"server", "restart"}); code != 0 {
 		t.Fatalf("server restart exit %d: %s\n%s", code, &errOut, &out)
 	}
@@ -193,14 +193,14 @@ func TestServerRestart(t *testing.T) {
 	if newPID == oldInfo.PID {
 		t.Errorf("pid did not change: %d", newPID)
 	}
-	info, err := a.home.ReadServerInfo()
+	info, err := a.p.Home().ReadServerInfo()
 	if err != nil || info.PID != newPID {
 		t.Errorf("server.json = %+v, %v; want pid %d", info, err, newPID)
 	}
 	waitUntil(t, 3*time.Second, "the old hub to end", func() bool {
 		return errors.Is(syscall.Kill(oldInfo.PID, 0), syscall.ESRCH)
 	})
-	if list := a.workspaces.List(); len(list) != 2 {
+	if list := a.p.Workspaces().List(); len(list) != 2 {
 		t.Errorf("workspaces = %+v, want 2", list)
 	}
 	if err := syscall.Kill(newPID, 0); err != nil {
@@ -260,10 +260,10 @@ func TestServerLog(t *testing.T) {
 	t.Run("file", func(t *testing.T) {
 		t.Parallel()
 		a := testApp(t)
-		if err := a.home.Ensure(); err != nil {
+		if err := a.p.Home().Ensure(); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(a.home.ServerLog(), []byte("hello log\n"), 0o600); err != nil {
+		if err := os.WriteFile(a.p.Home().ServerLog(), []byte("hello log\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
@@ -277,10 +277,10 @@ func TestServerLog(t *testing.T) {
 	t.Run("follow", func(t *testing.T) {
 		t.Parallel()
 		a := testApp(t)
-		if err := a.home.Ensure(); err != nil {
+		if err := a.p.Home().Ensure(); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(a.home.ServerLog(), []byte("one\n"), 0o600); err != nil {
+		if err := os.WriteFile(a.p.Home().ServerLog(), []byte("one\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -291,7 +291,7 @@ func TestServerLog(t *testing.T) {
 			errc <- a.serverLog(ctx, cli.IO{Out: out, Err: io.Discard}, []string{"--follow"})
 		}()
 		waitUntil(t, 3*time.Second, "the first line", func() bool { return out.String() == "one\n" })
-		f, err := os.OpenFile(a.home.ServerLog(), os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := os.OpenFile(a.p.Home().ServerLog(), os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -410,7 +410,7 @@ func TestHubIdle(t *testing.T) {
 	t.Parallel()
 	root, getenv := testEnv(t)
 	a := testAppFor(t, root, getenv)
-	if _, err := a.config.Set("hub_idle", "200ms"); err != nil {
+	if _, err := a.p.Config().Set("hub_idle", "200ms"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -429,10 +429,10 @@ func TestHubIdle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the idle hub does not stop")
 	}
-	if _, err := a.home.ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
+	if _, err := a.p.Home().ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
 		t.Errorf("server.json = %v, want ErrNoServer", err)
 	}
-	if locked, err := a.home.ServerLocked(); err != nil || locked {
+	if locked, err := a.p.Home().ServerLocked(); err != nil || locked {
 		t.Errorf("lock after idle stop: locked %v, err %v", locked, err)
 	}
 }
@@ -470,7 +470,7 @@ func TestHubForwardsToWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		roots = append(roots, real)
-		if _, err := a.workspaces.Add(context.Background(), real); err != nil {
+		if _, err := a.p.Workspaces().Add(context.Background(), real); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -693,7 +693,7 @@ func startDetached(t *testing.T, a *app, args ...string) (home.ServerInfo, strin
 
 	}
 
-	info, err := a.home.ReadServerInfo()
+	info, err := a.p.Home().ReadServerInfo()
 
 	if err != nil {
 

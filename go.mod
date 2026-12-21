@@ -4,7 +4,7 @@ go 1.26.0
 
 toolchain go1.26.5
 
-require github.com/oversire/arbor/codemap v0.0.0
+require github.com/oversire/arbor/codemap v0.1.0
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
@@ -22,5 +22,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/oversire/arbor/codemap => ./codemap

@@ -184,11 +184,17 @@ main() {
 	staged=
 	say "installed arbor $out to $dir/arbor"
 
-	if "$dir/arbor" server status --json 2>/dev/null | grep -q '"running"[[:space:]]*:[[:space:]]*true'; then
-		if ! "$dir/arbor" server restart >/dev/null 2>&1; then
+	status=$("$dir/arbor" server status --json 2>/dev/null || true)
+	case "$status" in
+	*'"running": true'*)
+		owner=$(printf '%s\n' "$status" | sed -n 's/.*"owner"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+		if [ -n "$owner" ] && [ "$owner" != arbor ]; then
+			say "The hub belongs to $owner. Arbor does not restart it."
+		elif ! "$dir/arbor" server restart >/dev/null 2>&1; then
 			say "the hub still runs the old version. Run $dir/arbor server restart."
 		fi
-	fi
+		;;
+	esac
 
 	case ":${PATH:-}:" in
 	*":$dir:"*) ;;

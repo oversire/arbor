@@ -72,6 +72,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: go work init . ./codemap
       - uses: actions/setup-node@v4
         with:
           node-version: 22.19.0
@@ -102,6 +103,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: go work init . ./codemap
       - run: go -C codemap test ./polyglot/... ./sqlfront/... ./dbt/...
         env:
           CGO_ENABLED: "0"

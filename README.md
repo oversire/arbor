@@ -185,6 +185,15 @@ An Arbor 0.2 server has no `server.json` and holds no lock. On the hub port, the
 
 Old `/?wt=...&f=...&kind=...#L...` links still open. The hub redirects them to the path address. `install.sh` runs `arbor server restart` after an install when a hub runs.
 
+## Embed the hub
+
+The Go package `github.com/oversire/arbor/hub` runs the shared Arbor hub in another Go program.
+
+- `hub.Run(ctx, hub.Options{...})` runs the hub until `ctx` ends. Set `Worker` to the argv of a worker of the host program, for example `[]string{os.Executable(), "arbor", "worker"}`. The hub adds the worker flags `--root`, `--socket` and `--depth`. The host program runs `hub.RunWorker` in its hidden worker command.
+- `Owner` names the host program in `server.json`. `arbor server stop` and `arbor server restart` refuse a hub of another owner.
+- `hub.NewClient` finds a running hub, adds workspaces and resolves addresses. `hub.HasUI` and `hub.ModuleVersion` tell about the embedded build.
+- On a system other than macOS and Linux, the package compiles and each function gives `hub.ErrUnsupported`.
+
 ## Review notes and the prompt
 
 Add a note on a line, a file, a function or the whole change. Each note has a kind: `must`, `should`, `question` or `nit`. Arbor keeps the notes in `<git common dir>/arbor/notes/`. Git does not track this folder. After an edit, Arbor finds the lines of a note again. If it cannot, it marks the note "outdated" and keeps it.

@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,16 +11,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/oversire/arbor/internal/address"
@@ -31,19 +26,9 @@ import (
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/hub"
 	"github.com/oversire/arbor/internal/ops"
+	"github.com/oversire/arbor/internal/proc"
 	"github.com/oversire/arbor/internal/scan"
-	"github.com/oversire/arbor/internal/tailnet"
-	"github.com/oversire/arbor/web"
 )
-
-// tailscale is the Tailscale state that serve reads. *tailnet.Tailnet implements it.
-type tailscale interface {
-	Self(ctx context.Context) (tailnet.Self, error)
-	Own(ctx context.Context, peer netip.Addr) (bool, error)
-}
-
-// hostMode is the kind of the --host value of serve.
-type hostMode int
 
 // openRequest is the target of arbor open.
 type openRequest struct {
@@ -53,18 +38,7 @@ type openRequest struct {
 	Diff, Old, Print, JSON bool
 }
 
-const (
-	hostAuto     hostMode = iota // loopback, plus the tailnet when Tailscale is up and serve_tailnet is true
-	hostLoopback                 // loopback only
-	hostTailnet                  // loopback plus the tailnet, which must be up
-	hostToken                    // one address with token access
-)
-
-const (
-	probeTimeout = time.Second
-	tokenBytes   = 32
-	tailnetEvery = time.Minute
-)
+const probeTimeout = time.Second
 
 // lineRe splits PATH:LINE or PATH:LINE-END.
 var lineRe = regexp.MustCompile(`^(.+):(\d+)(?:-(\d+))?$`)
@@ -126,7 +100,9 @@ func (a *app) local(stdio cli.IO) []cli.Local {
 				{Name: "--depth", Help: "scan depth, default 4"},
 			},
 			Hidden: true,
-			Run:    func(ctx context.Context, args []string) error { return a.worker(ctx, stdio, args) },
+			Run: func(ctx context.Context, args []string) error {
+				return proc.Worker(ctx, args, a.getenv, stdio.In, a.log)
+			},
 		},
 	}
 }
@@ -145,7 +121,7 @@ func parseLocal(fset *flag.FlagSet, args []string) error {
 
 func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 	fset := flag.NewFlagSet("serve", flag.ContinueOnError)
-	port := fset.Int("port", a.config.Get().HubPort(), "port to listen on")
+	port := fset.Int("port", a.p.Config().Get().HubPort(), "port to listen on")
 	host := fset.String("host", "", "127.0.0.1 for loopback only, tailnet, or an address with token access (for example 0.0.0.0). Default: 127.0.0.1 and the tailnet")
 	open := fset.Bool("open", false, "open the page in the browser")
 	detach := fset.Bool("detach", false, "run the hub in the background")
@@ -158,7 +134,7 @@ func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 	}
 	logOut := stdio.Err
 	if *detached {
-		lw, err := a.home.OpenServerLog(10 << 20)
+		lw, err := a.p.Home().OpenServerLog(10 << 20)
 		if err != nil {
 			return err
 		}
@@ -171,122 +147,23 @@ func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 		}
 		slog.SetDefault(slog.New(slog.NewTextHandler(lw, &slog.HandlerOptions{Level: level})))
 	}
-	lock, err := a.home.LockServer()
-	if err != nil {
-		if errors.Is(err, home.ErrLocked) {
-			if info, ferr := a.client.Find(ctx); ferr == nil {
-				return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, firstURL(info.URLs, info.Port))
-			}
-			return ops.Fail(ops.ErrConflict, "A hub already runs. Use arbor open, or arbor server restart.")
-		}
-		return err
+	opts := proc.ServeOptions{
+		Port: *port, Host: *host, Owner: "arbor", Version: version,
+		Worker: []string{a.exe, "worker"}, Env: a.spawnEnv,
+		Out: logOut, Log: slog.Default().With("source", "arbor"),
 	}
-	defer func() {
-		if err := lock.Unlock(); err != nil {
-			a.log.Debug("unlock server", "err", err)
-		}
-	}()
-	if err := lock.SetPID(os.Getpid()); err != nil {
-		return err
-	}
-	mode := modeOf(*host)
-	token, err := a.token()
-	if err != nil {
-		return err
-	}
-	ui, err := fs.Sub(web.Dist, "dist")
-	if err != nil {
-		return fmt.Errorf("open the embedded UI: %w", err)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	sup := hub.NewSupervisor(a.home, a.workspaces, a.config, hub.Options{
-		Worker: []string{a.exe, "worker"}, Env: a.spawnEnv, Depth: a.cfg.depth, Log: logOut,
-	})
-	startedAt := time.Now()
-	health := func() any {
-		return hub.Health{Kind: "hub", Version: version, PID: os.Getpid(), StartedAt: startedAt}
-	}
-	srv := api.New(a.reg, api.Options{
-		Port: *port, Token: token, UI: ui, Version: version, Peers: a.tailnet, Workers: sup, Health: health,
-		Home: a.getenv("HOME"), Redirect: a.addr.Redirect,
-	})
-	if err := a.listen(ctx, srv, mode, *host); err != nil {
-		if errors.Is(err, api.ErrPortInUse) {
-			if lerr := a.legacy(ctx, *port); lerr != nil {
-				return lerr
-			}
-			return ops.Fail(ops.ErrConflict, "Port %d is in use by another program. Set another port with arbor config set port %d.", *port, *port+1)
-		}
-		return err
-	}
-	actualPort := srvPort(srv, *port)
-	serverInfo := func(urls []string) home.ServerInfo {
-		return home.ServerInfo{
-			PID: os.Getpid(), Port: actualPort, Version: version, StartedAt: startedAt,
-			URLs: urls, Host: *host, Owner: "arbor", Token: token,
-		}
-	}
-	if err := a.home.WriteServerInfo(serverInfo(srv.URLs())); err != nil {
-		return err
-	}
-	defer func() {
-		if err := a.home.RemoveServerInfo(); err != nil {
-			a.log.Debug("remove server.json", "err", err)
-		}
-	}()
-	a.state.setLive(func(context.Context) hub.Status {
-		return hub.Status{
-			Running: true, PID: os.Getpid(), Owner: "arbor", Version: version, StartedAt: startedAt,
-			Port: actualPort, URLs: srv.URLs(), LockFile: a.home.ServerLock(), LogFile: a.home.ServerLog(),
-			Workspaces: sup.Workers(),
-		}
-	}, cancel, "arbor")
-	defer a.state.setLive(nil, nil, "")
 	if a.cfg.rootGiven {
-		added, err := a.workspaces.Add(ctx, a.cfg.root)
-		if err != nil {
-			return err
-		}
-		if added.New {
-			fmt.Fprintf(logOut, "Arbor adds the workspace %s.\n", ops.Tilde(a.getenv("HOME"), added.Workspace.Root))
+		opts.AddRoot = a.cfg.root
+	}
+	if *open {
+		opts.Open = a.openPage
+	}
+	err := a.p.Serve(ctx, opts)
+	if err != nil && errors.Is(err, api.ErrPortInUse) {
+		if lerr := a.legacy(ctx, *port); lerr != nil {
+			return lerr
 		}
 	}
-	urls := srv.URLs()
-	a.printURLs(logOut, nil, urls)
-	if *open && len(urls) > 0 {
-		a.openPage(ctx, withSlash(urls[0]))
-	}
-	var wg sync.WaitGroup
-	wg.Go(func() { sup.Run(ctx) })
-	if mode == hostAuto || mode == hostTailnet {
-		wg.Go(func() {
-			a.tailnetLoop(ctx, srv, mode == hostTailnet, logOut, func(u []string) {
-				if err := a.home.WriteServerInfo(serverInfo(u)); err != nil {
-					a.log.Debug("write server.json", "err", err)
-				}
-			})
-		})
-	}
-	wg.Go(func() {
-		t := time.NewTicker(100 * time.Millisecond)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			idle := a.config.Get().HubIdleTime()
-			if idle > 0 && sup.Pages() == 0 && time.Since(srv.LastActive()) >= idle {
-				cancel()
-				return
-			}
-		}
-	})
-	err = srv.Serve(ctx)
-	cancel()
-	wg.Wait()
 	return err
 }
 
@@ -294,7 +171,7 @@ func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 func (a *app) detach(ctx context.Context, stdio cli.IO, port int, host string, open bool) error {
 	out := stdio.Err
 	if a.cfg.rootGiven {
-		added, err := a.workspaces.Add(ctx, a.cfg.root)
+		added, err := a.p.Workspaces().Add(ctx, a.cfg.root)
 		if err != nil {
 			return err
 		}
@@ -314,111 +191,14 @@ func (a *app) detach(ctx context.Context, stdio cli.IO, port int, host string, o
 		return err
 	}
 	if !started {
-		return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, firstURL(info.URLs, info.Port))
+		return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, proc.FirstURL(info.URLs, info.Port))
 	}
-	fmt.Fprintf(out, "Arbor starts the hub in the background (pid %d). Log: %s\n", info.PID, ops.Tilde(a.getenv("HOME"), a.home.ServerLog()))
-	a.printURLs(out, nil, info.URLs)
+	fmt.Fprintf(out, "Arbor starts the hub in the background (pid %d). Log: %s\n", info.PID, ops.Tilde(a.getenv("HOME"), a.p.Home().ServerLog()))
+	a.p.PrintURLs(out, nil, info.URLs)
 	if open && len(info.URLs) > 0 {
 		a.openPage(ctx, withSlash(info.URLs[0]))
 	}
 	return nil
-}
-
-// listen opens the listeners of the mode. --host tailnet needs a tailnet address.
-func (a *app) listen(ctx context.Context, srv *api.Server, mode hostMode, host string) error {
-	switch mode {
-	case hostToken:
-		return srv.ListenAddr(host)
-	case hostTailnet:
-		self, err := a.tailnet.Self(ctx)
-		if err == nil && len(self.Addrs) == 0 {
-			err = errors.New("no tailnet address")
-		}
-		if err != nil {
-			return fmt.Errorf("serve on the tailnet: %w", err)
-		}
-		if err := srv.Listen(); err != nil {
-			return err
-		}
-		srv.Rebind(self.Addrs, tailnetNames(self.DNSName))
-		return nil
-	case hostAuto:
-		if err := srv.Listen(); err != nil {
-			return err
-		}
-		a.rebind(ctx, srv, false)
-		return nil
-	}
-	return srv.Listen()
-}
-
-// tailnetLoop reads the tailnet each minute. It opens and closes the tailnet listeners, prints the changed URLs and calls changed.
-func (a *app) tailnetLoop(ctx context.Context, srv *api.Server, forced bool, out io.Writer, changed func(urls []string)) {
-	t := time.NewTicker(tailnetEvery)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		before := srv.URLs()
-		a.rebind(ctx, srv, forced)
-		after := srv.URLs()
-		a.printURLs(out, before, after)
-		if changed != nil && !slices.Equal(before, after) {
-			changed(after)
-		}
-	}
-}
-
-// rebind sets the tailnet listeners from Tailscale and serve_tailnet. forced ignores serve_tailnet.
-// A failed read that does not tell that Tailscale is down keeps the listeners.
-func (a *app) rebind(ctx context.Context, srv *api.Server, forced bool) {
-	if !forced && !a.config.Get().Tailnet() {
-		srv.Rebind(nil, nil)
-		return
-	}
-	self, err := a.tailnet.Self(ctx)
-	switch {
-	case err == nil:
-		srv.Rebind(self.Addrs, tailnetNames(self.DNSName))
-	case errors.Is(err, tailnet.ErrDown), errors.Is(err, tailnet.ErrNoCLI):
-		srv.Rebind(nil, nil)
-	default:
-		a.log.Debug("read the tailnet", "err", err)
-	}
-}
-
-// printURLs prints the first listener set on one line, then a line for each new URL and for each URL that went away.
-func (a *app) printURLs(out io.Writer, before, after []string) {
-	if len(before) == 0 {
-		if len(after) > 0 {
-			fmt.Fprintf(out, "Arbor serves on %s\n", joinURLs(after))
-		}
-		return
-	}
-	for _, u := range after {
-		if !slices.Contains(before, u) {
-			fmt.Fprintf(out, "Arbor serves on %s\n", u)
-		}
-	}
-	for _, u := range before {
-		if !slices.Contains(after, u) {
-			fmt.Fprintf(out, "Arbor closes the listener on %s\n", u)
-		}
-	}
-}
-
-// joinURLs joins URLs as A, B and C.
-func joinURLs(urls []string) string {
-	if len(urls) == 0 {
-		return ""
-	}
-	if len(urls) == 1 {
-		return urls[0]
-	}
-	return strings.Join(urls[:len(urls)-1], ", ") + " and " + urls[len(urls)-1]
 }
 
 // withSlash gives the page link of a URL.
@@ -427,52 +207,6 @@ func withSlash(u string) string {
 		return u
 	}
 	return strings.TrimSuffix(u, "/") + "/"
-}
-
-// srvPort gives the port of the first listener of the server, or fallback.
-func srvPort(srv *api.Server, fallback int) int {
-	_, portText, err := net.SplitHostPort(srv.Addr())
-	if err != nil {
-		return fallback
-	}
-	p, err := strconv.Atoi(portText)
-	if err != nil || p == 0 {
-		return fallback
-	}
-	return p
-}
-
-func modeOf(host string) hostMode {
-	switch host {
-	case "":
-		return hostAuto
-	case "127.0.0.1", "localhost", "::1":
-		return hostLoopback
-	case "tailnet":
-		return hostTailnet
-	}
-	return hostToken
-}
-
-// tailnetNames gives the MagicDNS name and its first label.
-func tailnetNames(dns string) []string {
-	if dns == "" {
-		return nil
-	}
-	label, _, _ := strings.Cut(dns, ".")
-	return []string{dns, label}
-}
-
-// token gives ARBOR_TOKEN (for the Vite dev server) or a random token.
-func (a *app) token() (string, error) {
-	if t := a.getenv("ARBOR_TOKEN"); t != "" {
-		return t, nil
-	}
-	b := make([]byte, tokenBytes)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("make token: %w", err)
-	}
-	return hex.EncodeToString(b), nil
 }
 
 // parseOpen reads the flags and one PATH of arbor open.
@@ -591,13 +325,13 @@ func (a *app) buildOpen(ctx context.Context, req openRequest, abs string, port i
 			wantPath += "-" + strconv.Itoa(req.End)
 		}
 	}
-	t, err := a.addr.Build(ctx, address.Want{
+	t, err := a.p.Resolver().Build(ctx, address.Want{
 		Path: wantPath, At: req.At, Commit: req.Commit, Diff: req.Diff, Compare: req.Compare, Old: req.Old,
 	})
 	if err != nil {
 		return address.Target{}, buildErr(err)
 	}
-	t.URL = a.addr.Link(t, "http://127.0.0.1:"+strconv.Itoa(port))
+	t.URL = a.p.Resolver().Link(t, "http://127.0.0.1:"+strconv.Itoa(port))
 	return t, nil
 }
 
@@ -633,7 +367,7 @@ func (a *app) ensureHub(ctx context.Context, stdio cli.IO) (home.ServerInfo, err
 	info, err := a.client.Find(ctx)
 	switch {
 	case errors.Is(err, hub.ErrNoHub):
-		if lerr := a.legacy(ctx, a.config.Get().HubPort()); lerr != nil {
+		if lerr := a.legacy(ctx, a.p.Config().Get().HubPort()); lerr != nil {
 			return home.ServerInfo{}, lerr
 		}
 		var started bool
@@ -645,7 +379,7 @@ func (a *app) ensureHub(ctx context.Context, stdio cli.IO) (home.ServerInfo, err
 			fmt.Fprintf(stdio.Err, "Arbor starts the hub in the background (pid %d).\n", info.PID)
 		}
 	case errors.Is(err, hub.ErrNoAnswer):
-		pid, perr := a.home.ServerLockPID()
+		pid, perr := a.p.Home().ServerLockPID()
 		if perr != nil {
 			return home.ServerInfo{}, perr
 		}
@@ -661,7 +395,11 @@ func (a *app) ensureHub(ctx context.Context, stdio cli.IO) (home.ServerInfo, err
 		return home.ServerInfo{}, err
 	}
 	if health.Version != version && health.Version != "dev" && version != "dev" {
-		fmt.Fprintf(stdio.Err, "The hub runs %s. This CLI is %s. Run arbor server restart to use %s.\n", health.Version, version, version)
+		if owner := info.OwnedBy(); owner != "arbor" {
+			fmt.Fprintf(stdio.Err, "The hub of %s runs %s. This CLI is %s.\n", owner, health.Version, version)
+		} else {
+			fmt.Fprintf(stdio.Err, "The hub runs %s. This CLI is %s. Run arbor server restart to use %s.\n", health.Version, version, version)
+		}
 	}
 	return info, nil
 }
@@ -798,7 +536,7 @@ func (a *app) worktreeOf(ctx context.Context, abs string) (scan.Worktree, error)
 	if !info.IsDir() {
 		dir = filepath.Dir(abs)
 	}
-	wt, err := scan.NewService(dir, a.cfg.depth, a.git).Resolve(ctx, abs)
+	wt, err := scan.NewService(dir, a.cfg.depth, a.p.Git()).Resolve(ctx, abs)
 	if errors.Is(err, scan.ErrNotFound) {
 		return scan.Worktree{}, fmt.Errorf("%w: %s is not in a git worktree", ops.ErrNotFound, abs)
 	}

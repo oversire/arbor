@@ -23,7 +23,6 @@ import (
 
 	"github.com/oversire/arbor/internal/api"
 	"github.com/oversire/arbor/internal/cli"
-	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/git/gittest"
 	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/ops"
@@ -132,8 +131,8 @@ func TestOpsParity(t *testing.T) {
 	a := testApp(t)
 	stdio := cli.IO{Out: io.Discard, Err: io.Discard}
 	locals := a.local(stdio)
-	commands := cli.New(a.reg, locals, stdio).Commands()
-	routes := api.New(a.reg, api.Options{Port: defaultPort}).Routes()
+	commands := cli.New(a.p.Registry(), locals, stdio).Commands()
+	routes := api.New(a.p.Registry(), api.Options{Port: defaultPort}).Routes()
 
 	localNames := map[string]bool{}
 	allowedLocals := []string{"serve", "open", "version", "server restart", "server log", "worker"}
@@ -146,11 +145,11 @@ func TestOpsParity(t *testing.T) {
 	if slices.Contains(commands, "worker") {
 		t.Error("worker is in the help list")
 	}
-	if op, ok := a.reg.Lookup("server stop"); !ok || !slices.Contains(routes, op.Method+" "+op.Path) {
+	if op, ok := a.p.Registry().Lookup("server stop"); !ok || !slices.Contains(routes, op.Method+" "+op.Path) {
 		t.Errorf("server stop op = %+v, ok %v", op, ok)
 	}
 	opRoutes := map[string]bool{}
-	for _, op := range a.reg.All() {
+	for _, op := range a.p.Registry().All() {
 		route := op.Method + " " + op.Path
 		opRoutes[route] = true
 		if !slices.Contains(commands, op.Name) {
@@ -169,7 +168,7 @@ func TestOpsParity(t *testing.T) {
 		}
 	}
 	for _, c := range commands {
-		if _, ok := a.reg.Lookup(c); !ok && !localNames[c] {
+		if _, ok := a.p.Registry().Lookup(c); !ok && !localNames[c] {
 			t.Errorf("command %q is not an op and not local", c)
 		}
 	}
@@ -187,7 +186,7 @@ func TestOpsJSONSame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	srv := api.New(a.p.Registry(), api.Options{Port: defaultPort})
 	req := httptest.NewRequest(http.MethodGet, "/v1/ops", nil)
 	req.Host = "127.0.0.1:7691"
 	rec := httptest.NewRecorder()
@@ -222,7 +221,7 @@ func TestWorkspaceCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	srv := api.New(a.p.Registry(), api.Options{Port: defaultPort})
 	req := httptest.NewRequest(http.MethodGet, "/v1/workspaces", nil)
 	req.Host = "127.0.0.1:7691"
 	rec := httptest.NewRecorder()
@@ -234,7 +233,7 @@ func TestWorkspaceCLI(t *testing.T) {
 
 func TestOpsGenTS(t *testing.T) {
 	a := testApp(t)
-	got := a.reg.TypeScript()
+	got := a.p.Registry().TypeScript()
 	if *update {
 		if err := os.WriteFile(genPath, []byte(got), 0o644); err != nil {
 			t.Fatal(err)
@@ -358,14 +357,14 @@ func TestServe(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	info, err := a.home.ReadServerInfo()
+	info, err := a.p.Home().ReadServerInfo()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if info.PID != os.Getpid() || info.Token == "" || info.Owner != "arbor" {
 		t.Errorf("server.json = %+v", info)
 	}
-	if st, err := os.Stat(a.home.ServerJSON()); err != nil || st.Mode().Perm() != 0o600 {
+	if st, err := os.Stat(a.p.Home().ServerJSON()); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("server.json mode = %v, %v", st, err)
 	}
 	mu.Lock()
@@ -382,10 +381,10 @@ func TestServe(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("serve does not stop")
 	}
-	if _, err := a.home.ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
+	if _, err := a.p.Home().ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
 		t.Errorf("server.json after serve = %v, want ErrNoServer", err)
 	}
-	if locked, err := a.home.ServerLocked(); err != nil || locked {
+	if locked, err := a.p.Home().ServerLocked(); err != nil || locked {
 		t.Errorf("lock after serve: locked %v, err %v", locked, err)
 	}
 }
@@ -394,7 +393,7 @@ func TestServeHost(t *testing.T) {
 	t.Parallel()
 	a := testApp(t)
 	fake := &fakeTailnet{self: tailnet.Self{DNSName: "mbp.example.ts.net", Addrs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}}
-	a.tailnet = fake
+	a.p.SetTailnet(fake)
 	ctx, cancel := context.WithCancel(context.Background())
 	stderr := &syncBuffer{}
 	errc := make(chan error, 1)
@@ -419,24 +418,9 @@ func TestServeHost(t *testing.T) {
 		t.Errorf("--host tailnet with no tailnet: %v", err)
 	}
 	none := testApp(t)
-	none.tailnet = &fakeTailnet{self: tailnet.Self{UserID: 1}}
+	none.p.SetTailnet(&fakeTailnet{self: tailnet.Self{UserID: 1}})
 	if err := none.serve(context.Background(), cli.IO{Out: io.Discard, Err: io.Discard}, []string{"--port", "0", "--host", "tailnet"}); err == nil {
 		t.Error("--host tailnet with no address gives no error")
-	}
-}
-
-func TestModeAndNames(t *testing.T) {
-	t.Parallel()
-	for host, want := range map[string]hostMode{"": hostAuto, "127.0.0.1": hostLoopback, "localhost": hostLoopback, "::1": hostLoopback, "tailnet": hostTailnet, "0.0.0.0": hostToken, "192.168.1.5": hostToken} {
-		if got := modeOf(host); got != want {
-			t.Errorf("modeOf(%q) = %d, want %d", host, got, want)
-		}
-	}
-	if got := tailnetNames("mbp.example.ts.net"); !slices.Equal(got, []string{"mbp.example.ts.net", "mbp"}) {
-		t.Errorf("tailnetNames = %v", got)
-	}
-	if tailnetNames("") != nil {
-		t.Error("tailnetNames of an empty name is not nil")
 	}
 }
 
@@ -444,21 +428,21 @@ func TestRebindSetting(t *testing.T) {
 	t.Parallel()
 	a := testApp(t)
 	fake := &fakeTailnet{err: tailnet.ErrDown}
-	a.tailnet = fake
-	srv := api.New(a.reg, api.Options{Port: 0, Token: "t"})
-	if _, err := a.config.Set("serve_tailnet", "false"); err != nil {
+	a.p.SetTailnet(fake)
+	srv := api.New(a.p.Registry(), api.Options{Port: 0, Token: "t"})
+	if _, err := a.p.Config().Set("serve_tailnet", "false"); err != nil {
 		t.Fatal(err)
 	}
-	a.rebind(context.Background(), srv, false)
+	a.p.Rebind(context.Background(), srv, false)
 	if fake.count() != 0 {
 		t.Error("serve_tailnet false still reads the tailnet")
 	}
-	a.rebind(context.Background(), srv, true)
+	a.p.Rebind(context.Background(), srv, true)
 	if fake.count() != 1 {
 		t.Error("a forced rebind does not read the tailnet")
 	}
 	var out bytes.Buffer
-	a.printURLs(&out, []string{"http://a:1", "http://b:1"}, []string{"http://a:1", "http://c:1"})
+	a.p.PrintURLs(&out, []string{"http://a:1", "http://b:1"}, []string{"http://a:1", "http://c:1"})
 	want := "Arbor serves on http://c:1\nArbor closes the listener on http://b:1\n"
 	if out.String() != want {
 		t.Errorf("printURLs = %q, want %q", &out, want)
@@ -554,40 +538,6 @@ func TestWireFrontends(t *testing.T) {
 	}
 }
 
-func TestMapBuiltPublishes(t *testing.T) {
-	t.Parallel()
-	a := testApp(t)
-	t.Cleanup(a.close)
-	repo := gittest.New(t, filepath.Join(a.cfg.root, "repo"))
-	repo.Write("a.go", "package a\n")
-	repo.Commit("first")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	wt, err := a.scan.Resolve(ctx, repo.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch := a.hub.Subscribe(ctx, []string{wt.ID})
-	if ev := <-ch; ev.Kind != events.KindHello {
-		t.Fatalf("first event = %+v", ev)
-	}
-	a.mapBuilt(ctx, t.TempDir())
-	a.mapBuilt(ctx, repo.Dir)
-	select {
-	case ev := <-ch:
-		if ev.Kind != "map.indexed" || ev.Worktree != wt.ID {
-			t.Errorf("event = %+v, want map.indexed of %s", ev, wt.ID)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no event")
-	}
-	select {
-	case ev := <-ch:
-		t.Errorf("an unknown folder must publish nothing, got %+v", ev)
-	case <-time.After(20 * time.Millisecond):
-	}
-}
-
 // TestNoGrammarRegistry checks that the binary links only the grammars that it uses, not the registry of all grammars.
 func TestNoGrammarRegistry(t *testing.T) {
 	t.Parallel()
@@ -648,8 +598,8 @@ func TestScanHTTP200(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.close)
-	srv := api.New(a.reg, api.Options{Port: defaultPort})
+	t.Cleanup(a.p.Close)
+	srv := api.New(a.p.Registry(), api.Options{Port: defaultPort})
 	req := httptest.NewRequest(http.MethodGet, "/v1/scan?worktree=solo&fail_on=high", nil)
 	req.Host = "127.0.0.1:7691"
 	rec := httptest.NewRecorder()
@@ -745,8 +695,8 @@ func TestChangesCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.close)
-	op, ok := a.reg.Lookup("changes")
+	t.Cleanup(a.p.Close)
+	op, ok := a.p.Registry().Lookup("changes")
 	if !ok {
 		t.Fatal("the changes op is missing")
 	}
@@ -809,7 +759,7 @@ func TestChangesCLI(t *testing.T) {
 func opsTable(a *app) string {
 	var b strings.Builder
 	b.WriteString("| Command | Route | Kind | Summary |\n| --- | --- | --- | --- |\n")
-	for _, op := range a.reg.All() {
+	for _, op := range a.p.Registry().All() {
 		fmt.Fprintf(&b, "| `arbor %s` | `%s %s` | %s | %s |\n", op.Name, op.Method, op.Path, op.Kind, op.Summary)
 	}
 	return b.String()
@@ -837,10 +787,10 @@ func testAppFor(t *testing.T, root string, getenv func(string) string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.reg.Err(); err != nil {
+	if err := a.p.Registry().Err(); err != nil {
 		t.Fatal(err)
 	}
-	a.tailnet = &fakeTailnet{err: tailnet.ErrDown}
+	a.p.SetTailnet(&fakeTailnet{err: tailnet.ErrDown})
 	a.spawnEnv = []string{"ARBOR_TEST_MAIN=1"}
 	return a
 }

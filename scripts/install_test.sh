@@ -84,6 +84,28 @@ EOF
   printf '%s  %s\n' "$hash" "$asset" >"$dir/checksums.txt"
 }
 
+# make_owner_release ROOT VERSION: a fake release whose binary reports a hub of another owner and records server restart.
+make_owner_release() {
+  local dir=$1/releases/download/v$2 asset=arbor_$2_${host_os}_${host_cpu}.tar.gz stage hash
+  stage=$(mktemp -d "$work/stage.XXXXXX")
+  mkdir -p "$dir"
+  cat >"$stage/arbor" <<EOF
+#!/bin/sh
+if [ "\$1" = version ]; then echo $2; exit 0; fi
+if [ "\$1" = server ] && [ "\$2" = status ] && [ "\$3" = --json ]; then echo '{"running": true, "owner": "oversire"}'; exit 0; fi
+if [ "\$1" = server ] && [ "\$2" = restart ]; then
+  if [ -n "\${ARBOR_TEST_RECORD:-}" ]; then echo "server restart" >>"\$ARBOR_TEST_RECORD"; fi
+  exit 0
+fi
+echo $2
+EOF
+  chmod 755 "$stage/arbor"
+  echo "MIT" >"$stage/LICENSE"
+  tar -czf "$dir/$asset" -C "$stage" arbor LICENSE
+  hash=$(sha256 "$dir/$asset")
+  printf '%s  %s\n' "$hash" "$asset" >"$dir/checksums.txt"
+}
+
 cat >"$work/server.py" <<'EOF'
 import http.server, sys
 
@@ -280,6 +302,17 @@ run_fake() {
     if [[ -x $home/.local/bin/arbor ]]; then ok "default-dir$tag"; else bad "default-dir$tag" "no binary in \$HOME/.local/bin"; fi
   fi
 
+  new_case
+  local owner_record="$work/owner-record$tag"
+  inst "$sh_bin" ARBOR_VERSION=0.0.5 ARBOR_TEST_RECORD="$owner_record"
+  if expect "owner-other$tag" 0 "The hub belongs to oversire. Arbor does not restart it."; then
+    if [[ -e $owner_record ]] && grep -q "server restart" "$owner_record"; then
+      bad "owner-other$tag" "the install called server restart"
+    else
+      ok "owner-other$tag"
+    fi
+  fi
+
   run_wget "$sh_bin" "$tag"
 }
 
@@ -331,6 +364,7 @@ else
   make_release "$work/root" 0.0.2
   make_release "$work/root" 0.0.3 bad
   make_hub_release "$work/root" 0.0.4
+  make_owner_release "$work/root" 0.0.5
   mkdir -p "$work/none"
   start_server "$work/none" "/releases"
   none_url=$url
