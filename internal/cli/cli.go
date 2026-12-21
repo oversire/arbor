@@ -25,9 +25,15 @@ type IO struct {
 
 // Local is a command that is not an op, for example `serve`.
 type Local struct {
-	Name, Summary, Usage string
-	Hidden               bool
-	Run                  func(ctx context.Context, args []string) error
+	Name, Summary, Usage, Long string
+	Args, Options              []Flag
+	Hidden                     bool
+	Run                        func(ctx context.Context, args []string) error
+}
+
+// Flag is one row of the Arguments or Options of a local command.
+type Flag struct {
+	Name, Help string
 }
 
 // CLI runs the commands.
@@ -55,6 +61,9 @@ type texter interface{ Text() string }
 type exiter interface{ ExitCode() int }
 
 const maxNameWords = 3
+
+// ErrUsage says that a local command has bad arguments.
+var ErrUsage = errors.New("bad usage")
 
 func New(reg *ops.Registry, local []Local, stdio IO) *CLI {
 	return &CLI{reg: reg, local: local, io: stdio, log: slog.Default().With("source", "cli")}
@@ -85,6 +94,17 @@ func (c *CLI) Run(ctx context.Context, args []string) int {
 		}
 	}
 	return 1
+}
+
+// IsCommand tells if args starts with a command name or a help flag.
+func (c *CLI) IsCommand(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if slices.Contains([]string{"help", "--help", "-h"}, args[0]) {
+		return true
+	}
+	return c.match(args) > 0
 }
 
 // Commands gives the op names and the local names, sorted.
@@ -163,14 +183,40 @@ func (c *CLI) help(args []string) {
 		}
 		for _, l := range c.local {
 			if l.Name == name {
-				fmt.Fprintf(c.io.Out, "Usage: %s\n\n%s\n", l.Usage, l.Summary)
+				c.localHelp(l)
 				return
 			}
 		}
 	}
-	fmt.Fprintln(c.io.Out, "Usage: arbor [--root DIR] [--depth N] <command> [args]\n\nCommands:")
+	fmt.Fprintln(c.io.Out, "Usage: arbor [--root DIR] [--depth N] <command> [args]")
+	fmt.Fprintln(c.io.Out, "       arbor [PATH[:LINE]]      open PATH in the hub, the same as arbor open")
+	fmt.Fprintln(c.io.Out, "\nCommands:")
 	c.list(c.Commands(), c.io.Out)
 	fmt.Fprintln(c.io.Out, "\nRun `arbor <command> --help` for the arguments of a command.")
+}
+
+func (c *CLI) localHelp(l Local) {
+	long := l.Long
+	if long == "" {
+		long = l.Summary
+	}
+	fmt.Fprintf(c.io.Out, "Usage: %s\n\n%s\n", l.Usage, long)
+	c.flagHelp("Arguments", l.Args)
+	c.flagHelp("Options", l.Options)
+}
+
+func (c *CLI) flagHelp(title string, flags []Flag) {
+	if len(flags) == 0 {
+		return
+	}
+	fmt.Fprintf(c.io.Out, "\n%s:\n", title)
+	for _, f := range flags {
+		lines := strings.Split(f.Help, "\n")
+		fmt.Fprintf(c.io.Out, "  %-22s %s\n", f.Name, lines[0])
+		for _, line := range lines[1:] {
+			fmt.Fprintf(c.io.Out, "%s%s\n", strings.Repeat(" ", 25), line)
+		}
+	}
 }
 
 func (c *CLI) opHelp(op ops.Op) {
@@ -201,8 +247,15 @@ func (c *CLI) opHelp(op ops.Op) {
 func (c *CLI) runLocal(ctx context.Context, l Local, args []string) int {
 	err := l.Run(ctx, args)
 	switch {
-	case err == nil, errors.Is(err, flag.ErrHelp):
+	case err == nil:
 		return 0
+	case errors.Is(err, flag.ErrHelp):
+		c.localHelp(l)
+		return 0
+	case errors.Is(err, ErrUsage):
+		c.log.Debug("command failed", "command", l.Name, "err", err)
+		fmt.Fprintf(c.io.Err, "arbor: %v\nUsage: %s\n", err, l.Usage)
+		return 1
 	default:
 		c.log.Debug("command failed", "command", l.Name, "err", err)
 		fmt.Fprintf(c.io.Err, "%s", errText(err))

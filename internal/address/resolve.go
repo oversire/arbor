@@ -123,7 +123,9 @@ func (r *Resolver) Build(ctx context.Context, w Want) (Target, error) {
 		return Target{}, err
 	}
 	r.applyBuildLines(&t, w, lines)
-	t.URL = r.Link(t, r.loopback())
+	origin := r.loopback()
+	t.URL = r.Link(t, origin)
+	r.setRedirect(&t, inputRelative(w.Path), origin)
 	return t, nil
 }
 
@@ -560,6 +562,9 @@ func (r *Resolver) buildLocation(ctx context.Context, w Want, p string) (Target,
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && (w.At != "" || w.Commit != "") {
+			return r.buildMissing(ctx, w, p, resolved, root)
+		}
 		return Target{}, badAddress(fmt.Sprintf("%s does not exist.", tilde(r.home, p)))
 	}
 	isDir := info.IsDir()
@@ -580,6 +585,33 @@ func (r *Resolver) buildLocation(ctx context.Context, w Want, p string) (Target,
 		t.Folder = folderOf(root, resolved, isDir)
 	}
 	if err := r.buildView(ctx, &t, w, top, resolved, isDir, inRepo); err != nil {
+		return Target{}, err
+	}
+	return t, nil
+}
+
+// buildMissing makes the target of a file that is not in the working tree, for --at or --commit.
+func (r *Resolver) buildMissing(ctx context.Context, w Want, p, resolved, root string) (Target, error) {
+	dir := filepath.Dir(resolved)
+	for {
+		if _, err := os.Stat(dir); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	inRepo, top, err := r.worktreeTop(ctx, dir, true)
+	if err != nil {
+		return Target{}, err
+	}
+	if !inRepo {
+		return Target{}, &Error{Kind: ErrNotWorktree, Msg: fmt.Sprintf("%s is not a git worktree.", tilde(r.home, p))}
+	}
+	t := Target{Workspace: root, Worktree: relID(root, top)}
+	if err := r.buildView(ctx, &t, w, top, resolved, false, true); err != nil {
 		return Target{}, err
 	}
 	return t, nil

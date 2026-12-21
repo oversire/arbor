@@ -184,6 +184,12 @@ main() {
 	staged=
 	say "installed arbor $out to $dir/arbor"
 
+	if "$dir/arbor" server status --json 2>/dev/null | grep -q '"running"[[:space:]]*:[[:space:]]*true'; then
+		if ! "$dir/arbor" server restart >/dev/null 2>&1; then
+			say "the hub still runs the old version. Run $dir/arbor server restart."
+		fi
+	fi
+
 	case ":${PATH:-}:" in
 	*":$dir:"*) ;;
 	*)

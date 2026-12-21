@@ -2,7 +2,7 @@
 
 Arbor is a local code viewer for git worktrees. It shows files and diffs with strong syntax highlighting, keeps review notes that become a prompt for an agent, does light edits, cleans up old worktrees, and shows a code map of each repo.
 
-Arbor is one binary. `arbor` serves the UI on `http://127.0.0.1:7691`, and on the tailnet for your own devices. Each operation of the UI is also a CLI command.
+Arbor is one binary. `arbor` opens the current folder in the hub on `http://127.0.0.1:7691`. The hub serves the UI, and on the tailnet for your own devices. Each operation of the UI is also a CLI command.
 
 Status: early development.
 
@@ -38,7 +38,9 @@ Linux needs glibc 2.35 or later. Alpine and other musl systems are not supported
 
 ## Commands
 
-Each operation of the API is also a command. `arbor ops --json` lists them. `arbor serve`, `arbor open`, `arbor version`, `arbor server restart` and `arbor server log` are local commands, with no route. `arbor worker` is a hidden local command that the hub starts for each workspace.
+Each operation of the API is also a command. `arbor ops --json` lists them. `arbor serve`, `arbor open`, `arbor version`, `arbor server restart` and `arbor server log` are local commands, with no route. `arbor worker` is a hidden local command that the hub starts for each workspace. `arbor server stop` and the workspace commands are ops.
+
+`arbor` with no command is `arbor open .`. `arbor PATH[:LINE]` is `arbor open PATH[:LINE]` when the first word is not a command name. Command names win: `arbor scan` runs the `scan` op, and `arbor open scan` opens a folder named `scan`. `arbor open --help` lists the flags of `open`.
 
 <!-- ops:start -->
 | Command | Route | Kind | Summary |
@@ -84,18 +86,54 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 
 ## Serve
 
-`arbor serve` serves the UI on `http://127.0.0.1:7691`. When Tailscale is up, it also serves on the tailnet, on the same port. `serve` prints each URL:
+Each `ARBOR_HOME` (`~/.config/arbor` by default) has one hub. The hub listens on port `7691` by default. Change the port with `arbor config set port PORT`.
+
+`arbor` and `arbor open` start the hub in the background when no hub runs. They add the folder as a workspace, open the address in the browser and return at once. The hub keeps running. Progress lines go to stderr. The address goes to stdout. `arbor open --print PATH` prints only the address. `arbor open --json PATH` prints the target JSON, as `arbor resolve --json` does.
+
+`arbor open` gives flags for more views:
+
+| Flag | Shows |
+| --- | --- |
+| `--at REV` | the file at a commit, branch or tag, read only |
+| `--commit SHA` | the change of the file in a commit, or the whole commit with no PATH |
+| `--diff` | the changes of the file against its base |
+| `--compare BASE...HEAD` | the diff between two refs |
+| `--old` | the line on the old side of a diff |
+| `--print` | print the address and do not open the browser |
+| `--json` | print the target JSON and do not open the browser |
+
+`PATH` can end in `:LINE` or `:LINE-END`. Use only one of `--at`, `--commit`, `--diff` and `--compare`.
+
+`arbor serve` runs the hub in the foreground. Stop it with Ctrl-C. `arbor serve --detach` starts the hub in the background and returns when the hub answers. A hub holds the lock while it runs. A second `arbor serve` gives exit 4.
+
+`arbor server status` shows the hub, its listeners, the lock and the worker of each workspace. `arbor server stop` stops the hub and its workers with exit 0. `arbor server restart` stops the hub and starts the hub of this binary. The workspaces stay. `arbor server log` prints `server.log`. `--follow` waits for new lines.
+
+The hub adds a folder as a workspace on each `arbor` and `arbor open`. A folder inside a workspace changes nothing. A parent folder takes in the workspaces below it. The hub starts one worker for each workspace at the first request to it. The worker stops after `worker_idle` (default `30m`, `0`: never). A crashed worker starts again at the next request. After 3 starts in one minute, the hub gives a crash loop error.
+
+The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
+
+| File | Content |
+| --- | --- |
+| `server.lock` | The lock that the running hub holds. The only proof that a hub runs. |
+| `server.json` | The pid, port, version, URLs, owner and token of the running hub. Mode 0600. |
+| `server.log` | The log of a hub that runs in the background. It rotates at 10 MB. |
+| `server.log.1` | The previous log file, when `server.log` passes 10 MB. |
+| `workspaces.json` | The workspace roots, their counts and their last use. |
+| `workspaces.json.lock` | The file lock of `workspaces.json`. |
+| `run/` | The sockets of the workers, one for each workspace. |
+
+`arbor serve` prints each URL:
 
 ```text
-Arbor serves /src on http://127.0.0.1:7691
-Arbor serves /src on http://mbp.example.ts.net:7691
+Arbor serves on http://127.0.0.1:7691
+Arbor serves on http://mbp.example.ts.net:7691
 ```
 
 `serve` reads the tailnet each minute. Thus Tailscale can start after Arbor. `serve` prints a line when a tailnet listener opens or closes.
 
 ### Addresses
 
-The address of a page is the path of the file or folder on disk. `/~` is the home folder of the hub. `/-/` ends the worktree path and names a git view. `#L` names a line and `#O` names the old side of a diff. A path that ends in `:LINE` redirects to `#L`. An old `/?wt=` link redirects to the path address.
+The address of a page is the path of the file or folder on disk. `/~` is the home folder of the hub. `/-/` ends the worktree path and names a git view. `#L` names a line and `#O` names the old side of a diff. A path that ends in `:LINE` or `:LINE-END` redirects to `#L`. An old `/?wt=` link redirects to the path address. `arbor resolve ADDRESS` shows the workspace, worktree, view, revision, file and lines of an address or a path. `arbor resolve --json` shows the full target.
 
 | Address | Shows |
 | --- | --- |
@@ -108,20 +146,6 @@ The address of a page is the path of the file or folder on disk. `/~` is the hom
 | `/~/Projects/ws/arbor/-/compare/main...feature/x/web` | the changes between two refs, below `web` |
 | `/~/Projects/ws/-/changes?part=.wt/oversire-12&base=checkout` | the changes of all worktrees of a folder |
 | `/~/Projects/ws/arbor/README.md:12` | redirect to `.../README.md#L12` |
-
-`arbor resolve ADDRESS` shows the workspace, worktree, view, revision, file and lines of an address or a path.
-
-The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
-
-| File | Content |
-| --- | --- |
-| `server.lock` | The lock that the running hub holds. |
-| `server.json` | The pid, port, version, URLs, owner and token of the running hub. |
-| `server.log` | The log of a hub that runs in the background. |
-| `server.log.1` | The previous log file, when `server.log` passes 10 MB. |
-| `workspaces.json` | The workspace roots and their last use. |
-| `workspaces.json.lock` | The file lock of `workspaces.json`. |
-| `run/` | The sockets of the workers, one for each workspace. |
 
 The page address of a folder with changes uses `/-/changes`: `/<folder>/-/changes?part=.wt/oversire-12&part=.wt/oversire-13&base=checkout` shows the changes of the worktrees in those part folders. `part=` names one folder below the address folder. Give `part=` again for more parts. `base=checkout` uses the branch of the main checkout of each repo, as OverSire does. On a diff address, `/-/diff/<file>?base=checkout` compares the file against the same base.
 
@@ -153,6 +177,12 @@ arbor config ls
 ```
 
 A running `serve` applies the change at its next tailnet read. `--host tailnet` ignores `serve_tailnet`.
+
+### Move from 0.2
+
+An Arbor 0.2 server has no `server.json` and holds no lock. On the hub port, the new CLI asks `GET /v1/health` and `GET /v1/ops`. A 0.2 server gives a message with its root and its port, with exit 4. Stop it with Ctrl-C in its terminal, then run `arbor` again. Arbor never stops it.
+
+Old `/?wt=...&f=...&kind=...#L...` links still open. The hub redirects them to the path address. `install.sh` runs `arbor server restart` after an install when a hub runs.
 
 ## Review notes and the prompt
 

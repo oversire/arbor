@@ -33,10 +33,11 @@ import (
 var update = flag.Bool("update", false, "rewrite web/src/api/ops.gen.ts")
 
 const (
-	genPath    = "../../web/src/api/ops.gen.ts"
-	readmePath = "../../README.md"
-	opsStart   = "<!-- ops:start -->"
-	opsEnd     = "<!-- ops:end -->"
+	defaultPort = 7691
+	genPath     = "../../web/src/api/ops.gen.ts"
+	readmePath  = "../../README.md"
+	opsStart    = "<!-- ops:start -->"
+	opsEnd      = "<!-- ops:end -->"
 )
 
 // syncBuffer is a bytes.Buffer that a test and a goroutine can use at the same time.
@@ -58,11 +59,72 @@ func (b *syncBuffer) String() string {
 }
 
 func TestMain(m *testing.M) {
-	if os.Getenv("ARBOR_TEST_MAIN") == "1" {
+	switch {
+	case os.Getenv("ARBOR_TEST_LOCK") == "1":
+		runTestLock()
+	case os.Getenv("ARBOR_TEST_MAIN") == "1":
 		main()
-		return
+	default:
+		os.Exit(m.Run())
 	}
-	os.Exit(m.Run())
+}
+
+func TestShortForm(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "scan"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := ops.NewRegistry()
+	reg.Add(ops.Op{Name: "scan", Kind: ops.Read, Method: "GET", Path: "/v1/scan", Run: func(context.Context, ops.Input) (any, error) {
+		return nil, nil
+	}})
+	c := cli.New(reg, nil, cli.IO{Out: io.Discard, Err: io.Discard})
+	stat := func(p string) (os.FileInfo, error) { return os.Stat(filepath.Join(dir, p)) }
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"command wins", []string{"scan"}, []string{"scan"}},
+		{"existing path", []string{"./scan"}, []string{"open", "./scan"}},
+		{"path with line", []string{"README.md:12"}, []string{"open", "README.md:12"}},
+		{"missing path", []string{"nope"}, []string{"nope"}},
+		{"help", []string{"help"}, []string{"help"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := shortForm(c, tc.args, stat)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("shortForm(%v) = %v, want %v", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunNoArgs(t *testing.T) {
+	root, getenv := testEnv(t)
+	a := testAppFor(t, root, getenv)
+	startDetached(t, a)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	testHookOpenArgs = []string{"--print"}
+	t.Cleanup(func() { testHookOpenArgs = nil })
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), nil, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("exit %d: %s", code, &errOut)
+	}
+	got := strings.TrimSpace(out.String())
+	if !strings.HasSuffix(got, filepath.ToSlash(dir)) {
+		t.Errorf("address %q does not end with %q", got, dir)
+	}
 }
 
 func TestOpsParity(t *testing.T) {

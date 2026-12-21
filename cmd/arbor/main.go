@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -72,13 +73,15 @@ type app struct {
 }
 
 const (
-	defaultPort  = 7691
 	defaultDepth = 4
 	gitLimit     = 8
 	hubInterval  = 2 * time.Second
 	// sqlCacheLimit is the size limit of the disk cache of the SQL analysis and the dbt macros.
 	sqlCacheLimit = 200 << 20
 )
+
+// testHookOpenArgs adds flags to open in tests of run with no args. It is empty in normal runs.
+var testHookOpenArgs []string //nolint:gochecknoglobals // test hook
 
 func main() {
 	level := slog.LevelInfo
@@ -100,7 +103,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdio c
 		return 1
 	}
 	if len(rest) == 0 {
-		rest = []string{"serve", "--open"}
+		rest = []string{"open"}
 	}
 	if rest[0] == "serve" {
 		cfg.hub = true
@@ -114,7 +117,28 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdio c
 		return 1
 	}
 	defer a.close()
-	return cli.New(a.reg, a.local(stdio), stdio).Run(ctx, rest)
+	c := cli.New(a.reg, a.local(stdio), stdio)
+	rest = shortForm(c, rest, os.Stat)
+	if len(testHookOpenArgs) > 0 && len(rest) > 0 && rest[0] == "open" {
+		rest = append(rest, testHookOpenArgs...)
+	}
+	return c.Run(ctx, rest)
+}
+
+// shortForm turns `arbor PATH` into `arbor open PATH` when PATH exists or is PATH:LINE.
+func shortForm(c *cli.CLI, args []string, stat func(string) (fs.FileInfo, error)) []string {
+	if len(args) == 0 || c.IsCommand(args) {
+		return args
+	}
+	if _, err := stat(args[0]); err == nil {
+		return append([]string{"open"}, args...)
+	}
+	if m := lineRe.FindStringSubmatch(args[0]); m != nil {
+		if _, err := stat(m[1]); err == nil {
+			return append([]string{"open"}, args...)
+		}
+	}
+	return args
 }
 
 // parseGlobal reads --root and --depth before the command name. Later flags belong to the op.

@@ -164,8 +164,7 @@ func (a *app) startDetached(ctx context.Context, stdio cli.IO, args []string) (h
 
 func (a *app) serverRestart(ctx context.Context, stdio cli.IO, args []string) error {
 	fset := flag.NewFlagSet("server restart", flag.ContinueOnError)
-	fset.SetOutput(stdio.Err)
-	if err := fset.Parse(args); err != nil {
+	if err := parseLocal(fset, args); err != nil {
 		return err
 	}
 	oldInfo, infoErr := a.home.ReadServerInfo()
@@ -218,9 +217,8 @@ func (a *app) restartStart(ctx context.Context, stdio cli.IO, flags []string) er
 
 func (a *app) serverLog(ctx context.Context, stdio cli.IO, args []string) error {
 	fset := flag.NewFlagSet("server log", flag.ContinueOnError)
-	fset.SetOutput(stdio.Err)
-	follow := fset.Bool("follow", false, "keep printing new lines")
-	if err := fset.Parse(args); err != nil {
+	follow := fset.Bool("follow", false, "wait for new lines and print them")
+	if err := parseLocal(fset, args); err != nil {
 		return err
 	}
 	var offset int64
@@ -263,11 +261,10 @@ func (a *app) serverLog(ctx context.Context, stdio cli.IO, args []string) error 
 
 func (a *app) worker(ctx context.Context, stdio cli.IO, args []string) error {
 	fset := flag.NewFlagSet("worker", flag.ContinueOnError)
-	fset.SetOutput(stdio.Err)
 	root := fset.String("root", "", "folder to serve")
 	socket := fset.String("socket", "", "Unix socket to listen on")
 	depth := fset.Int("depth", defaultDepth, "scan depth")
-	if err := fset.Parse(args); err != nil {
+	if err := parseLocal(fset, args); err != nil {
 		return err
 	}
 	if *socket == "" {

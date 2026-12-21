@@ -62,6 +62,28 @@ make_release() {
   printf '%s  %s\n' "$hash" "$asset" >"$dir/checksums.txt"
 }
 
+# make_hub_release ROOT VERSION: a fake release whose binary reports a running hub and records server restart.
+make_hub_release() {
+  local dir=$1/releases/download/v$2 asset=arbor_$2_${host_os}_${host_cpu}.tar.gz stage hash
+  stage=$(mktemp -d "$work/stage.XXXXXX")
+  mkdir -p "$dir"
+  cat >"$stage/arbor" <<EOF
+#!/bin/sh
+if [ "\$1" = version ]; then echo $2; exit 0; fi
+if [ "\$1" = server ] && [ "\$2" = status ] && [ "\$3" = --json ]; then echo '{"running": true}'; exit 0; fi
+if [ "\$1" = server ] && [ "\$2" = restart ]; then
+  if [ -n "\${ARBOR_TEST_RECORD:-}" ]; then echo "server restart" >>"\$ARBOR_TEST_RECORD"; fi
+  exit 0
+fi
+echo $2
+EOF
+  chmod 755 "$stage/arbor"
+  echo "MIT" >"$stage/LICENSE"
+  tar -czf "$dir/$asset" -C "$stage" arbor LICENSE
+  hash=$(sha256 "$dir/$asset")
+  printf '%s  %s\n' "$hash" "$asset" >"$dir/checksums.txt"
+}
+
 cat >"$work/server.py" <<'EOF'
 import http.server, sys
 
@@ -180,6 +202,17 @@ run_fake() {
   inst "$sh_bin" ARBOR_VERSION=0.0.3
   if expect "bad-checksum$tag" 1 "checksum mismatch" && version_is "bad-checksum$tag" 0.0.1; then ok "bad-checksum$tag"; fi
 
+  new_case
+  local record="$work/restart-record$tag"
+  inst "$sh_bin" ARBOR_VERSION=0.0.4 ARBOR_TEST_RECORD="$record"
+  if expect "restart-hub$tag" 0 && version_is "restart-hub$tag" 0.0.4; then
+    if [[ $(grep -c "server restart" "$record" 2>/dev/null || true) -eq 1 ]]; then
+      ok "restart-hub$tag"
+    else
+      bad "restart-hub$tag" "restart calls: $(cat "$record" 2>/dev/null || true)"
+    fi
+  fi
+
   new_case; inst "$sh_bin" ARBOR_VERSION=9.9.9
   expect "missing-asset$tag" 1 "download failed" && ok "missing-asset$tag"
 
@@ -297,6 +330,7 @@ else
   make_release "$work/root" 0.0.1
   make_release "$work/root" 0.0.2
   make_release "$work/root" 0.0.3 bad
+  make_hub_release "$work/root" 0.0.4
   mkdir -p "$work/none"
   start_server "$work/none" "/releases"
   none_url=$url

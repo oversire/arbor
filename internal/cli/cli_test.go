@@ -153,6 +153,121 @@ func TestCLILocal(t *testing.T) {
 	}
 }
 
+func TestLocalHelp(t *testing.T) {
+	t.Parallel()
+	helpLocal := func(name, usage, long string, args, options []Flag) Local {
+		return Local{
+			Name: name, Summary: "Short summary", Usage: usage, Long: long, Args: args, Options: options,
+			Run: func(context.Context, []string) error { return flag.ErrHelp },
+		}
+	}
+	tests := []struct {
+		name  string
+		local Local
+		want  string
+	}{
+		{
+			name:  "args and options",
+			local: helpLocal("long", "arbor long [--x]", "Long text", []Flag{{Name: "A", Help: "first\nsecond"}}, []Flag{{Name: "--x", Help: "the x"}}),
+			want: "Usage: arbor long [--x]\n\nLong text\n\nArguments:\n" +
+				"  A                      first\n" +
+				"                         second\n\nOptions:\n" +
+				"  --x                    the x\n",
+		},
+		{
+			name:  "args only",
+			local: helpLocal("args", "arbor args [--a]", "", []Flag{{Name: "--a", Help: "an arg"}}, nil),
+			want: "Usage: arbor args [--a]\n\nShort summary\n\nArguments:\n" +
+				"  --a                    an arg\n",
+		},
+		{
+			name:  "no args",
+			local: helpLocal("plain", "arbor plain", "Plain text", nil, nil),
+			want:  "Usage: arbor plain\n\nPlain text\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			for _, args := range [][]string{{"help", tc.local.Name}, {tc.local.Name, "--help"}} {
+				var out, errOut bytes.Buffer
+				c := New(testRegistry(t), []Local{tc.local}, IO{Out: &out, Err: &errOut})
+				if code := c.Run(context.Background(), args); code != 0 {
+					t.Fatalf("%v: exit %d, err %q", args, code, &errOut)
+				}
+				if out.String() != tc.want {
+					t.Errorf("%v:\ngot:\n%s\nwant:\n%s", args, &out, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestHelpList(t *testing.T) {
+	t.Parallel()
+	var out, errOut bytes.Buffer
+	locals := []Local{
+		{Name: "worker", Summary: "Hidden", Hidden: true},
+		{Name: "server log", Summary: "Print the log of the hub"},
+	}
+	c := New(testRegistry(t), locals, IO{Out: &out, Err: &errOut})
+	if code := c.Run(context.Background(), []string{"--help"}); code != 0 {
+		t.Fatalf("exit %d, err %q", code, &errOut)
+	}
+	wantHeader := "Usage: arbor [--root DIR] [--depth N] <command> [args]\n" +
+		"       arbor [PATH[:LINE]]      open PATH in the hub, the same as arbor open\n\nCommands:\n"
+	if !strings.HasPrefix(out.String(), wantHeader) {
+		t.Errorf("help header:\n%s\nwant prefix:\n%s", &out, wantHeader)
+	}
+	if !strings.Contains(out.String(), "  server stop ") {
+		t.Errorf("help misses server stop:\n%s", &out)
+	}
+	if strings.Contains(out.String(), "\n  worker ") {
+		t.Errorf("help lists worker:\n%s", &out)
+	}
+}
+
+func TestLocalUsageError(t *testing.T) {
+	t.Parallel()
+	var out, errOut bytes.Buffer
+	locals := []Local{{
+		Name: "bad", Usage: "arbor bad [--x]",
+		Run: func(context.Context, []string) error { return fmt.Errorf("%w: --x is required", ErrUsage) },
+	}}
+	c := New(testRegistry(t), locals, IO{Out: &out, Err: &errOut})
+	if code := c.Run(context.Background(), []string{"bad"}); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	want := "arbor: bad usage: --x is required\nUsage: arbor bad [--x]\n"
+	if errOut.String() != want || out.Len() != 0 {
+		t.Errorf("out %q, err %q, want %q", &out, &errOut, want)
+	}
+}
+
+func TestIsCommand(t *testing.T) {
+	t.Parallel()
+	locals := []Local{{Name: "worker", Hidden: true}}
+	c := New(testRegistry(t), locals, IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}})
+	tests := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"scan"}, true},
+		{[]string{"server", "stop"}, true},
+		{[]string{"help"}, true},
+		{[]string{"-h"}, true},
+		{[]string{"README.md"}, false},
+		{[]string{"worker"}, true},
+		{[]string{"nope", "more"}, false},
+		{nil, false},
+	}
+	for _, tc := range tests {
+		if got := c.IsCommand(tc.args); got != tc.want {
+			t.Errorf("IsCommand(%v) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
 func TestCLIPathArg(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -289,6 +404,8 @@ func testRegistry(t *testing.T) *ops.Registry {
 	reg.Add(ops.Op{Name: "scan", Kind: ops.Read, Method: "GET", Path: "/v1/scan", Run: func(context.Context, ops.Input) (any, error) {
 		return exity{Failed: true}, nil
 	}})
+	reg.Add(ops.Op{Name: "server stop", Summary: "Stop the hub and its workers", Kind: ops.Write, Method: "POST", Path: "/v1/server/stop",
+		Run: func(context.Context, ops.Input) (any, error) { return nil, nil }})
 	reg.Add(ops.Op{Name: "path echo", Kind: ops.Read, Method: "GET", Path: "/v1/path", Args: []ops.Arg{
 		{Name: "path", Type: ops.TypePath, Required: true, Positional: true},
 	}, Run: func(_ context.Context, in ops.Input) (any, error) {
