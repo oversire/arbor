@@ -190,6 +190,37 @@ describe('Store storage', () => {
   })
 })
 
+describe('Store cursor side', () => {
+  it('passes the cursor side to snapshot', () => {
+    const s = createStore({ storage: memory() })
+    s.setCursor({ line: 3, col: 2, side: 'old' })
+    expect(s.snapshot().cursor).toEqual({ line: 3, col: 2, side: 'old' })
+  })
+
+  it('keeps the side on the target of the old tab on activate', () => {
+    const s = createStore({ storage: memory() })
+    s.open({ kind: 'diff', worktree: 'w', path: 'a.go', diff: { mode: 'all', layout: 'unified' } })
+    s.setCursor({ line: 5, col: 1, side: 'old' })
+    s.open(code('b.go'))
+    const old = s.tabs.value[0]
+    expect(old?.target.line).toBe(5)
+    expect(old?.target.side).toBe('old')
+  })
+
+  it('gives a cursor with side old for a tab with side old', () => {
+    const s = createStore({ storage: memory() })
+    s.open({
+      kind: 'diff',
+      worktree: 'w',
+      path: 'a.go',
+      line: 4,
+      side: 'old',
+      diff: { mode: 'all', layout: 'split' },
+    })
+    expect(s.cursor.value).toEqual({ line: 4, col: 1, side: 'old' })
+  })
+})
+
 describe('Store diff tabs', () => {
   it('opens the same path as code and as diff in two tabs', () => {
     const s = createStore({ storage: memory() })

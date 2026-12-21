@@ -162,6 +162,25 @@ export type FileDiff = {
 
 export type Commit = { sha: string; subject: string; author: string; time: string }
 
+export type CommitDetail = {
+  sha: string
+  parents: string[]
+  author: string
+  author_email: string
+  authored_at: string
+  committer: string
+  committed_at: string
+  subject: string
+  body: string
+  refs: string[]
+}
+
+export type CommitShow = CommitDetail & {
+  worktree: string
+  files: FileDiff[]
+  stats: { files: number; additions: number; deletions: number }
+}
+
 // Output of `diff`.
 export type Diff = {
   worktree: string
@@ -214,6 +233,20 @@ export type Changes = {
 }
 
 export type BranchList = { branches: Branch[] }
+
+export type WorkspaceRow = {
+  root: string
+  repos: number
+  worktrees: number
+  worker: 'stopped' | 'starting' | 'running' | 'indexing' | 'crashed' | 'unknown'
+  pid?: number
+  pages: number
+  last_used_at?: string
+}
+
+export type WorkspaceList = { workspaces: WorkspaceRow[] }
+export type WorkspaceAdded = { root: string; added: boolean; inside?: string; taken_in: string[] }
+export type WorkspaceRemoved = { root: string }
 
 export type RepoList = { root: string; root_kind: 'repo' | 'folder'; repos: Repo[] }
 
@@ -374,7 +407,11 @@ export interface OpOutputs {
   'worktree remove': Removal
   diff: Diff
   changes: Changes
+  'commit show': CommitShow
   status: Status & { worktree: string }
+  'workspace ls': WorkspaceList
+  'workspace add': WorkspaceAdded
+  'workspace rm': WorkspaceRemoved
   'note ls': NoteBook
   'note add': { revision: string; note: Note }
   'note edit': { revision: string; note: Note }

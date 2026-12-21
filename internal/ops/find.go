@@ -75,6 +75,14 @@ type StatusResult struct {
 	files.Status
 }
 
+// CommitResult is the output of `commit show`.
+type CommitResult struct {
+	Worktree string `json:"worktree"`
+	files.CommitDetail
+	Files []files.FileDiff `json:"files"`
+	Stats files.DiffStats  `json:"stats"`
+}
+
 // finder runs the ops that find and read repos, worktrees and files.
 type finder struct {
 	sc  *scan.Service
@@ -189,6 +197,16 @@ func (f *finder) readOps() []Op {
 			Name: "status", Summary: "Show the branch, the counts and the base of a worktree", Kind: Read, Method: http.MethodGet, Path: "/v1/status",
 			Args: []Arg{worktree, base},
 			Run:  f.status,
+		},
+		{
+			Name: "commit show", Summary: "Show one commit: the header and the changed files", Kind: Read, Scope: ScopeWorkspace,
+			Method: http.MethodGet, Path: "/v1/commit",
+			Args: []Arg{
+				worktree,
+				{Name: "rev", Type: TypeString, Positional: true, Required: true, Help: "commit, branch or tag"},
+				{Name: "path", Type: TypeString, Help: "only this file or folder"},
+			},
+			Run: f.commitShow,
 		},
 	}
 }
@@ -318,6 +336,23 @@ func (f *finder) diff(ctx context.Context, in Input) (any, error) {
 		return nil, findErr(err)
 	}
 	return DiffResult{Worktree: t.wt.ID, Diff: d}, nil
+}
+
+func (f *finder) commitShow(ctx context.Context, in Input) (any, error) {
+	t, err := f.target(ctx, in.String("worktree"), "")
+	if err != nil {
+		return nil, err
+	}
+	detail, err := f.fs.Commit(ctx, t.checkout, in.String("rev"))
+	if err != nil {
+		return nil, findErr(err)
+	}
+	q := files.DiffQuery{Mode: files.ModeCommit, Commit: detail.SHA, Path: in.String("path"), Stat: true}
+	d, err := f.fs.Diff(ctx, t.checkout, q, t.base)
+	if err != nil {
+		return nil, findErr(err)
+	}
+	return CommitResult{Worktree: t.wt.ID, CommitDetail: detail, Files: nonNil(d.Files), Stats: d.Stats}, nil
 }
 
 func (f *finder) status(ctx context.Context, in Input) (any, error) {
@@ -527,6 +562,45 @@ func (r DiffResult) Text() string {
 		}
 	}
 	return b.String()
+}
+
+// Text prints the commit in the form of git show --stat, with a line for each file.
+func (r CommitResult) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "commit %s\n", r.SHA)
+	fmt.Fprintf(&b, "Author: %s <%s>\n", r.Author, r.AuthorEmail)
+	fmt.Fprintf(&b, "Date:   %s\n", r.AuthoredAt.Format(time.RFC3339))
+	b.WriteString("\n    " + r.Subject + "\n")
+	if r.Body != "" {
+		for line := range strings.SplitSeq(r.Body, "\n") {
+			b.WriteString("    " + line + "\n")
+		}
+	}
+	b.WriteString("\n")
+	for _, f := range r.Files {
+		fmt.Fprintf(&b, "%s %s +%d -%d\n", statusLetterOf(f.Status), f.Path, f.Additions, f.Deletions)
+	}
+	fmt.Fprintf(&b, "%d files, +%d -%d\n", r.Stats.Files, r.Stats.Additions, r.Stats.Deletions)
+	return b.String()
+}
+
+// statusLetterOf gives the letter of a file status.
+func statusLetterOf(status string) string {
+	switch status {
+	case "added":
+		return "A"
+	case "deleted":
+		return "D"
+	case "renamed":
+		return "R"
+	case "copied":
+		return "C"
+	case "type_changed":
+		return "T"
+	case "untracked":
+		return "?"
+	}
+	return "M"
 }
 
 // Text prints the status in one block of lines.

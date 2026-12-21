@@ -1,10 +1,16 @@
-import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from '@codemirror/merge'
-import { EditorState, type Extension } from '@codemirror/state'
+import { getChunks, goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from '@codemirror/merge'
+import { EditorState, type Extension, Text } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import type { ApiClient } from '../api/client'
 import { DEFAULT_DIFF, type DiffSpec } from '../state/store'
 import { type DiffLoad, DiffSource } from './diffSource'
-import { baseExtensions, EditAccess, type EditorContext, type EditorExtension } from './extensions'
+import {
+  baseExtensions,
+  cursorReporter,
+  EditAccess,
+  type EditorContext,
+  type EditorExtension,
+} from './extensions'
 import { langOf, loadLanguage } from './languages'
 import { diffTheme } from './theme'
 
@@ -59,7 +65,12 @@ export class DiffView {
   }
 
   // Reads the change again and draws it. The scroll place stays after the first draw.
-  async refresh(spec: DiffSpec, force: boolean, line?: number, signal?: AbortSignal): Promise<DiffStatus> {
+  async refresh(
+    spec: DiffSpec,
+    force: boolean,
+    at?: { line: number; side?: 'old' },
+    signal?: AbortSignal,
+  ): Promise<DiffStatus> {
     this.spec = spec
     const { target } = this.ctx('new')
     const [res, lang] = await Promise.all([
@@ -74,7 +85,7 @@ export class DiffView {
     }
     const first = this.data === undefined
     this.data = { ready: res, lang }
-    this.draw(first ? line : undefined, first)
+    this.draw(first ? at : undefined, first)
     return this.status()
   }
 
@@ -99,7 +110,7 @@ export class DiffView {
     }
   }
 
-  private draw(line: number | undefined, first: boolean): void {
+  private draw(at: { line: number; side?: 'old' } | undefined, first: boolean): void {
     const d = this.data
     if (!d) return
     const top = this.scroller.scrollTop
@@ -107,6 +118,7 @@ export class DiffView {
     this.clear()
     const side = (s: 'new' | 'old'): Extension[] => [
       baseExtensions(this.ctx(s), d.lang, this.ext, new EditAccess()),
+      ...(s === 'old' ? [cursorReporter(this.ctx('old'), 'old')] : []),
       diffTheme,
     ]
     const { oldText, newText } = d.ready
@@ -135,22 +147,51 @@ export class DiffView {
       })
       this.unified = new EditorView({ state, parent: this.parent })
     }
-    if (line !== undefined) this.goTo(line)
+    if (at !== undefined) this.goTo(at.line, at.side ?? 'new')
     else if (!first) {
       this.scroller.scrollTop = top
       this.scroller.scrollLeft = left
     }
   }
 
-  goTo(line: number): void {
-    const view =
-      this.ctx('new').target.side === 'old' && this.spec.layout === 'split' ? this.split?.a : this.main
+  // Goes to a line. On the old side of the unified layout, it goes to the chunk that holds the old line.
+  goTo(line: number, side: 'new' | 'old' = 'new'): void {
+    if (side === 'new' || this.spec.layout === 'split') {
+      this.goToView(side === 'old' ? this.split?.a : this.main, line)
+      return
+    }
+    if (this.unified) this.goToOld(this.unified, line)
+  }
+
+  private goToView(view: EditorView | undefined, line: number): void {
     if (!view) return
     const at = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines))
+    this.goToPos(view, at.from)
+  }
+
+  private goToPos(view: EditorView, pos: number): void {
+    const at = Math.min(Math.max(pos, 0), view.state.doc.length)
     view.dispatch({
-      selection: { anchor: at.from },
-      effects: EditorView.scrollIntoView(at.from, { y: 'center' }),
+      selection: { anchor: at },
+      effects: EditorView.scrollIntoView(at, { y: 'center' }),
     })
+  }
+
+  private goToOld(view: EditorView, line: number): void {
+    const oldText = this.data?.ready.oldText
+    if (oldText === undefined) return
+    const doc = Text.of(oldText.split('\n'))
+    const old = doc.line(Math.min(Math.max(line, 1), doc.lines))
+    const chunks = getChunks(view.state)?.chunks ?? []
+    let delta = 0
+    for (const ch of chunks) {
+      if (ch.toA > ch.fromA && old.from >= ch.fromA && old.from < ch.toA) {
+        this.goToPos(view, ch.fromB)
+        return
+      }
+      if (ch.toA <= old.from) delta += ch.toB - ch.fromB - (ch.toA - ch.fromA)
+    }
+    this.goToPos(view, old.from + delta)
   }
 
   hunk(by: 1 | -1): void {

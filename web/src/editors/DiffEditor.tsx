@@ -17,11 +17,9 @@ export function DiffEditor(props: { target: Target }): JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const view = useRef<DiffView | null>(null)
-  const line = useRef(target.line)
   const layout = useRef(spec.layout)
   const [status, setStatus] = useState(LOADING)
   const [forced, setForced] = useState(false)
-  line.current = target.line
   layout.current = spec.layout
 
   useEffect(() => {
@@ -53,7 +51,9 @@ export function DiffEditor(props: { target: Target }): JSX.Element {
         .refresh(
           { ...DEFAULT_DIFF, ...target.diff, layout: layout.current },
           forced,
-          first ? line.current : undefined,
+          first && target.line !== undefined
+            ? { line: target.line, ...(target.side !== undefined ? { side: target.side } : {}) }
+            : undefined,
           ac.signal,
         )
         .then((s) => !ac.signal.aborted && setStatus(s))

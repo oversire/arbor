@@ -7,6 +7,8 @@ import { changesKind } from './editors/ChangesEditor'
 import { cleanPlanKind } from './editors/CleanPlanEditor'
 import { codeKind } from './editors/CodeEditor'
 import { codeMapKind } from './editors/CodeMapEditor'
+import { commitKind } from './editors/CommitEditor'
+import { compareKind } from './editors/CompareEditor'
 import { diffKind } from './editors/DiffEditor'
 import { flowMapKind } from './editors/FlowMapEditor'
 import { notesExtension } from './editors/notes'
@@ -14,8 +16,10 @@ import { scanKind } from './editors/ScanEditor'
 import { ChangesModel } from './state/changes'
 import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
+import { RangeModel } from './state/range'
 import { createStore } from './state/store'
 import { openUrl, syncUrl } from './state/url'
+import { WorkspacesModel } from './state/workspaces'
 import { CleanView } from './views/CleanView'
 import { codeMapView } from './views/codemap/CodeMapPanel'
 import { syncBrowserHistory } from './views/codemap/history'
@@ -30,13 +34,31 @@ import { NotesStatus } from './views/NotesStatus'
 import { NotesModel } from './views/notes'
 import { PromptPanel } from './views/PromptPanel'
 import { EditStatus } from './workbench/EditStatus'
+import { NoWorkspace } from './workbench/NoWorkspace'
 import { PaletteModel } from './workbench/paletteModel'
 import { Registry, type Services, WorkbenchContext } from './workbench/registry'
 import { Workbench } from './workbench/Workbench'
+import { WorkspaceList } from './workbench/WorkspaceList'
 import './workbench.css'
 
 const FILE_ICON = 'M5 3h9l5 5v13H5z M14 3v5h5'
 const CLEAN_ICON = 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5'
+
+// Gives the local path of an address pathname. It expands ~ with the home folder.
+function localPath(pathname: string, home: string): string {
+  const parts = pathname
+    .split('/')
+    .filter(Boolean)
+    .map((p) => {
+      try {
+        return decodeURIComponent(p)
+      } catch {
+        return p
+      }
+    })
+  if (parts[0] === '~' && home) return [home.replace(/\/+$/, ''), ...parts.slice(1)].join('/')
+  return `/${parts.join('/')}`
+}
 
 async function start(host: HTMLElement): Promise<void> {
   const token = document.querySelector('meta[name="arbor-token"]')?.getAttribute('content') ?? ''
@@ -45,7 +67,7 @@ async function start(host: HTMLElement): Promise<void> {
   const store = createStore({ storage: localStorage })
   store.home.value = home
   if (window.location.pathname === '/') {
-    render(<p>Open a folder with arbor open.</p>, host)
+    render(<WorkspaceList model={new WorkspacesModel(api)} home={home} />, host)
     return
   }
   let resolved: Resolved
@@ -53,7 +75,14 @@ async function start(host: HTMLElement): Promise<void> {
     resolved = await openUrl(store, api, window)
   } catch (err) {
     if (err instanceof ApiError && err.code === 'not_found') {
-      render(<p role="alert">{err.message}</p>, host)
+      render(
+        <NoWorkspace
+          path={localPath(window.location.pathname, home)}
+          model={new WorkspacesModel(api)}
+          home={home}
+        />,
+        host,
+      )
       return
     }
     throw err
@@ -72,6 +101,8 @@ async function start(host: HTMLElement): Promise<void> {
   const edit = new EditModel({ api, store, worktree: (id) => explorer.worktree(id) })
   const clean = new CleanModel({ api, store })
   const changes = new ChangesModel(api, store, explorer)
+  const range = new RangeModel(api, store)
+  const workspaces = new WorkspacesModel(api)
   const services: Services = {
     api,
     store,
@@ -87,6 +118,8 @@ async function start(host: HTMLElement): Promise<void> {
     edit,
     clean,
     changes,
+    range,
+    workspaces,
   }
 
   registry.addView({
@@ -119,6 +152,8 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditor(codeMapKind)
   registry.addEditor(scanKind)
   registry.addEditor(changesKind)
+  registry.addEditor(commitKind)
+  registry.addEditor(compareKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
   syncUrl(store, api, window)

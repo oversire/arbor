@@ -1,11 +1,12 @@
 import type { JSX } from 'preact'
 import { formatKeys } from '../commands/commands'
 import { useServices } from './registry'
+import { WorkspaceSwitch } from './WorkspaceSwitch'
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform)
 
 export function TitleBar(): JSX.Element {
-  const { store, registry, explorer, palette, ops } = useServices()
+  const { store, registry, explorer, palette } = useServices()
   const panels = store.panels.value
   // Each toggle has the names of its views, for example "Notes" or "Code map".
   const toggles = (['bottom', 'right'] as const).map((place) => ({
@@ -18,9 +19,7 @@ export function TitleBar(): JSX.Element {
   return (
     <header class="wb-title">
       <b>Arbor</b>
-      <span class="mono root" title={store.root.value?.path ?? ops.root}>
-        {store.root.value?.path ?? ops.root}
-      </span>
+      <WorkspaceSwitch />
       <button
         type="button"
         class="xcmd"

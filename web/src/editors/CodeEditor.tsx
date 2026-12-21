@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Tab, type Target, tabId } from '../state/store'
 import type { EditorKind } from '../workbench/registry'
 import { useServices } from '../workbench/registry'
+import { BlobBanner } from './BlobBanner'
 import { ConflictView } from './ConflictView'
 import { CodeView } from './codeView'
 
@@ -116,6 +117,7 @@ export function CodeEditor(props: { target: Target }): JSX.Element {
           onCancel={() => edit.backToEditing(id)}
         />
       )}
+      <BlobBanner target={target} />
       <div class={conflict ? 'ed-host hide' : 'ed-host'} ref={host} />
     </div>
   )

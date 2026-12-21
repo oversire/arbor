@@ -212,6 +212,23 @@ describe('url state', () => {
     const url = toUrl(stateOf('folder'), '?map=abc&scope=worktrees&x=1')
     expect(url).toBe('/r?map=abc&x=1')
   })
+
+  it('writes #O for a diff cursor on the old side', () => {
+    const s = stateOf('folder', {
+      kind: 'diff',
+      worktree: 'w',
+      path: 'a.go',
+      diff: { mode: 'all', layout: 'split' },
+    })
+    s.cursor = { line: 7, col: 1, side: 'old' }
+    expect(toUrl(s)).toBe('/r/w/-/diff/a.go?layout=split#O7')
+  })
+
+  it('writes #L for a code cursor on the old side', () => {
+    const s = stateOf('folder', { kind: 'code', worktree: 'w', path: 'a.go' })
+    s.cursor = { line: 4, col: 1, side: 'old' }
+    expect(toUrl(s)).toBe('/r/w/a.go#L4')
+  })
 })
 
 function fakeWindow(href: string, extraLocation: Record<string, unknown> = {}) {

@@ -48,6 +48,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
 | `arbor changes` | `GET /v1/changes` | read | Show the changes of all worktrees in a folder |
 | `arbor clean plan` | `GET /v1/clean/plan` | read | List the worktrees that are safe to remove, as a dry run |
+| `arbor commit show` | `GET /v1/commit` | read | Show one commit: the header and the changed files |
 | `arbor config get` | `GET /v1/config` | read | Show the settings of Arbor |
 | `arbor config ls` | `GET /v1/config/ls` | read | List the settings of Arbor with the defaults |
 | `arbor config set` | `POST /v1/config/set` | write | Change one setting of Arbor |

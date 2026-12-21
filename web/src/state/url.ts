@@ -40,7 +40,7 @@ function escapeSlash(p: string): string {
     .join('/')
 }
 
-function addressPath(abs: string, home: string): string {
+export function addressPath(abs: string, home: string): string {
   const p = cleanPath(abs)
   let rel = p
   if (home) {
@@ -126,7 +126,8 @@ function hashOf(s: State, t: Target | undefined): string {
   const cursor = s.cursor?.line
   const line = cursor ?? t.line
   if (line === undefined) return ''
-  const old = t.side === 'old' && (t.kind === 'diff' || t.kind === 'commit' || t.kind === 'compare')
+  const side = s.cursor?.side ?? t.side
+  const old = side === 'old' && (t.kind === 'diff' || t.kind === 'commit' || t.kind === 'compare')
   const prefix = old ? 'O' : 'L'
   let hash = `#${prefix}${line}`
   const end = cursor === undefined ? t.endLine : undefined
@@ -315,6 +316,7 @@ export function syncUrl(store: Store, api: ApiClient, win: UrlWindow): () => voi
     store.activeTab.value
     store.scope.value
     store.cursor.value?.line
+    store.cursor.value?.side
     store.home.value
     if (!frame) frame = win.requestAnimationFrame(write)
   })

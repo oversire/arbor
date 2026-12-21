@@ -4,6 +4,7 @@ export const OPS = [
   { name: 'branch ls', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/branches', args: [{ name: 'repo', type: 'worktree', required: false, positional: true }, { name: 'remote', type: 'bool', required: false, positional: false }] },
   { name: 'changes', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/changes', args: [{ name: 'path', type: 'path', required: false, positional: true }, { name: 'part', type: 'list', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'clean plan', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/clean/plan', args: [{ name: 'repo', type: 'string', required: false, positional: false }, { name: 'idle_days', type: 'int', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }] },
+  { name: 'commit show', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/commit', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'rev', type: 'string', required: true, positional: true }, { name: 'path', type: 'string', required: false, positional: false }] },
   { name: 'config get', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/config', args: [] },
   { name: 'config ls', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/config/ls', args: [] },
   { name: 'config set', kind: 'write', scope: 'hub', method: 'POST', path: '/v1/config/set', args: [{ name: 'key', type: 'string', required: true, positional: true }, { name: 'value', type: 'string', required: true, positional: true }] },
@@ -46,6 +47,7 @@ export interface OpInputs {
   'branch ls': { repo?: string; remote?: boolean }
   'changes': { path?: string; part?: string[]; base?: string }
   'clean plan': { repo?: string; idle_days?: number; base?: string }
+  'commit show': { worktree: string; rev: string; path?: string }
   'config get': Record<string, never>
   'config ls': Record<string, never>
   'config set': { key: 'edit_main' | 'hub_idle' | 'port' | 'serve_tailnet' | 'worker_idle'; value: string }

@@ -8,7 +8,9 @@ import type { EditorExtension } from '../editors/extensions'
 import type { ChangesModel } from '../state/changes'
 import type { CleanModel } from '../state/clean'
 import type { EditModel } from '../state/edit'
+import type { RangeModel } from '../state/range'
 import type { Store, Target } from '../state/store'
+import type { WorkspacesModel } from '../state/workspaces'
 import type { MarksModel } from '../views/codemap/marksModel'
 import type { MapModel } from '../views/codemap/model'
 import type { ScanModel } from '../views/codemap/scanModel'
@@ -121,6 +123,8 @@ export type Services = {
   edit: EditModel
   clean: CleanModel
   changes: ChangesModel
+  range: RangeModel
+  workspaces: WorkspacesModel
 }
 
 export const WorkbenchContext = createContext<Services | null>(null)

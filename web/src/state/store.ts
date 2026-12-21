@@ -28,7 +28,7 @@ export type Target = {
 }
 export type TabId = string
 export type Tab = { id: TabId; target: Target; title: string; preview: boolean }
-export type Cursor = { line: number; col: number }
+export type Cursor = { line: number; col: number; side?: 'old' }
 // What the code map shows: a worktree and, in follow mode, the file, the line and the symbol id of the cursor.
 export type MapFocus = { worktree: string; path?: string; line?: number; symbol?: string; section?: string }
 export type Sizes = Record<string, number>
@@ -66,6 +66,8 @@ export function tabId(t: Target): TabId {
 const PAGE_TITLES: Record<string, string> = {
   changes: 'Changes',
   clean: 'Clean up',
+  commit: 'Commit',
+  compare: 'Compare',
   flow: 'Flows',
   map: 'Calls',
   scan: 'Scan',
@@ -212,10 +214,16 @@ export class Store {
 
   activate(id: TabId): void {
     const prev = this.active.peek()
-    const line = this.cursor.peek()?.line
+    const cursor = this.cursor.peek()
     let tabs = this.tabs.peek()
-    if (prev && prev !== id && line !== undefined) {
-      tabs = tabs.map((x) => (x.id === prev ? { ...x, target: { ...x.target, line } } : x))
+    if (prev && prev !== id && cursor !== undefined) {
+      tabs = tabs.map((x) => {
+        if (x.id !== prev) return x
+        const target: Target = { ...x.target, line: cursor.line }
+        if (cursor.side === 'old') target.side = 'old'
+        else delete target.side
+        return { ...x, target }
+      })
       this.tabs.value = tabs
     }
     const tab = tabs.find((x) => x.id === id)
@@ -312,7 +320,10 @@ function withLine(t: Target, line: number | undefined): Target {
 }
 
 function lineCursor(tab: Tab | undefined): Cursor | undefined {
-  return tab?.target.line === undefined ? undefined : { line: tab.target.line, col: 1 }
+  if (tab?.target.line === undefined) return undefined
+  const cursor: Cursor = { line: tab.target.line, col: 1 }
+  if (tab.target.side === 'old') cursor.side = 'old'
+  return cursor
 }
 
 export function createStore(deps: { storage: Storage }): Store {

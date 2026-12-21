@@ -46,6 +46,9 @@ func TestFindOps(t *testing.T) {
 		{"diff", map[string]any{"worktree": ".wt/d1/dev", "base": "checkout"}, []string{`"base":{"ref":"dev"`, `"mode":"all"`, `"status":"untracked"`, `"path":"u.txt"`}},
 		{"diff", map[string]any{"worktree": ".wt/x1/det", "base": "checkout"}, []string{`"base":{"ref":"` + heads.det + `"`, `"mode":"all"`}},
 		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{`"worktree":".wt/g1/solo"`, `"branch":"g1"`, `"ahead_of_base":1`, `"behind_base":0`, `"base":{"ref":"main"`}},
+		{"commit show", map[string]any{"worktree": "hist", "rev": heads.commit}, []string{`"sha":"` + heads.commit + `"`, `"parents":["`, `"author_email":"test@example.com"`, `"files":[{`, `"stats"`, `"body":"body of add b"`}},
+		{"commit show", map[string]any{"worktree": "hist", "rev": heads.commit, "path": "b.txt"}, []string{`"path":"b.txt"`}},
+		{"commit show", map[string]any{"worktree": "hist", "rev": heads.merge}, []string{`"side.txt"`}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +81,44 @@ func TestFindOps(t *testing.T) {
 	}
 }
 
+func TestCommitShowFiles(t *testing.T) {
+	t.Parallel()
+	byName, heads := findOpsAt(t)
+	tests := []struct {
+		name   string
+		args   map[string]any
+		has    string
+		absent string
+	}{
+		{"path keeps only that file", map[string]any{"worktree": "hist", "rev": heads.commit, "path": "b.txt"}, `"path":"b.txt"`, `"path":"a.txt"`},
+		{"merge diffs against the first parent", map[string]any{"worktree": "hist", "rev": heads.merge}, `"path":"side.txt"`, `"path":"main.txt"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			op := byName["commit show"]
+			in, err := op.Input(tc.args, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := op.Run(context.Background(), in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), tc.has) {
+				t.Errorf("output has no %s: %s", tc.has, data)
+			}
+			if strings.Contains(string(data), tc.absent) {
+				t.Errorf("output has %s: %s", tc.absent, data)
+			}
+		})
+	}
+}
+
 func TestFindOpsErrors(t *testing.T) {
 	t.Parallel()
 	byName := findOps(t)
@@ -101,6 +142,8 @@ func TestFindOpsErrors(t *testing.T) {
 		{"diff", map[string]any{"worktree": "solo", "base": "nope"}},
 		{"status", map[string]any{"worktree": "nope"}},
 		{"status", map[string]any{"worktree": "solo", "base": "nope"}},
+		{"commit show", map[string]any{"worktree": "hist", "rev": "nope"}},
+		{"commit show", map[string]any{"worktree": "nope", "rev": "main"}},
 	}
 	for _, tc := range tests {
 		op := byName[tc.name]
@@ -151,7 +194,7 @@ func TestFindOpsValidation(t *testing.T) {
 
 func TestFindOpsText(t *testing.T) {
 	t.Parallel()
-	byName := findOps(t)
+	byName, heads := findOpsAt(t)
 	run := func(name string, args map[string]any) string {
 		t.Helper()
 		op := byName[name]
@@ -177,6 +220,7 @@ func TestFindOpsText(t *testing.T) {
 		{"diff", map[string]any{"worktree": ".wt/g1/solo"}, []string{"modified a.txt", "-a\n", "+a changed", "untracked d.txt", "added c.txt"}},
 		{"status", map[string]any{"worktree": ".wt/g1/solo"}, []string{"g1: 1 ahead of base", "1 staged", "base main ("}},
 		{"worktree ls", map[string]any{"status": true, "repo": "solo"}, []string{"g1: 1 ahead of base"}},
+		{"commit show", map[string]any{"worktree": "hist", "rev": heads.commit}, []string{"commit " + heads.commit + "\n", "Author: Test <test@example.com>", "    add b\n", "1 files, +1 -0"}},
 	}
 	for _, tc := range tests {
 		got := run(tc.name, tc.args)
@@ -248,7 +292,7 @@ func TestFindErr(t *testing.T) {
 	}
 }
 
-type findHeads struct{ det string }
+type findHeads struct{ det, commit, merge string }
 
 func findOps(t *testing.T) map[string]Op {
 	t.Helper()
@@ -300,11 +344,25 @@ func findOpsAt(t *testing.T) (map[string]Op, findHeads) {
 	detHead := det.Git("rev-parse", "HEAD")
 	det.Git("checkout", "-q", "--detach")
 	det.Worktree(filepath.Join(root, ".wt", "x1", "det"), "x1")
+	hist := gittest.New(t, filepath.Join(root, "hist"))
+	hist.Write("a.txt", "a\n")
+	hist.Commit("root")
+	hist.Write("b.txt", "b\n")
+	commit := hist.Commit("add b\n\nbody of add b")
+	hist.Git("tag", "v1", commit)
+	hist.Git("checkout", "-q", "-b", "side")
+	hist.Write("side.txt", "s\n")
+	hist.Commit("side change")
+	hist.Git("checkout", "-q", "main")
+	hist.Write("main.txt", "m\n")
+	hist.Commit("main change")
+	hist.Git("merge", "--no-ff", "-q", "-m", "merge side", "side")
+	merge := hist.Git("rev-parse", "HEAD")
 	g := gittest.Runner(t)
 	sc := scan.NewService(root, 4, g)
 	out := map[string]Op{}
 	for _, op := range FindOps(sc, files.NewService(g, files.DefaultLimits(), nil, nil)) {
 		out[op.Name] = op
 	}
-	return out, findHeads{det: detHead}
+	return out, findHeads{det: detHead, commit: commit, merge: merge}
 }

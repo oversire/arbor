@@ -62,7 +62,11 @@ export function ChangesEditor(props: { target: Target }): JSX.Element {
       registry.editorExtensions(),
     )
     const ac = new AbortController()
-    dv.refresh({ ...DEFAULT_DIFF, mode: 'all', base: selected.base, layout }, false, target.line, ac.signal)
+    const at =
+      target.line === undefined
+        ? undefined
+        : { line: target.line, ...(target.side !== undefined ? { side: target.side } : {}) }
+    dv.refresh({ ...DEFAULT_DIFF, mode: 'all', base: selected.base, layout }, false, at, ac.signal)
       .then((s) => {
         if (!ac.signal.aborted) setStatus(s)
       })

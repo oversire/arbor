@@ -312,6 +312,45 @@ func TestDiffErrors(t *testing.T) {
 	}
 }
 
+func TestDiffCommitsOfRef(t *testing.T) {
+	t.Parallel()
+	svc, repo := newRepo(t, DefaultLimits())
+	repo.Write("a.txt", "a\n")
+	repo.Commit("base")
+	repo.Git("checkout", "-q", "-b", "feat")
+	repo.Write("f1.txt", "1\n")
+	repo.Commit("feat one")
+	repo.Write("f2.txt", "2\n")
+	repo.Commit("feat two")
+	repo.Git("checkout", "-q", "main")
+	repo.Write("m.txt", "m\n")
+	repo.Commit("main one")
+	tests := []struct {
+		name string
+		c    Checkout
+		want []string
+	}{
+		{"ref feat", Checkout{Dir: repo.Dir, Ref: "feat"}, []string{"feat two", "feat one"}},
+		{"no ref", Checkout{Dir: repo.Dir}, []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := svc.Diff(context.Background(), tc.c, DiffQuery{Base: "main"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var subjects []string
+			for _, cm := range got.Commits {
+				subjects = append(subjects, cm.Subject)
+			}
+			if !slices.Equal(subjects, tc.want) {
+				t.Errorf("commits = %v, want %v", subjects, tc.want)
+			}
+		})
+	}
+}
+
 func TestDiffRootCommit(t *testing.T) {
 	t.Parallel()
 	svc, repo := newRepo(t, DefaultLimits())

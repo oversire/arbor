@@ -38,8 +38,8 @@ export class EditAccess {
   }
 }
 
-// Reports the cursor to the store one time for each frame.
-function cursorReporter(ctx: EditorContext): Extension {
+// Reports the cursor to the store one time for each frame. side 'old' reports a cursor on the old side of a diff.
+export function cursorReporter(ctx: EditorContext, side?: 'old'): Extension {
   let frame = 0
   return EditorView.updateListener.of((u) => {
     if (!u.selectionSet || frame) return
@@ -47,7 +47,10 @@ function cursorReporter(ctx: EditorContext): Extension {
       frame = 0
       const head = u.view.state.selection.main.head
       const line = u.view.state.doc.lineAt(head)
-      ctx.store.setCursor({ line: line.number, col: head - line.from + 1 })
+      const col = head - line.from + 1
+      ctx.store.setCursor(
+        side === 'old' ? { line: line.number, col, side: 'old' } : { line: line.number, col },
+      )
     })
   })
 }

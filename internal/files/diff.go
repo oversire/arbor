@@ -377,9 +377,13 @@ func (s *Service) generated(ctx context.Context, c Checkout, files []FileDiff) m
 	return out
 }
 
-// commits lists merge_base..HEAD, newest first.
+// commits lists merge_base..HEAD, or merge_base..ref for a ref checkout, newest first.
 func (s *Service) commits(ctx context.Context, c Checkout, b Base) ([]Commit, error) {
-	out, err := s.git.Read(ctx, c.Dir, "log", "-z", "--max-count="+strconv.Itoa(maxCommits), "--format=%H%x1f%s%x1f%an%x1f%aI", b.MergeBase+"..HEAD")
+	head := headRef
+	if c.Ref != "" {
+		head = c.Ref
+	}
+	out, err := s.git.Read(ctx, c.Dir, "log", "-z", "--max-count="+strconv.Itoa(maxCommits), "--format=%H%x1f%s%x1f%an%x1f%aI", b.MergeBase+".."+head)
 	if err != nil {
 		return nil, fmt.Errorf("list commits of %s: %w", c.Dir, err)
 	}
