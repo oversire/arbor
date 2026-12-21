@@ -38,11 +38,13 @@ type Peers interface {
 
 // Options is the config of the server. Peers is necessary for the tailnet listeners.
 type Options struct {
-	Port    int
-	Token   string
-	UI      fs.FS
-	Version string
-	Peers   Peers
+	Port     int
+	Token    string
+	UI       fs.FS
+	Version  string
+	Peers    Peers
+	Home     string
+	Redirect func(ctx context.Context, u *url.URL, referer string) (string, bool)
 }
 
 // Server serves the ops, the event stream and the embedded UI on one or more listeners.
@@ -326,7 +328,7 @@ func (s *Server) handle(op ops.Op) http.HandlerFunc {
 			s.fail(w, err, nil)
 			return
 		}
-		out, err := op.Run(r.Context(), in)
+		out, err := op.Run(ops.WithOrigin(r.Context(), "http://"+r.Host), in)
 		if err != nil {
 			s.fail(w, err, out)
 			return
@@ -439,7 +441,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, st ops.Stream) {
 	}
 }
 
-// serveUI serves a file of the UI. A path that is not a file gives index.html, with the token.
+// serveUI serves a file of the UI. A path that is not a file gives a redirect or index.html, with the token.
 func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		s.fail(w, fmt.Errorf("%w: method %s is not allowed", ops.ErrValidation, r.Method), nil)
@@ -463,12 +465,21 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.opts.Redirect != nil {
+		if target, ok := s.opts.Redirect(r.Context(), r.URL, r.Referer()); ok {
+			w.Header().Set("Location", target)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
 	index, err := fs.ReadFile(s.opts.UI, "index.html")
 	if err != nil {
 		s.notBuilt(w)
 		return
 	}
-	meta := `<meta name="arbor-token" content="` + html.EscapeString(s.opts.Token) + `">`
+	meta := `<meta name="arbor-token" content="` + html.EscapeString(s.opts.Token) + `">` +
+		`<meta name="arbor-home" content="` + html.EscapeString(s.opts.Home) + `">`
 	index = bytes.Replace(index, []byte("</head>"), []byte(meta+"</head>"), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

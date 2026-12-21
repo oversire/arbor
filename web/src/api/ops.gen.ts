@@ -25,6 +25,7 @@ export const OPS = [
   { name: 'ops', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/ops', args: [] },
   { name: 'prompt', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/prompt', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'scope', type: 'string', required: false, positional: false }, { name: 'kind', type: 'list', required: false, positional: false }] },
   { name: 'repo ls', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/repos', args: [{ name: 'fresh', type: 'bool', required: false, positional: false }] },
+  { name: 'resolve', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/resolve', args: [{ name: 'target', type: 'path', required: true, positional: true }] },
   { name: 'scan', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/scan', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'format', type: 'string', required: false, positional: false }, { name: 'fail_on', type: 'string', required: false, positional: false }, { name: 'kinds', type: 'list', required: false, positional: false }, { name: 'limit', type: 'int', required: false, positional: false }, { name: 'accepted', type: 'bool', required: false, positional: false }] },
   { name: 'scan accept', kind: 'write', scope: 'workspace', method: 'POST', path: '/v1/scan/accept', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'note', type: 'text', required: false, positional: false }] },
   { name: 'scan reopen', kind: 'write', scope: 'workspace', method: 'POST', path: '/v1/scan/reopen', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }] },
@@ -64,6 +65,7 @@ export interface OpInputs {
   'ops': Record<string, never>
   'prompt': { worktree: string; scope?: 'worktree' | 'group'; kind?: ('must' | 'should' | 'question' | 'nit')[] }
   'repo ls': { fresh?: boolean }
+  'resolve': { target: string }
   'scan': { worktree: string; base?: string; format?: 'text' | 'json' | 'md'; fail_on?: 'high' | 'medium' | 'low'; kinds?: ('sql' | 'file' | 'out' | 'exe' | 'loop' | 'conc' | 'wait' | 'cpu' | 'join' | 'scan' | 'star' | 'sort' | 'mat')[]; limit?: number; accepted?: boolean }
   'scan accept': { worktree: string; id: string[]; base?: string; note?: string }
   'scan reopen': { worktree: string; id: string[] }

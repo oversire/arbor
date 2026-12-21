@@ -42,6 +42,7 @@ type ClientOptions = {
   ops?: readonly OpSpec[]
   fetch?: typeof fetch
   eventSource?: (url: string) => EventSource
+  workspace?: string
 }
 
 const RETRY_FIRST = 1000
@@ -53,6 +54,7 @@ export class ApiClient {
   private readonly ops: readonly OpSpec[]
   private readonly doFetch: typeof fetch
   private readonly makeSource: (url: string) => EventSource
+  private workspace: string | undefined
 
   constructor(opts: ClientOptions) {
     this.token = opts.token
@@ -60,6 +62,12 @@ export class ApiClient {
     this.ops = opts.ops ?? OPS
     this.doFetch = opts.fetch ?? ((input, init) => fetch(input, init))
     this.makeSource = opts.eventSource ?? ((url) => new EventSource(url))
+    this.workspace = opts.workspace
+  }
+
+  // Names the workspace of each later call. The event stream gets it in the query.
+  setWorkspace(root: string | undefined): void {
+    this.workspace = root
   }
 
   async call<N extends OpName>(op: N, input?: OpInputs[N], opts: CallOptions = {}): Promise<OpOutput<N>> {
@@ -83,11 +91,14 @@ export class ApiClient {
   ): { url: string; init: RequestInit } {
     const init: RequestInit = { method: spec.method }
     if (opts.signal) init.signal = opts.signal
+    const workspace = this.workspace !== undefined ? { 'X-Arbor-Workspace': this.workspace } : {}
     if (spec.method === 'GET') {
       const q = query(values)
+      if (this.workspace !== undefined) init.headers = workspace
       return { url: this.base + spec.path + (q ? `?${q}` : ''), init }
     }
     const headers: Record<string, string> = {
+      ...workspace,
       'Content-Type': 'application/json',
       'X-Arbor-Token': this.token,
     }
@@ -113,7 +124,7 @@ export class ApiClient {
   // Opens the event stream. It opens again with backoff and sends a resync after a new open.
   watch(worktrees: string[], on: (ev: ArborEvent) => void): () => void {
     const path = this.ops.find((o) => o.name === 'events watch')?.path ?? '/v1/events'
-    const q = query({ worktree: worktrees })
+    const q = query({ worktree: worktrees, workspace: this.workspace })
     const url = this.base + path + (q ? `?${q}` : '')
     let source: EventSource | undefined
     let timer: ReturnType<typeof setTimeout> | undefined

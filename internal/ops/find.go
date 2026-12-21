@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/codemap"
+	"github.com/oversire/arbor/internal/address"
 	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
@@ -395,6 +396,13 @@ func worktreeList(snap *scan.Snapshot, repo string) (WorktreeList, error) {
 
 // findErr maps the errors of the find, file and code map services to the errors of ops.
 func findErr(err error) error {
+	var addrErr *address.Error
+	if errors.As(err, &addrErr) {
+		if errors.Is(addrErr.Kind, address.ErrBadAddress) {
+			return Fail(ErrValidation, "%s", addrErr.Msg)
+		}
+		return Fail(ErrNotFound, "%s", addrErr.Msg)
+	}
 	switch {
 	case errors.Is(err, scan.ErrNotFound), errors.Is(err, files.ErrNotFound), errors.Is(err, git.ErrUnknownRev), errors.Is(err, codemap.ErrNotFound), errors.Is(err, changes.ErrNotFound):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)

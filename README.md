@@ -68,6 +68,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor ops` | `GET /v1/ops` | read | List all operations |
 | `arbor prompt` | `GET /v1/prompt` | read | Make the prompt for an agent from the notes |
 | `arbor repo ls` | `GET /v1/repos` | read | List the repos under the root |
+| `arbor resolve` | `GET /v1/resolve` | read | Tell the workspace, worktree, file and line of an address or a path |
 | `arbor scan` | `GET /v1/scan` | read | Scan a worktree for risky cost: database, disk, network and CPU |
 | `arbor scan accept` | `POST /v1/scan/accept` | write | Accept scan findings until their code changes |
 | `arbor scan reopen` | `POST /v1/scan/reopen` | write | Show accepted scan findings again |
@@ -90,6 +91,24 @@ Arbor serves /src on http://mbp.example.ts.net:7691
 ```
 
 `serve` reads the tailnet each minute. Thus Tailscale can start after Arbor. `serve` prints a line when a tailnet listener opens or closes.
+
+### Addresses
+
+The address of a page is the path of the file or folder on disk. `/~` is the home folder of the hub. `/-/` ends the worktree path and names a git view. `#L` names a line and `#O` names the old side of a diff. A path that ends in `:LINE` redirects to `#L`. An old `/?wt=` link redirects to the path address.
+
+| Address | Shows |
+| --- | --- |
+| `/` | the workspace list |
+| `/~/Projects/ws/arbor/cmd/arbor/local.go#L272` | the file in the working tree, at line 272 |
+| `/~/Projects/ws/arbor/-/blob/feature/x/cmd/arbor/local.go#L272-L290` | the file at the branch `feature/x`, read only |
+| `/~/Projects/ws/arbor/-/commit/a1b2c3d/cmd/arbor/local.go#O268` | the file change in a commit, line 268 on the old side |
+| `/~/Projects/ws/arbor/-/diff/cmd/arbor/local.go` | all changes of the file against the base |
+| `/~/Projects/ws/arbor/-/diff/cmd/arbor/local.go?base=checkout` | the same, against the branch of the main checkout |
+| `/~/Projects/ws/arbor/-/compare/main...feature/x/web` | the changes between two refs, below `web` |
+| `/~/Projects/ws/-/changes?part=.wt/oversire-12&base=checkout` | the changes of all worktrees of a folder |
+| `/~/Projects/ws/arbor/README.md:12` | redirect to `.../README.md#L12` |
+
+`arbor resolve ADDRESS` shows the workspace, worktree, view, revision, file and lines of an address or a path.
 
 The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
 

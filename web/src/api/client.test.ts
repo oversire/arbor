@@ -77,6 +77,60 @@ describe('ApiClient.call on a POST', () => {
   })
 })
 
+describe('ApiClient workspace', () => {
+  it('sends X-Arbor-Workspace on a GET and a POST', async () => {
+    const calls: Call[] = []
+    const client = new ApiClient({
+      token: 'tok',
+      ops: [
+        { name: 'ops', method: 'GET', path: '/v1/ops' },
+        { name: 'x write', method: 'POST', path: '/v1/x/write' },
+      ],
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), init: init ?? {} })
+        return new Response('{}')
+      },
+    })
+    client.setWorkspace('/r')
+    await client.call('ops')
+    const post = client as unknown as { call(op: string, input: object, opts: object): Promise<unknown> }
+    await post.call('x write', {}, {})
+    const getHeaders = calls[0]?.init.headers as Record<string, string>
+    const postHeaders = calls[1]?.init.headers as Record<string, string>
+    expect(getHeaders['X-Arbor-Workspace']).toBe('/r')
+    expect(postHeaders['X-Arbor-Workspace']).toBe('/r')
+  })
+
+  it('sends no workspace header with no workspace', async () => {
+    const calls: Call[] = []
+    const client = new ApiClient({
+      token: 'tok',
+      fetch: async (input, init) => {
+        calls.push({ url: String(input), init: init ?? {} })
+        return new Response('{}')
+      },
+    })
+    await client.call('ops')
+    expect(calls[0]?.init.headers).toBeUndefined()
+  })
+
+  it('adds workspace to the watch query', () => {
+    const sources: FakeSource[] = []
+    const client = new ApiClient({
+      token: 't',
+      eventSource: (url) => {
+        const s = new FakeSource(url)
+        sources.push(s)
+        return s as unknown as EventSource
+      },
+    })
+    client.setWorkspace('/r')
+    const stop = client.watch(['a'], () => undefined)
+    expect(sources[0]?.url).toBe('/v1/events?worktree=a&workspace=%2Fr')
+    stop()
+  })
+})
+
 class FakeSource {
   onopen: (() => void) | null = null
   onmessage: ((m: { data: string }) => void) | null = null

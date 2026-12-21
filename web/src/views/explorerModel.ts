@@ -329,6 +329,12 @@ export class ExplorerModel {
       effect(() => {
         if (this.store.scope.value === 'branches' && !this.branches.peek()) void this.loadBranches()
       }),
+      effect(() => {
+        const f = this.store.revealFolder.value
+        if (!f || this.snapshot.peek().state !== 'ready') return
+        this.store.revealFolder.value = undefined
+        void this.reveal({ kind: 'code', worktree: f.worktree, path: f.path }, true)
+      }),
       effect(() => this.api.watch(watched.value, (ev) => void this.onEvent(ev))),
     ]
     void this.refresh().then(() => {

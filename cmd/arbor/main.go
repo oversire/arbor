@@ -21,6 +21,7 @@ import (
 	"github.com/oversire/arbor/codemap/script"
 	"github.com/oversire/arbor/codemap/sqlfront"
 	"github.com/oversire/arbor/internal/accept"
+	"github.com/oversire/arbor/internal/address"
 	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/clean"
 	"github.com/oversire/arbor/internal/cli"
@@ -50,6 +51,7 @@ type app struct {
 	hub        *events.Hub
 	home       home.Home
 	workspaces *home.Workspaces
+	addr       *address.Resolver
 	git        *git.Runner
 	scan       *scan.Service
 	files      *files.Service
@@ -171,6 +173,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		log:     slog.Default().With("source", "arbor"),
 	}
 	a.workspaces = h.NewWorkspaces(time.Now)
+	a.addr = address.NewResolver(a.git, a.workspaces, getenv("HOME"), func() string {
+		return fmt.Sprintf("http://127.0.0.1:%d", a.config.Get().HubPort())
+	})
 	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
 		a.reg.Add(op)
 	}
@@ -185,6 +190,9 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.WorkspaceOps(a.workspaces, getenv("HOME"), time.Now) {
+		a.reg.Add(op)
+	}
+	for _, op := range ops.AddressOps(a.addr, getenv("HOME")) {
 		a.reg.Add(op)
 	}
 	planner := clean.NewPlanner(a.scan, a.git, clean.NewGuard(a.git, time.Now), a.hub, time.Now)

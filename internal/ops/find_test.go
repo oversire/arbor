@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/oversire/arbor/internal/address"
 	"github.com/oversire/arbor/internal/changes"
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
@@ -227,6 +228,22 @@ func TestFindErr(t *testing.T) {
 	for _, in := range []error{files.ErrBadPath, files.ErrBadQuery, changes.ErrBadQuery} {
 		if err := findErr(in); !errors.Is(err, ErrValidation) || !errors.Is(err, in) {
 			t.Errorf("findErr(%v) = %v", in, err)
+		}
+	}
+	addrTests := []struct {
+		kind error
+		code string
+	}{
+		{address.ErrBadAddress, "validation"},
+		{address.ErrNotInWorkspace, "not_found"},
+		{address.ErrUnknownRev, "not_found"},
+		{address.ErrNotWorktree, "not_found"},
+	}
+	for _, tc := range addrTests {
+		in := &address.Error{Kind: tc.kind, Msg: "The message."}
+		err := findErr(in)
+		if Code(err) != tc.code || err.Error() != "The message." {
+			t.Errorf("findErr(%v) = %v, code %q", tc.kind, err, Code(err))
 		}
 	}
 }

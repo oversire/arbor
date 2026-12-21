@@ -35,6 +35,7 @@ export type Sizes = Record<string, number>
 export type Panels = { side: boolean; right: boolean; bottom: boolean }
 export type State = {
   root: Root
+  home: string
   scope: Scope
   tabs: Tab[]
   active?: TabId
@@ -56,7 +57,9 @@ const PANELS_KEY = 'arbor.panels'
 const DEFAULT_PANELS: Panels = { side: true, right: true, bottom: true }
 
 export function tabId(t: Target): TabId {
-  return `${t.kind}|${t.worktree}|${t.ref ?? ''}|${t.path}`
+  const base = `${t.kind}|${t.worktree}|${t.ref ?? ''}`
+  if (t.kind === 'commit' || t.kind === 'compare') return base
+  return `${base}|${t.path}`
 }
 
 // The titles of the page tabs: tabs with no file.
@@ -101,6 +104,9 @@ const isPanels = (v: unknown): v is Panels =>
 // The UI state. Each view reads the signals and calls the actions.
 export class Store {
   readonly root = signal<Root | undefined>(undefined)
+  readonly home = signal('')
+  // A folder that the explorer reveals after a path address opens.
+  readonly revealFolder = signal<{ worktree: string; path: string } | undefined>(undefined)
   readonly scope = signal<Scope>('folder')
   readonly tabs = signal<Tab[]>([])
   readonly active = signal<TabId | undefined>(undefined)
@@ -268,6 +274,7 @@ export class Store {
   snapshot(): State {
     const s: State = {
       root: this.root.peek() ?? { path: '', kind: 'folder', version: '' },
+      home: this.home.peek(),
       scope: this.scope.peek(),
       tabs: this.tabs.peek(),
       follow: this.follow.peek(),
@@ -285,13 +292,23 @@ export class Store {
 
 function mergeTarget(have: Target, t: Target): Target {
   if (t.kind === 'changes' && have.kind === 'changes') {
-    const target: Target = { ...have, path: t.path }
-    if (t.line !== undefined) target.line = t.line
+    const target: Target = { ...withLine(have, t.line), path: t.path }
     if (t.changes !== undefined) target.changes = t.changes
     if (t.side !== undefined) target.side = t.side
     return target
   }
-  return t.line === undefined ? have : { ...have, line: t.line }
+  if (t.kind !== 'commit' && t.kind !== 'compare' && t.kind !== 'changes') {
+    return withLine(have, t.line)
+  }
+  const next: Target = { ...withLine(have, t.line), path: t.path }
+  if (t.side !== undefined) next.side = t.side
+  else delete next.side
+  if (t.changes !== undefined) next.changes = t.changes
+  return next
+}
+
+function withLine(t: Target, line: number | undefined): Target {
+  return line === undefined ? t : { ...t, line }
 }
 
 function lineCursor(tab: Tab | undefined): Cursor | undefined {

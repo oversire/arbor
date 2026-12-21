@@ -1,0 +1,224 @@
+[
+  {
+    "name": "code line",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "code",
+      "file": "cmd/arbor/local.go",
+      "line": 272
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/cmd/arbor/local.go#L272"
+  },
+  {
+    "name": "code outside home",
+    "home": "/Users/me",
+    "workspace": "/opt/ws",
+    "target": {
+      "workspace": "/opt/ws",
+      "worktree": "arbor",
+      "view": "code",
+      "file": "a.go"
+    },
+    "url": "http://127.0.0.1:7691/opt/ws/arbor/a.go"
+  },
+  {
+    "name": "folder in worktree",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "folder",
+      "file": "sub"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/sub"
+  },
+  {
+    "name": "plain folder",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "folder": "notes",
+      "view": "folder"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/notes"
+  },
+  {
+    "name": "spaces in file",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "code",
+      "file": "my dir/a b.txt"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/my%20dir/a%20b.txt"
+  },
+  {
+    "name": "special characters",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "code",
+      "file": "a#b%c?.go"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/a%23b%25c%3F.go"
+  },
+  {
+    "name": "dash segment",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "code",
+      "file": "-/x.go"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/%2D/x.go"
+  },
+  {
+    "name": "blob ref with slash and line range",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "blob",
+      "rev": "feature/x",
+      "file": "cmd/arbor/local.go",
+      "line": 272,
+      "end_line": 290
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/blob/feature/x/cmd/arbor/local.go#L272-L290"
+  },
+  {
+    "name": "commit old side",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "commit",
+      "rev": "a1b2c3d",
+      "file": "cmd/arbor/local.go",
+      "line": 268,
+      "side": "old"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/commit/a1b2c3d/cmd/arbor/local.go#O268"
+  },
+  {
+    "name": "diff checkout",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "diff",
+      "base": "checkout",
+      "file": "cmd/arbor/local.go"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/diff/cmd/arbor/local.go?base=checkout"
+  },
+  {
+    "name": "diff main commits",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "diff",
+      "base": "main",
+      "mode": "commits",
+      "file": "cmd/arbor/local.go"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/diff/cmd/arbor/local.go?base=main&mode=commits"
+  },
+  {
+    "name": "compare",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "compare",
+      "base": "main",
+      "rev": "feature/x",
+      "file": "web"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/compare/main...feature/x/web"
+  },
+  {
+    "name": "changes parts",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "folder": ".",
+      "view": "changes",
+      "base": "checkout",
+      "parts": [".wt/a", ".wt/b"],
+      "file": ".wt/a/x.go"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/-/changes/.wt/a/x.go?base=checkout&part=.wt%2Fa&part=.wt%2Fb"
+  },
+  {
+    "name": "map",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "map"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/map"
+  },
+  {
+    "name": "flow",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "flow"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/flow"
+  },
+  {
+    "name": "scan",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "scan"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/scan"
+  },
+  {
+    "name": "clean",
+    "home": "/Users/me",
+    "workspace": "/Users/me/Projects/ws",
+    "target": {
+      "workspace": "/Users/me/Projects/ws",
+      "worktree": "arbor",
+      "view": "clean"
+    },
+    "url": "http://127.0.0.1:7691/~/Projects/ws/arbor/-/clean"
+  },
+  {
+    "name": "workspaces",
+    "home": "/Users/me",
+    "workspace": "",
+    "target": {
+      "view": "workspaces"
+    },
+    "url": "http://127.0.0.1:7691/"
+  }
+]

@@ -380,3 +380,16 @@ func Encode(w io.Writer, v any) error {
 	}
 	return nil
 }
+
+type originKey struct{}
+
+// WithOrigin stores the origin of an HTTP request in ctx.
+func WithOrigin(ctx context.Context, origin string) context.Context {
+	return context.WithValue(ctx, originKey{}, origin)
+}
+
+// Origin gives the origin of the HTTP request in ctx, or "".
+func Origin(ctx context.Context) string {
+	s, _ := ctx.Value(originKey{}).(string)
+	return s
+}

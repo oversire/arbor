@@ -321,8 +321,44 @@ export type AcceptEntry = {
   accepted_at: string
 }
 
+// The output of `resolve`. The Go Target keeps layout, scope and group out of the JSON.
+export type Resolved = {
+  workspace?: string
+  worktree?: string
+  folder?: string
+  view:
+    | 'workspaces'
+    | 'folder'
+    | 'code'
+    | 'blob'
+    | 'commit'
+    | 'diff'
+    | 'compare'
+    | 'changes'
+    | 'map'
+    | 'flow'
+    | 'scan'
+    | 'clean'
+  rev?: string
+  commit?: string
+  subject?: string
+  base?: string
+  mode?: string
+  file?: string
+  line?: number
+  end_line?: number
+  side?: 'new' | 'old'
+  parts?: string[]
+  redirect?: string
+  url: string
+  layout?: 'unified' | 'split'
+  scope?: 'folder' | 'worktrees' | 'branches'
+  group?: 'part' | 'repo'
+}
+
 // The output type of each op. Each later ticket adds its entries.
 export interface OpOutputs {
+  resolve: Resolved
   ops: Catalog
   'repo ls': RepoList
   'worktree ls': Snapshot

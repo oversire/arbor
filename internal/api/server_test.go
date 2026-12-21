@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -135,7 +136,8 @@ func TestUIIndexToken(t *testing.T) {
 	s := newTestServer(t)
 	for _, p := range []string{"/", "/x/y", "/index.html"} {
 		rec := do(t, s, http.MethodGet, p, "")
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<meta name="arbor-token" content="secret"></head>`) {
+		body := rec.Body.String()
+		if rec.Code != 200 || !strings.Contains(body, `<meta name="arbor-token" content="secret">`) || !strings.Contains(body, `<meta name="arbor-home" content="">`) {
 			t.Errorf("%s: %d %s", p, rec.Code, rec.Body)
 		}
 		if rec.Header().Get("Cache-Control") != "no-store" {
@@ -161,6 +163,72 @@ func TestUIIndexToken(t *testing.T) {
 	none := New(ops.NewRegistry(), Options{Port: testPort, Token: testToken})
 	if rec := do(t, none, http.MethodGet, "/", ""); !strings.Contains(rec.Body.String(), "not built") {
 		t.Errorf("nil UI: %q", rec.Body)
+	}
+}
+
+func TestUIFallback(t *testing.T) {
+	t.Parallel()
+	var gotEsc string
+	ui := fstest.MapFS{
+		"index.html":  {Data: []byte("<html><head><title>x</title></head><body></body></html>")},
+		"assets/a.js": {Data: []byte("console.log(1)")},
+	}
+	reg := ops.NewRegistry()
+	s := New(reg, Options{
+		Port: testPort, Token: testToken, UI: ui, Home: "/Users/me",
+		Redirect: func(_ context.Context, u *url.URL, _ string) (string, bool) {
+			gotEsc = u.EscapedPath()
+			if u.Path == "/redirect" {
+				return "/dest#L2", true
+			}
+			return "", false
+		},
+	})
+	rec := do(t, s, http.MethodGet, "/Users/x/a.go", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<meta name="arbor-home" content="/Users/me">`) || !strings.Contains(rec.Body.String(), `<meta name="arbor-token" content="secret">`) {
+		t.Errorf("index: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, s, http.MethodGet, "/assets/missing.js", ""); rec.Code != 404 || !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("missing asset: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, s, http.MethodGet, "/redirect", "")
+	if rec.Code != 302 || rec.Header().Get("Location") != "/dest#L2" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("redirect: %d %q %q", rec.Code, rec.Header().Get("Location"), rec.Header().Get("Cache-Control"))
+	}
+	if rec := do(t, s, http.MethodHead, "/Users/x/a.go", ""); rec.Code != 200 {
+		t.Errorf("HEAD: %d", rec.Code)
+	}
+	if rec := do(t, s, http.MethodGet, "/v1/nope", ""); rec.Code != 404 || !strings.Contains(rec.Body.String(), `"not_found"`) {
+		t.Errorf("unknown route: %d %s", rec.Code, rec.Body)
+	}
+	do(t, s, http.MethodGet, "/~/p/%2D/a.go", "")
+	if gotEsc != "/~/p/%2D/a.go" {
+		t.Errorf("escaped path = %q", gotEsc)
+	}
+}
+
+func TestHandleOrigin(t *testing.T) {
+	t.Parallel()
+	op := ops.Op{
+		Name: "origin", Kind: ops.Read, Method: http.MethodGet, Path: "/v1/origin",
+		Run: func(ctx context.Context, _ ops.Input) (any, error) { return ops.Origin(ctx), nil },
+	}
+	s := newTestServer(t, op)
+	rec := do(t, s, http.MethodGet, "/v1/origin", "")
+	want := `"http://127.0.0.1:` + fmt.Sprint(testPort) + `"`
+	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != want {
+		t.Errorf("HTTP origin: %d %s, want %s", rec.Code, rec.Body, want)
+	}
+	in, err := op.Input(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := op.Run(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "" {
+		t.Errorf("in-process origin = %v", out)
 	}
 }
 

@@ -106,7 +106,10 @@ func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 	if err != nil {
 		return fmt.Errorf("open the embedded UI: %w", err)
 	}
-	srv := api.New(a.reg, api.Options{Port: *port, Token: token, UI: ui, Version: version, Peers: a.tailnet})
+	srv := api.New(a.reg, api.Options{
+		Port: *port, Token: token, UI: ui, Version: version, Peers: a.tailnet,
+		Home: a.getenv("HOME"), Redirect: a.addr.Redirect,
+	})
 	if err := a.listen(ctx, srv, mode, *host); err != nil {
 		return err
 	}

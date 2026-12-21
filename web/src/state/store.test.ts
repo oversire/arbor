@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createStore, isFileTarget, type Target } from './store'
+import { createStore, isFileTarget, type Target, tabId } from './store'
 
 function memory(init: Record<string, string> = {}): Storage {
   const data = new Map(Object.entries(init))
@@ -211,5 +211,38 @@ describe('Store diff tabs', () => {
     s.open(code('a.go'))
     s.setDiff({ layout: 'split' })
     expect(s.activeTab.value?.target.diff).toBeUndefined()
+  })
+})
+
+describe('Store path tab targets', () => {
+  it('keeps the same tab id for a commit target with another path', () => {
+    const a: Target = { kind: 'commit', worktree: 'w', path: 'a.go', ref: 'abc' }
+    const b: Target = { ...a, path: 'dir/b.go' }
+    expect(tabId(a)).toBe(tabId(b))
+  })
+
+  it('keeps one commit tab and takes the new path', () => {
+    const s = createStore({ storage: memory() })
+    s.open({ kind: 'commit', worktree: 'w', path: 'a.go', ref: 'abc' })
+    s.open({ kind: 'commit', worktree: 'w', path: 'dir/b.go', ref: 'abc' })
+    expect(s.tabs.value).toHaveLength(1)
+    expect(s.activeTab.value?.target.path).toBe('dir/b.go')
+  })
+
+  it('retarget changes one tab and keeps its id and order', () => {
+    const s = createStore({ storage: memory() })
+    s.open(code('a.go'))
+    s.open(code('b.go'))
+    const ids = s.tabs.value.map((t) => t.id)
+    s.retarget(ids[0] ?? '', { path: 'c.go', line: 3 })
+    expect(s.tabs.value.map((t) => t.id)).toEqual(ids)
+    expect(s.tabs.value[0]?.target.path).toBe('c.go')
+    expect(s.tabs.value[0]?.target.line).toBe(3)
+  })
+
+  it('includes home in the snapshot', () => {
+    const s = createStore({ storage: memory() })
+    s.home.value = '/Users/me'
+    expect(s.snapshot().home).toBe('/Users/me')
   })
 })

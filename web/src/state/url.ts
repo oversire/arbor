@@ -1,93 +1,265 @@
 import { effect } from '@preact/signals'
+import type { ApiClient } from '../api/client'
+import type { Resolved } from '../api/types'
 import type { ChangesSpec, DiffSpec, Scope, State, Store, Target } from './store'
 
-const SCOPES: readonly string[] = ['folder', 'worktrees', 'branches']
-const MODES: readonly string[] = ['all', 'commits', 'uncommitted', 'commit']
-const KNOWN = ['scope', 'wt', 'f', 'ref', 'kind', 'base', 'mode', 'layout', 'part', 'group', 'file']
-const KINDS: readonly string[] = ['changes', 'diff', 'clean', 'flow', 'map', 'scan']
+const KNOWN = ['scope', 'wt', 'f', 'ref', 'kind', 'base', 'mode', 'layout', 'part', 'group']
+const PAGE_PATHS: Record<'map' | 'flow' | 'scan' | 'clean', string> = {
+  map: 'code-map',
+  flow: 'flow-map',
+  scan: 'scan',
+  clean: 'clean-plan',
+}
 
-// Makes the link of the state. keep is the current query: its unknown keys stay.
-function addTarget(q: URLSearchParams, t: Target): void {
-  q.set('wt', t.worktree)
-  q.set('f', t.path)
-  if (t.ref) q.set('ref', t.ref)
-  q.set('kind', t.kind)
-  if (t.diff?.base) q.set('base', t.diff.base)
-  if (t.diff) {
-    q.set('mode', t.diff.mode)
-    q.set('layout', t.diff.layout)
+function cleanPath(p: string): string {
+  const parts = p.split('/').filter((s) => s && s !== '.')
+  return `/${parts.join('/')}`
+}
+
+function joinPath(base: string, rel: string): string {
+  if (!rel || rel === '.') return base
+  if (rel.startsWith('/')) return rel
+  return `${base.replace(/\/+$/, '')}/${rel}`
+}
+
+function escapeSegment(s: string): string {
+  if (s === '-') return '%2D'
+  let out = ''
+  for (const ch of s) {
+    if (/^[A-Za-z0-9\-_.~$&+=:@]$/.test(ch)) out += ch
+    else out += encodeURIComponent(ch)
   }
-  if (t.changes) addChanges(q, t.changes)
-}
-
-function addChanges(q: URLSearchParams, c: ChangesSpec): void {
-  for (const part of c.parts) q.append('part', part)
-  if (c.base) q.set('base', c.base)
-  if (c.group) q.set('group', c.group)
-  if (c.file) q.set('file', c.file)
-}
-
-export function toUrl(s: State, keep = ''): string {
-  const q = new URLSearchParams()
-  q.set('scope', s.scope)
-  const tab = s.tabs.find((t) => t.id === s.active)
-  const t = tab?.target
-  if (t) addTarget(q, t)
-  for (const [k, v] of new URLSearchParams(keep)) if (!KNOWN.includes(k)) q.append(k, v)
-  const line = s.cursor?.line ?? t?.line
-  return `/?${q.toString()}${t && line !== undefined ? `#L${line}` : ''}`
-}
-
-export function fromUrl(search: string, hash: string): Partial<State> & { target?: Target } {
-  const q = new URLSearchParams(search)
-  const out: Partial<State> & { target?: Target } = {}
-  const scope = q.get('scope')
-  if (scope && SCOPES.includes(scope)) out.scope = scope as Scope
-  const wt = q.get('wt')
-  if (wt === null) return out
-  const target: Target = {
-    kind: kindOf(q.get('kind')),
-    worktree: wt,
-    path: q.get('f') ?? '',
-  }
-  const ref = q.get('ref')
-  if (ref) target.ref = ref
-  const line = /^#L(\d+)$/.exec(hash)?.[1]
-  if (line) target.line = Number(line)
-  const diff = diffOf(q, target.kind)
-  if (diff) target.diff = diff
-  if (target.kind === 'changes') target.changes = changesOf(q)
-  out.target = target
   return out
 }
 
-function kindOf(kind: string | null): string {
-  return kind && KINDS.includes(kind) ? kind : 'code'
+function escapeSlash(p: string): string {
+  return p
+    .split('/')
+    .filter((s) => s && s !== '.')
+    .map(escapeSegment)
+    .join('/')
 }
 
-function changesOf(q: URLSearchParams): ChangesSpec {
-  const changes: ChangesSpec = { parts: q.getAll('part') }
-  const base = q.get('base')
-  const group = q.get('group')
-  const file = q.get('file')
-  if (base) changes.base = base
-  if (group === 'part' || group === 'repo') changes.group = group
-  if (file) changes.file = file
-  return changes
-}
-
-function diffOf(q: URLSearchParams, kind: string): DiffSpec | undefined {
-  if (kind === 'changes') return undefined
-  const mode = q.get('mode')
-  const layout = q.get('layout')
-  const base = q.get('base')
-  if (kind !== 'diff' && !mode && !layout && !base) return undefined
-  const diff: DiffSpec = {
-    mode: mode && MODES.includes(mode) ? (mode as DiffSpec['mode']) : 'all',
-    layout: layout === 'split' ? 'split' : 'unified',
+function addressPath(abs: string, home: string): string {
+  const p = cleanPath(abs)
+  let rel = p
+  if (home) {
+    const h = cleanPath(home)
+    if (h !== '/' && (p === h || p.startsWith(`${h}/`))) {
+      rel = p === h ? '/~' : `/~${p.slice(h.length)}`
+    }
   }
-  if (base) diff.base = base
-  return diff
+  const parts = rel.split('/').filter(Boolean)
+  if (parts.length === 0) return '/'
+  return `/${parts.map(escapeSegment).join('/')}`
+}
+
+type QueryFields = { base: string; mode: string; parts: string[]; layout: string; group: string }
+
+function filePart(file: string): string {
+  return file ? `/${file}` : ''
+}
+
+function codePath(base: string, file: string, ref: string | undefined): string {
+  if (ref) return `${base}/-/blob/${escapeSlash(ref)}${filePart(file)}`
+  return `${base}${filePart(file)}`
+}
+
+function diffPath(base: string, file: string, diff: DiffSpec | undefined, f: QueryFields): string {
+  f.base = diff?.base ?? ''
+  f.mode = diff?.mode && diff.mode !== 'all' ? diff.mode : ''
+  f.layout = diff?.layout === 'split' ? 'split' : ''
+  return `${base}/-/diff${filePart(file)}`
+}
+
+function comparePath(base: string, file: string, t: Target, f: QueryFields): string {
+  const spec = escapeSlash(`${t.diff?.base ?? ''}...${t.ref ?? ''}`)
+  f.layout = t.diff?.layout === 'split' ? 'split' : ''
+  return `${base}/-/compare/${spec}${filePart(file)}`
+}
+
+function changesPath(s: State, t: Target, f: QueryFields): string {
+  const folder = addressPath(joinPath(s.root.path, t.path), s.home)
+  const file = escapeSlash(t.changes?.file ?? '')
+  f.base = t.changes?.base ?? ''
+  f.parts.push(...(t.changes?.parts ?? []))
+  f.group = t.changes?.group ?? ''
+  return `${folder}/-/changes${filePart(file)}`
+}
+
+function viewPath(s: State, t: Target, f: QueryFields): string {
+  if (t.kind === 'changes') return changesPath(s, t, f)
+  const wtPath = t.worktree === '.' || t.worktree === '' ? s.root.path : joinPath(s.root.path, t.worktree)
+  const base = addressPath(wtPath, s.home)
+  const file = escapeSlash(t.path)
+  switch (t.kind) {
+    case 'diff':
+      return diffPath(base, file, t.diff, f)
+    case 'commit':
+      return `${base}/-/commit/${escapeSlash(t.ref ?? '')}${filePart(file)}`
+    case 'compare':
+      return comparePath(base, file, t, f)
+    case 'map':
+    case 'flow':
+    case 'scan':
+    case 'clean':
+      return `${base}/-/${t.kind}`
+    default:
+      return codePath(base, file, t.ref)
+  }
+}
+
+function appendQuery(q: URLSearchParams, f: QueryFields, scope: Scope, keep: string): void {
+  if (f.base) q.append('base', f.base)
+  if (f.mode) q.append('mode', f.mode)
+  for (const part of f.parts) q.append('part', part)
+  if (f.layout) q.append('layout', f.layout)
+  if (scope !== 'folder') q.append('scope', scope)
+  if (f.group) q.append('group', f.group)
+  for (const [k, v] of new URLSearchParams(keep)) {
+    if (!KNOWN.includes(k)) q.append(k, v)
+  }
+}
+
+function hashOf(s: State, t: Target | undefined): string {
+  if (!t) return ''
+  const cursor = s.cursor?.line
+  const line = cursor ?? t.line
+  if (line === undefined) return ''
+  const old = t.side === 'old' && (t.kind === 'diff' || t.kind === 'commit' || t.kind === 'compare')
+  const prefix = old ? 'O' : 'L'
+  let hash = `#${prefix}${line}`
+  const end = cursor === undefined ? t.endLine : undefined
+  if (end !== undefined && end > 0 && end !== line) hash += `-${prefix}${end}`
+  return hash
+}
+
+// Makes the path address of the state. keep is the current query: its unknown keys stay.
+export function toUrl(s: State, keep = ''): string {
+  const tab = s.tabs.find((t) => t.id === s.active)
+  const t = tab?.target
+  const f: QueryFields = { base: '', mode: '', parts: [], layout: '', group: '' }
+  const path = t ? viewPath(s, t, f) : addressPath(s.root.path, s.home)
+  const q = new URLSearchParams()
+  appendQuery(q, f, s.scope, keep)
+  const query = q.toString()
+  return `${path}${query ? `?${query}` : ''}${hashOf(s, t)}`
+}
+
+function worktreeOf(r: Resolved, root: string): string {
+  const wt = r.worktree ?? ''
+  if (!wt) return ''
+  const cleanRoot = root.replace(/\/+$/, '')
+  if (cleanRoot && wt === cleanRoot) return '.'
+  if (cleanRoot && wt.startsWith(`${cleanRoot}/`)) return wt.slice(cleanRoot.length + 1)
+  return wt
+}
+
+function modeOf(mode: string | undefined): DiffSpec['mode'] {
+  if (mode === 'all' || mode === 'commits' || mode === 'uncommitted' || mode === 'commit') return mode
+  return 'all'
+}
+
+function addLines(r: Resolved, t: Target): Target {
+  if (r.line !== undefined) t.line = r.line
+  if (r.end_line !== undefined) t.endLine = r.end_line
+  return t
+}
+
+function addSide(r: Resolved, t: Target): Target {
+  if (r.side === 'old') t.side = 'old'
+  return t
+}
+
+function codeTarget(r: Resolved, worktree: string, path: string, blob: boolean): Target {
+  const t: Target = { kind: 'code', worktree, path }
+  if (blob && r.rev !== undefined) t.ref = r.rev
+  return addLines(r, t)
+}
+
+function diffTarget(r: Resolved, worktree: string, path: string): Target {
+  const diff: DiffSpec = { mode: modeOf(r.mode), layout: r.layout === 'split' ? 'split' : 'unified' }
+  if (r.base !== undefined) diff.base = r.base
+  return addSide(r, addLines(r, { kind: 'diff', worktree, path, diff }))
+}
+
+function commitTarget(r: Resolved, worktree: string, path: string): Target {
+  const t: Target = { kind: 'commit', worktree, path }
+  if (r.rev !== undefined) t.ref = r.rev
+  return addSide(r, addLines(r, t))
+}
+
+function compareTarget(r: Resolved, worktree: string, path: string): Target {
+  const diff: DiffSpec = { mode: 'all', layout: r.layout === 'split' ? 'split' : 'unified' }
+  if (r.base !== undefined) diff.base = r.base
+  const t: Target = { kind: 'compare', worktree, path, diff }
+  if (r.rev !== undefined) t.ref = r.rev
+  return addSide(r, addLines(r, t))
+}
+
+function changesTarget(r: Resolved): Target {
+  const changes: ChangesSpec = { parts: r.parts ?? [] }
+  if (r.base !== undefined) changes.base = r.base
+  if (r.group !== undefined) changes.group = r.group
+  if (r.file !== undefined) changes.file = r.file
+  return { kind: 'changes', worktree: '', path: r.folder ?? '.', changes }
+}
+
+function pageTarget(view: 'map' | 'flow' | 'scan' | 'clean', worktree: string): Target {
+  return { kind: view, worktree: worktree || '.', path: PAGE_PATHS[view] }
+}
+
+// Maps the output of resolve to a target.
+export function targetOf(r: Resolved, root: string): { scope?: Scope; target?: Target } {
+  const out: { scope?: Scope; target?: Target } = {}
+  if (r.scope) out.scope = r.scope
+  const worktree = worktreeOf(r, root)
+  const path = r.file ?? ''
+  switch (r.view) {
+    case 'code':
+      out.target = codeTarget(r, worktree, path, false)
+      break
+    case 'blob':
+      out.target = codeTarget(r, worktree, path, true)
+      break
+    case 'diff':
+      out.target = diffTarget(r, worktree, path)
+      break
+    case 'commit':
+      out.target = commitTarget(r, worktree, path)
+      break
+    case 'compare':
+      out.target = compareTarget(r, worktree, path)
+      break
+    case 'changes':
+      out.target = changesTarget(r)
+      break
+    case 'map':
+    case 'flow':
+    case 'scan':
+    case 'clean':
+      out.target = pageTarget(r.view, worktree)
+      break
+    case 'folder':
+    case 'workspaces':
+      break
+  }
+  return out
+}
+
+// Reads the line hash: #L3, #L3-L9, #O4 or #O4-O6.
+export function parseHash(hash: string): { line?: number; endLine?: number; side?: 'old' } {
+  const m = /^#?([LO])(\d+)(?:-[LO](\d+))?$/.exec(hash)
+  if (!m) return {}
+  const out: { line?: number; endLine?: number; side?: 'old' } = {}
+  const line = Number(m[2])
+  if (line > 0) out.line = line
+  if (m[3] !== undefined) {
+    const end = Number(m[3])
+    if (end > 0) out.endLine = end
+  }
+  if (m[1] === 'O') out.side = 'old'
+  return out
 }
 
 export type UrlWindow = Pick<
@@ -100,15 +272,37 @@ export type UrlWindow = Pick<
   | 'cancelAnimationFrame'
 >
 
-// Opens the scope and the target of the link.
-export function applyUrl(store: Store, win: UrlWindow): void {
-  const { scope, target } = fromUrl(win.location.search, win.location.hash)
-  if (scope) store.setScope(scope)
-  if (target?.path) store.open(target)
+// Resolves the address, opens the target and replaces the address with its canonical form.
+export async function openUrl(store: Store, api: ApiClient, win: UrlWindow): Promise<Resolved> {
+  const resolved = await api.call('resolve', { target: win.location.href })
+  const extra: Resolved = { ...resolved }
+  const search = new URL(win.location.href).searchParams
+  const layout = search.get('layout')
+  if (layout === 'split' || layout === 'unified') extra.layout = layout
+  const scope = search.get('scope')
+  if (scope === 'folder' || scope === 'worktrees' || scope === 'branches') extra.scope = scope
+  const group = search.get('group')
+  if (group === 'part' || group === 'repo') extra.group = group
+  const root = resolved.workspace ?? store.root.peek()?.path ?? ''
+  const { scope: scopeOut, target } = targetOf(extra, root)
+  if (scopeOut) store.setScope(scopeOut)
+  if (target) {
+    store.open(target)
+  } else if (resolved.view === 'folder') {
+    store.revealFolder.value = {
+      worktree: resolved.worktree ?? '',
+      path: resolved.file ?? resolved.folder ?? '',
+    }
+  }
+  const canonical = new URL(resolved.url, win.location.href)
+  const want = canonical.pathname + canonical.search + canonical.hash
+  const have = win.location.pathname + win.location.search + win.location.hash
+  if (want !== have) win.history.replaceState(win.history.state, '', want)
+  return resolved
 }
 
-// Writes the active tab and the cursor line to the address. popstate opens the target.
-export function syncUrl(store: Store, win: UrlWindow): () => void {
+// Writes the active tab and the cursor line to the address. popstate resolves the new address.
+export function syncUrl(store: Store, api: ApiClient, win: UrlWindow): () => void {
   let frame = 0
   const write = () => {
     frame = 0
@@ -121,9 +315,21 @@ export function syncUrl(store: Store, win: UrlWindow): () => void {
     store.activeTab.value
     store.scope.value
     store.cursor.value?.line
+    store.home.value
     if (!frame) frame = win.requestAnimationFrame(write)
   })
-  const onPop = () => applyUrl(store, win)
+  const onPop = (e: Event) => {
+    const state = (e as PopStateEvent).state as { arborMap?: unknown } | null
+    if (state && typeof state.arborMap === 'number') return
+    const prev = store.root.peek()?.path
+    void openUrl(store, api, win)
+      .then((r) => {
+        if (r.workspace && prev && r.workspace !== prev) win.location.reload()
+      })
+      .catch((err: unknown) => {
+        store.message.value = err instanceof Error ? err.message : String(err)
+      })
+  }
   win.addEventListener('popstate', onPop)
   return () => {
     stop()

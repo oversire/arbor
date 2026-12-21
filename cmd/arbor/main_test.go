@@ -595,6 +595,64 @@ func TestScanHTTP200(t *testing.T) {
 	}
 }
 
+func TestResolveExit(t *testing.T) {
+	t.Parallel()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	userHome := filepath.Join(base, "home")
+	ws := filepath.Join(base, "W")
+	if err := os.MkdirAll(filepath.Join(userHome, "Downloads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userHome, "Downloads", "x.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := gittest.New(t, filepath.Join(ws, "arbor"))
+	repo.Write("cmd/arbor/local.go", "package main\n")
+	repo.Commit("first")
+	vars := map[string]string{"ARBOR_HOME": filepath.Join(base, "arbor"), "HOME": userHome}
+	getenv := func(k string) string { return vars[k] }
+
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), []string{"--root", ws, "resolve", "/~/Downloads/x.md"}, getenv, cli.IO{Out: &out, Err: &errOut})
+	wantMsg := "~/Downloads/x.md is not in a workspace. Add it with arbor workspace add ~/Downloads.\n"
+	if code != 3 || errOut.String() != wantMsg {
+		t.Errorf("exit %d, stderr %q, want 3 and %q", code, &errOut, wantMsg)
+	}
+
+	stdio := cli.IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}
+	if code := run(context.Background(), []string{"--root", ws, "workspace", "add", ws}, getenv, stdio); code != 0 {
+		t.Fatalf("workspace add: exit %d: %v", code, stdio.Err)
+	}
+	out.Reset()
+	errOut.Reset()
+	file := filepath.Join(ws, "arbor", "cmd", "arbor", "local.go")
+	if code := run(context.Background(), []string{"--root", ws, "resolve", file + ":272", "--json"}, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
+		t.Fatalf("resolve: exit %d: %s", code, &errOut)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("json: %v\n%s", err, &out)
+	}
+	want := map[string]bool{"workspace": true, "worktree": true, "view": true, "file": true, "line": true, "url": true}
+	for key := range want {
+		if _, ok := got[key]; !ok {
+			t.Errorf("missing key %s in %s", key, &out)
+		}
+	}
+	if u, _ := got["url"].(string); !strings.HasPrefix(u, "http://127.0.0.1:7691/") {
+		t.Errorf("url = %v", got["url"])
+	}
+	if r, _ := got["redirect"].(string); !strings.HasSuffix(r, "/cmd/arbor/local.go#L272") {
+		t.Errorf("redirect = %v", got["redirect"])
+	}
+	if got["line"] != float64(272) || got["worktree"] != "arbor" || got["view"] != "code" {
+		t.Errorf("got = %s", &out)
+	}
+}
+
 func TestChangesCLI(t *testing.T) {
 	t.Parallel()
 	root, getenv := testEnv(t)

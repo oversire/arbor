@@ -1,5 +1,6 @@
 import { render } from 'preact'
-import { ApiClient } from './api/client'
+import { ApiClient, ApiError } from './api/client'
+import type { Resolved } from './api/types'
 import { bindKeys, coreCommands } from './commands/commands'
 import { ActiveEditor } from './editors/activeEditor'
 import { changesKind } from './editors/ChangesEditor'
@@ -14,7 +15,7 @@ import { ChangesModel } from './state/changes'
 import { CleanModel } from './state/clean'
 import { EditModel } from './state/edit'
 import { createStore } from './state/store'
-import { applyUrl, syncUrl } from './state/url'
+import { openUrl, syncUrl } from './state/url'
 import { CleanView } from './views/CleanView'
 import { codeMapView } from './views/codemap/CodeMapPanel'
 import { syncBrowserHistory } from './views/codemap/history'
@@ -39,9 +40,26 @@ const CLEAN_ICON = 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5'
 
 async function start(host: HTMLElement): Promise<void> {
   const token = document.querySelector('meta[name="arbor-token"]')?.getAttribute('content') ?? ''
+  const home = document.querySelector('meta[name="arbor-home"]')?.getAttribute('content') ?? ''
   const api = new ApiClient({ token })
-  const ops = await api.call('ops')
   const store = createStore({ storage: localStorage })
+  store.home.value = home
+  if (window.location.pathname === '/') {
+    render(<p>Open a folder with arbor open.</p>, host)
+    return
+  }
+  let resolved: Resolved
+  try {
+    resolved = await openUrl(store, api, window)
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'not_found') {
+      render(<p role="alert">{err.message}</p>, host)
+      return
+    }
+    throw err
+  }
+  api.setWorkspace(resolved.workspace)
+  const ops = await api.call('ops')
   store.root.value = { path: ops.root, kind: 'folder', version: ops.version }
   const registry = new Registry()
   const explorer = new ExplorerModel(api, store)
@@ -103,8 +121,7 @@ async function start(host: HTMLElement): Promise<void> {
   registry.addEditor(changesKind)
   for (const c of coreCommands(services)) registry.addCommand(c)
 
-  applyUrl(store, window)
-  syncUrl(store, window)
+  syncUrl(store, api, window)
   syncBrowserHistory(map, store, window)
   bindKeys(window, services)
   explorer.start()
