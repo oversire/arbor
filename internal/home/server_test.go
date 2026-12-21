@@ -69,3 +69,37 @@ func TestServerInfoOwner(t *testing.T) {
 		t.Errorf("a file with no owner reads as %q, want arbor", got)
 	}
 }
+
+func TestLogWriterRotate(t *testing.T) {
+	t.Parallel()
+	h := testHome(t)
+	w, err := h.OpenServerLog(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := w.Close(); err != nil {
+			t.Log(err)
+		}
+	}()
+	if _, err := w.Write([]byte("first line\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("second line that makes the log pass one hundred bytes\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("third line that makes the log pass one hundred bytes\n")); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Stat(h.ServerLogOld())
+	if err != nil {
+		t.Fatalf("server.log.1: %v", err)
+	}
+	cur, err := os.Stat(h.ServerLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Size() == 0 || cur.Size() >= 100 {
+		t.Errorf("old size %d, current size %d; want old > 0 and current < 100", old.Size(), cur.Size())
+	}
+}

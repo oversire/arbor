@@ -25,6 +25,7 @@ import (
 	"github.com/oversire/arbor/internal/cli"
 	"github.com/oversire/arbor/internal/events"
 	"github.com/oversire/arbor/internal/git/gittest"
+	"github.com/oversire/arbor/internal/home"
 	"github.com/oversire/arbor/internal/ops"
 	"github.com/oversire/arbor/internal/tailnet"
 )
@@ -56,6 +57,14 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+func TestMain(m *testing.M) {
+	if os.Getenv("ARBOR_TEST_MAIN") == "1" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
 func TestOpsParity(t *testing.T) {
 	t.Parallel()
 	a := testApp(t)
@@ -65,11 +74,18 @@ func TestOpsParity(t *testing.T) {
 	routes := api.New(a.reg, api.Options{Port: defaultPort}).Routes()
 
 	localNames := map[string]bool{}
+	allowedLocals := []string{"serve", "open", "version", "server restart", "server log", "worker"}
 	for _, l := range locals {
 		localNames[l.Name] = true
-		if !slices.Contains([]string{"serve", "open", "version"}, l.Name) {
+		if !slices.Contains(allowedLocals, l.Name) {
 			t.Errorf("local command %q is not allowed", l.Name)
 		}
+	}
+	if slices.Contains(commands, "worker") {
+		t.Error("worker is in the help list")
+	}
+	if op, ok := a.reg.Lookup("server stop"); !ok || !slices.Contains(routes, op.Method+" "+op.Path) {
+		t.Errorf("server stop op = %+v, ok %v", op, ok)
 	}
 	opRoutes := map[string]bool{}
 	for _, op := range a.reg.All() {
@@ -140,7 +156,7 @@ func TestWorkspaceCLI(t *testing.T) {
 	if code := run(context.Background(), []string{"workspace", "ls", "--json"}, getenv, cli.IO{Out: &out, Err: io.Discard}); code != 0 {
 		t.Fatalf("workspace ls: exit %d", code)
 	}
-	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	a, err := wire(config{root: root, depth: defaultDepth}, getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,24 +265,6 @@ func TestRunErrors(t *testing.T) {
 func TestServe(t *testing.T) {
 	t.Parallel()
 	urlRe := regexp.MustCompile(`on (http://127\.0\.0\.1:\d+)`)
-	start := func(ctx context.Context, a *app, args ...string) (*syncBuffer, chan error) {
-		stderr := &syncBuffer{}
-		errc := make(chan error, 1)
-		go func() { errc <- a.serve(ctx, cli.IO{Out: io.Discard, Err: stderr}, args) }()
-		return stderr, errc
-	}
-	wait := func(t *testing.T, stderr *syncBuffer) string {
-		t.Helper()
-		for range 200 {
-			if m := urlRe.FindStringSubmatch(stderr.String()); m != nil {
-				return m[1]
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("no listen message: %q", stderr)
-		return ""
-	}
-
 	a := testApp(t)
 	var mu sync.Mutex
 	var opened []string
@@ -278,51 +276,55 @@ func TestServe(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	stderr, errc := start(ctx, a, "--port", "0", "--open")
-	url := wait(t, stderr)
-
-	resp, err := http.Get(url + "/v1/ops")
+	stderr := &syncBuffer{}
+	errc := make(chan error, 1)
+	go func() { errc <- a.serve(ctx, cli.IO{Out: io.Discard, Err: stderr}, []string{"--port", "0", "--open"}) }()
+	url := waitURL(t, urlRe, stderr)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		resp, err := http.Get(url + "/v1/health")
+		if err == nil {
+			var h struct{ Kind string }
+			_ = json.NewDecoder(resp.Body).Decode(&h)
+			resp.Body.Close()
+			if resp.StatusCode == 200 && h.Kind == "hub" {
+				break
+			}
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("health does not answer at %s", url)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	info, err := a.home.ReadServerInfo()
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Errorf("GET /v1/ops: %d", resp.StatusCode)
+	if info.PID != os.Getpid() || info.Token == "" || info.Owner != "arbor" {
+		t.Errorf("server.json = %+v", info)
+	}
+	if st, err := os.Stat(a.home.ServerJSON()); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("server.json mode = %v, %v", st, err)
 	}
 	mu.Lock()
-	if len(opened) != 1 || opened[0] != url {
-		t.Errorf("opened = %v, want [%s]", opened, url)
+	if len(opened) != 1 || opened[0] != url+"/" {
+		t.Errorf("opened = %v, want [%s/]", opened, url)
 	}
 	mu.Unlock()
-
-	// A second Arbor with the same root opens the first one and ends.
-	port := url[strings.LastIndex(url, ":")+1:]
-	same := testApp(t)
-	same.cfg.root = a.cfg.root
-	var sameOpened []string
-	same.browse = func(_ context.Context, u string) error { sameOpened = append(sameOpened, u); return nil }
-	_, sameErr := start(ctx, same, "--port", port, "--open")
-	if err := <-sameErr; err != nil || len(sameOpened) != 1 || sameOpened[0] != url {
-		t.Errorf("same root: err %v, opened %v", err, sameOpened)
-	}
-
-	// A second Arbor with another root takes the next port.
-	other := testApp(t)
-	otherStderr, otherErr := start(ctx, other, "--port", port)
-	if otherURL := wait(t, otherStderr); otherURL == url {
-		t.Errorf("other root uses the same url %s", url)
-	}
-
 	cancel()
-	for _, ch := range []chan error{errc, otherErr} {
-		select {
-		case err := <-ch:
-			if err != nil {
-				t.Errorf("serve ended with %v", err)
-			}
-		case <-time.After(8 * time.Second):
-			t.Fatal("serve does not stop")
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Errorf("serve ended with %v", err)
 		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("serve does not stop")
+	}
+	if _, err := a.home.ReadServerInfo(); !errors.Is(err, home.ErrNoServer) {
+		t.Errorf("server.json after serve = %v, want ErrNoServer", err)
+	}
+	if locked, err := a.home.ServerLocked(); err != nil || locked {
+		t.Errorf("lock after serve: locked %v, err %v", locked, err)
 	}
 }
 
@@ -395,7 +397,7 @@ func TestRebindSetting(t *testing.T) {
 	}
 	var out bytes.Buffer
 	a.printURLs(&out, []string{"http://a:1", "http://b:1"}, []string{"http://a:1", "http://c:1"})
-	want := "Arbor serves " + a.cfg.root + " on http://c:1\nArbor closes the listener on http://b:1\n"
+	want := "Arbor serves on http://c:1\nArbor closes the listener on http://b:1\n"
 	if out.String() != want {
 		t.Errorf("printURLs = %q, want %q", &out, want)
 	}
@@ -677,7 +679,7 @@ func TestChangesCLI(t *testing.T) {
 	if code := run(ctx, args, getenv, cli.IO{Out: &out, Err: &errOut}); code != 0 {
 		t.Fatalf("exit %d, err %q", code, &errOut)
 	}
-	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	a, err := wire(config{root: root, depth: defaultDepth}, getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +766,12 @@ func testEnv(t *testing.T) (root string, getenv func(string) string) {
 func testApp(t *testing.T) *app {
 	t.Helper()
 	root, getenv := testEnv(t)
-	a, err := wire(config{root: root, depth: defaultDepth, port: defaultPort}, getenv)
+	return testAppFor(t, root, getenv)
+}
+
+func testAppFor(t *testing.T, root string, getenv func(string) string) *app {
+	t.Helper()
+	a, err := wire(config{root: root, depth: defaultDepth}, getenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +779,21 @@ func testApp(t *testing.T) *app {
 		t.Fatal(err)
 	}
 	a.tailnet = &fakeTailnet{err: tailnet.ErrDown}
+	a.spawnEnv = []string{"ARBOR_TEST_MAIN=1"}
 	return a
+}
+
+func waitURL(t *testing.T, re *regexp.Regexp, stderr *syncBuffer) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if m := re.FindStringSubmatch(stderr.String()); m != nil {
+			return m[1]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no URL in output: %q", stderr)
+	return ""
 }
 
 // fakeTailnet gives a fixed Self and counts the calls. No peer is own.

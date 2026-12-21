@@ -38,10 +38,9 @@ Linux needs glibc 2.35 or later. Alpine and other musl systems are not supported
 
 ## Commands
 
-Each operation of the API is also a command. `arbor ops --json` lists them. `arbor serve` and `arbor version` are local commands, with no route.
+Each operation of the API is also a command. `arbor ops --json` lists them. `arbor serve`, `arbor open`, `arbor version`, `arbor server restart` and `arbor server log` are local commands, with no route. `arbor worker` is a hidden local command that the hub starts for each workspace.
 
 <!-- ops:start -->
-
 | Command | Route | Kind | Summary |
 | --- | --- | --- | --- |
 | `arbor branch ls` | `GET /v1/branches` | read | List the branches of a repo |
@@ -72,6 +71,8 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 | `arbor scan` | `GET /v1/scan` | read | Scan a worktree for risky cost: database, disk, network and CPU |
 | `arbor scan accept` | `POST /v1/scan/accept` | write | Accept scan findings until their code changes |
 | `arbor scan reopen` | `POST /v1/scan/reopen` | write | Show accepted scan findings again |
+| `arbor server status` | `GET /v1/server` | read | Show the hub, its listeners and the worker of each workspace |
+| `arbor server stop` | `POST /v1/server/stop` | write | Stop the hub and its workers |
 | `arbor status` | `GET /v1/status` | read | Show the branch, the counts and the base of a worktree |
 | `arbor tree` | `GET /v1/tree` | read | List one folder, with the change marks |
 | `arbor workspace add` | `POST /v1/workspaces/add` | write | Add a folder as a workspace of the hub |
@@ -83,7 +84,7 @@ Each operation of the API is also a command. `arbor ops --json` lists them. `arb
 
 ## Serve
 
-`arbor serve` serves the UI on `http://127.0.0.1:7691`. When the port is in use, it tries the next ports. When Tailscale is up, it also serves on the tailnet, on the same port. `serve` prints each URL:
+`arbor serve` serves the UI on `http://127.0.0.1:7691`. When Tailscale is up, it also serves on the tailnet, on the same port. `serve` prints each URL:
 
 ```text
 Arbor serves /src on http://127.0.0.1:7691
@@ -117,6 +118,7 @@ The hub files live in the Arbor folder (`~/.config/arbor` or `$ARBOR_HOME`):
 | `server.lock` | The lock that the running hub holds. |
 | `server.json` | The pid, port, version, URLs, owner and token of the running hub. |
 | `server.log` | The log of a hub that runs in the background. |
+| `server.log.1` | The previous log file, when `server.log` passes 10 MB. |
 | `workspaces.json` | The workspace roots and their last use. |
 | `workspaces.json.lock` | The file lock of `workspaces.json`. |
 | `run/` | The sockets of the workers, one for each workspace. |

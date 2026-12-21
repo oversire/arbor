@@ -29,6 +29,7 @@ import (
 	"github.com/oversire/arbor/internal/files"
 	"github.com/oversire/arbor/internal/git"
 	"github.com/oversire/arbor/internal/home"
+	"github.com/oversire/arbor/internal/hub"
 	"github.com/oversire/arbor/internal/ops"
 	"github.com/oversire/arbor/internal/review"
 	"github.com/oversire/arbor/internal/scan"
@@ -40,9 +41,10 @@ var version = "dev"
 
 // config holds the global flags. They come before the command name.
 type config struct {
-	root  string
-	depth int
-	port  int
+	root      string
+	rootGiven bool
+	depth     int
+	hub       bool
 }
 
 // app is the wired process: the registry and the services that the ops use.
@@ -58,6 +60,10 @@ type app struct {
 	lib        *polyglot.Lazy
 	maps       *codemap.Store
 	config     *home.ConfigCache
+	client     *hub.Client
+	state      *hubState
+	exe        string
+	spawnEnv   []string
 	tailnet    tailscale
 	cfg        config
 	getenv     func(string) string
@@ -96,6 +102,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdio c
 	if len(rest) == 0 {
 		rest = []string{"serve", "--open"}
 	}
+	if rest[0] == "serve" {
+		cfg.hub = true
+	}
 	a, err := wire(cfg, getenv)
 	if err == nil {
 		err = a.reg.Err()
@@ -110,7 +119,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdio c
 
 // parseGlobal reads --root and --depth before the command name. Later flags belong to the op.
 func parseGlobal(args []string) (config, []string, error) {
-	cfg := config{port: defaultPort}
+	cfg := config{}
 	fs := flag.NewFlagSet("arbor", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&cfg.root, "root", "", "folder to scan, default the current folder")
@@ -121,6 +130,11 @@ func parseGlobal(args []string) (config, []string, error) {
 		}
 		return cfg, nil, fmt.Errorf("read flags: %w", err)
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "root" {
+			cfg.rootGiven = true
+		}
+	})
 	root, err := resolveRoot(cfg.root)
 	if err != nil {
 		return cfg, nil, err
@@ -155,17 +169,25 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		return nil, fmt.Errorf("wire: %w", err)
 	}
 	g := git.NewRunner(git.OSExec("git", nil), gitLimit)
-	hub := events.NewHub(hubInterval)
+	bus := events.NewHub(hubInterval)
 	conf := h.NewConfigCache()
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("wire: %w", err)
+	}
+	client := hub.NewClient(h)
 	a := &app{
 		reg:     ops.NewRegistry(),
-		hub:     hub,
+		hub:     bus,
 		home:    h,
 		git:     g,
 		scan:    scan.NewService(cfg.root, cfg.depth, g),
-		files:   files.NewService(g, files.DefaultLimits(), hub, conf.Get),
+		files:   files.NewService(g, files.DefaultLimits(), bus, conf.Get),
 		lib:     polyglot.NewLazy(h.LibDir()),
 		config:  conf,
+		client:  client,
+		state:   &hubState{client: client},
+		exe:     exe,
 		tailnet: tailnet.New(tailnet.Exec{}),
 		cfg:     cfg,
 		getenv:  getenv,
@@ -173,10 +195,14 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 		log:     slog.Default().With("source", "arbor"),
 	}
 	a.workspaces = h.NewWorkspaces(time.Now)
+	aboutRoot := cfg.root
+	if cfg.hub {
+		aboutRoot = ""
+	}
 	a.addr = address.NewResolver(a.git, a.workspaces, getenv("HOME"), func() string {
 		return fmt.Sprintf("http://127.0.0.1:%d", a.config.Get().HubPort())
 	})
-	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: cfg.root}) {
+	for _, op := range ops.MetaOps(a.reg, a.hub, ops.About{Version: version, Root: aboutRoot}) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.FindOps(a.scan, a.files) {
@@ -189,7 +215,10 @@ func wire(cfg config, getenv func(string) string) (*app, error) {
 	for _, op := range ops.EditOps(a.scan, a.files, a.home, a.config) {
 		a.reg.Add(op)
 	}
-	for _, op := range ops.WorkspaceOps(a.workspaces, getenv("HOME"), time.Now) {
+	for _, op := range ops.WorkspaceOps(a.workspaces, a.state, getenv("HOME"), time.Now) {
+		a.reg.Add(op)
+	}
+	for _, op := range ops.ServerOps(a.state, h, getenv("HOME"), time.Now) {
 		a.reg.Add(op)
 	}
 	for _, op := range ops.AddressOps(a.addr, getenv("HOME")) {

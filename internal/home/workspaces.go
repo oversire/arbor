@@ -148,6 +148,28 @@ func (w *Workspaces) Touch(ctx context.Context, root string, at time.Time) error
 	return w.saveLocked(list)
 }
 
+// SetCounts stores the repo and worktree counts of root. It does not write when they did not change.
+func (w *Workspaces) SetCounts(ctx context.Context, root string, repos, worktrees int) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	lock, err := w.home.lockWait(ctx, w.home.WorkspacesFile()+".lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Unlock() //nolint:errcheck // the data is stored
+	list, err := w.home.readWorkspaces()
+	if err != nil {
+		return err
+	}
+	root = filepath.Clean(root)
+	i := slices.IndexFunc(list, func(e Workspace) bool { return e.Root == root })
+	if i < 0 || (list[i].Repos == repos && list[i].Worktrees == worktrees) {
+		return nil
+	}
+	list[i].Repos, list[i].Worktrees = repos, worktrees
+	return w.saveLocked(list)
+}
+
 // Roots gives the roots of the list.
 func (w *Workspaces) Roots(context.Context) ([]string, error) {
 	list := w.List()

@@ -48,7 +48,7 @@ type About struct{ Version, Root string }
 // OpList is the output of the `ops` op.
 type OpList struct {
 	Version string `json:"version"`
-	Root    string `json:"root"`
+	Root    string `json:"root,omitempty"`
 	Ops     []Info `json:"ops"`
 }
 
@@ -129,9 +129,13 @@ func MetaOps(r *Registry, hub *events.Hub, about About) []Op {
 	return []Op{
 		{
 			Name: "ops", Summary: "List all operations", Kind: Read, Scope: ScopeHub, Method: http.MethodGet, Path: "/v1/ops",
-			Run: func(context.Context, Input) (any, error) {
+			Run: func(ctx context.Context, _ Input) (any, error) {
 				all := r.All()
-				list := OpList{Version: about.Version, Root: about.Root, Ops: make([]Info, 0, len(all))}
+				root := about.Root
+				if root == "" {
+					root = Workspace(ctx)
+				}
+				list := OpList{Version: about.Version, Root: root, Ops: make([]Info, 0, len(all))}
 				for _, op := range all {
 					list.Ops = append(list.Ops, op.Info())
 				}

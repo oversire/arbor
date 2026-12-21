@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -27,6 +28,8 @@ import (
 
 	"github.com/oversire/arbor/internal/api"
 	"github.com/oversire/arbor/internal/cli"
+	"github.com/oversire/arbor/internal/home"
+	"github.com/oversire/arbor/internal/hub"
 	"github.com/oversire/arbor/internal/ops"
 	"github.com/oversire/arbor/internal/scan"
 	"github.com/oversire/arbor/internal/tailnet"
@@ -59,12 +62,13 @@ const (
 // lineRe splits PATH:LINE.
 var lineRe = regexp.MustCompile(`^(.+):(\d+)$`)
 
-// local gives the commands that are not ops: serve and version.
+// local gives the commands that are not ops: serve, open, version, server restart, server log and worker.
 func (a *app) local(stdio cli.IO) []cli.Local {
 	return []cli.Local{
 		{
-			Name: "serve", Summary: "Serve the web UI on 127.0.0.1 and the tailnet", Usage: "arbor serve [--port PORT] [--host HOST] [--open]",
-			Run: func(ctx context.Context, args []string) error { return a.serve(ctx, stdio, args) },
+			Name: "serve", Summary: "Run the hub in the foreground. arbor and arbor open start it for you",
+			Usage: "arbor serve [--port PORT] [--host HOST] [--open] [--detach]",
+			Run:   func(ctx context.Context, args []string) error { return a.serve(ctx, stdio, args) },
 		},
 		{
 			Name: "open", Summary: "Print or open the page link of a file", Usage: "arbor open [PATH[:LINE]] [--diff] [--print] [--port PORT]",
@@ -77,27 +81,70 @@ func (a *app) local(stdio cli.IO) []cli.Local {
 				return err
 			},
 		},
+		{
+			Name: "server restart", Summary: "Stop the hub and start it again with this version", Usage: "arbor server restart",
+			Run: func(ctx context.Context, args []string) error { return a.serverRestart(ctx, stdio, args) },
+		},
+		{
+			Name: "server log", Summary: "Print the log of the hub", Usage: "arbor server log [--follow]",
+			Run: func(ctx context.Context, args []string) error { return a.serverLog(ctx, stdio, args) },
+		},
+		{
+			Name: "worker", Summary: "Serve one workspace on a private socket for the hub", Usage: "arbor worker --root DIR --socket PATH [--depth N]",
+			Hidden: true,
+			Run:    func(ctx context.Context, args []string) error { return a.worker(ctx, stdio, args) },
+		},
 	}
 }
 
 func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 	fset := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fset.SetOutput(stdio.Err)
-	port := fset.Int("port", a.cfg.port, "port to listen on")
+	port := fset.Int("port", a.config.Get().HubPort(), "port to listen on")
 	host := fset.String("host", "", "127.0.0.1 for loopback only, tailnet, or an address with token access (for example 0.0.0.0). Default: 127.0.0.1 and the tailnet")
 	open := fset.Bool("open", false, "open the page in the browser")
+	detach := fset.Bool("detach", false, "run the hub in the background")
+	detached := fset.Bool("detached", false, "")
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
-	mode := modeOf(*host)
-	if a.probe(ctx, *port) {
-		url := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
-		fmt.Fprintf(stdio.Err, "Arbor already serves %s on %s\n", a.cfg.root, url)
-		if *open {
-			a.openPage(ctx, url)
-		}
-		return nil
+	if *detach && !*detached {
+		return a.detach(ctx, stdio, *port, *host, *open)
 	}
+	logOut := stdio.Err
+	if *detached {
+		lw, err := a.home.OpenServerLog(10 << 20)
+		if err != nil {
+			return err
+		}
+		defer lw.Close()
+		logOut = lw
+		stdio.Err, stdio.Out = lw, lw
+		level := slog.LevelInfo
+		if a.getenv("ARBOR_LOG") == "debug" {
+			level = slog.LevelDebug
+		}
+		slog.SetDefault(slog.New(slog.NewTextHandler(lw, &slog.HandlerOptions{Level: level})))
+	}
+	lock, err := a.home.LockServer()
+	if err != nil {
+		if errors.Is(err, home.ErrLocked) {
+			if info, ferr := a.client.Find(ctx); ferr == nil {
+				return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, firstURL(info.URLs, info.Port))
+			}
+			return ops.Fail(ops.ErrConflict, "A hub already runs. Use arbor open, or arbor server restart.")
+		}
+		return err
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			a.log.Debug("unlock server", "err", err)
+		}
+	}()
+	if err := lock.SetPID(os.Getpid()); err != nil {
+		return err
+	}
+	mode := modeOf(*host)
 	token, err := a.token()
 	if err != nil {
 		return err
@@ -106,28 +153,127 @@ func (a *app) serve(ctx context.Context, stdio cli.IO, args []string) error {
 	if err != nil {
 		return fmt.Errorf("open the embedded UI: %w", err)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sup := hub.NewSupervisor(a.home, a.workspaces, a.config, hub.Options{
+		Worker: []string{a.exe, "worker"}, Env: a.spawnEnv, Depth: a.cfg.depth, Log: logOut,
+	})
+	startedAt := time.Now()
+	health := func() any {
+		return hub.Health{Kind: "hub", Version: version, PID: os.Getpid(), StartedAt: startedAt}
+	}
 	srv := api.New(a.reg, api.Options{
-		Port: *port, Token: token, UI: ui, Version: version, Peers: a.tailnet,
+		Port: *port, Token: token, UI: ui, Version: version, Peers: a.tailnet, Workers: sup, Health: health,
 		Home: a.getenv("HOME"), Redirect: a.addr.Redirect,
 	})
 	if err := a.listen(ctx, srv, mode, *host); err != nil {
+		if errors.Is(err, api.ErrPortInUse) {
+			return ops.Fail(ops.ErrConflict, "Port %d is in use by another program. Set another port with arbor config set port %d.", *port, *port+1)
+		}
 		return err
 	}
+	actualPort := srvPort(srv, *port)
+	serverInfo := func(urls []string) home.ServerInfo {
+		return home.ServerInfo{
+			PID: os.Getpid(), Port: actualPort, Version: version, StartedAt: startedAt,
+			URLs: urls, Host: *host, Owner: "arbor", Token: token,
+		}
+	}
+	if err := a.home.WriteServerInfo(serverInfo(srv.URLs())); err != nil {
+		return err
+	}
+	defer func() {
+		if err := a.home.RemoveServerInfo(); err != nil {
+			a.log.Debug("remove server.json", "err", err)
+		}
+	}()
+	a.state.setLive(func(context.Context) hub.Status {
+		return hub.Status{
+			Running: true, PID: os.Getpid(), Owner: "arbor", Version: version, StartedAt: startedAt,
+			Port: actualPort, URLs: srv.URLs(), LockFile: a.home.ServerLock(), LogFile: a.home.ServerLog(),
+			Workspaces: sup.Workers(),
+		}
+	}, cancel, "arbor")
+	defer a.state.setLive(nil, nil, "")
+	if a.cfg.rootGiven {
+		added, err := a.workspaces.Add(ctx, a.cfg.root)
+		if err != nil {
+			return err
+		}
+		if added.New {
+			fmt.Fprintf(logOut, "Arbor adds the workspace %s.\n", ops.Tilde(a.getenv("HOME"), added.Workspace.Root))
+		}
+	}
 	urls := srv.URLs()
-	a.printURLs(stdio.Err, nil, urls)
-	if *open {
-		a.openPage(ctx, urls[0])
+	a.printURLs(logOut, nil, urls)
+	if *open && len(urls) > 0 {
+		a.openPage(ctx, withSlash(urls[0]))
 	}
-	if mode == hostLoopback || mode == hostToken {
-		return srv.Serve(ctx)
-	}
-	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	wg.Go(func() { a.tailnetLoop(ctx, srv, mode == hostTailnet, stdio.Err) })
+	wg.Go(func() { sup.Run(ctx) })
+	if mode == hostAuto || mode == hostTailnet {
+		wg.Go(func() {
+			a.tailnetLoop(ctx, srv, mode == hostTailnet, logOut, func(u []string) {
+				if err := a.home.WriteServerInfo(serverInfo(u)); err != nil {
+					a.log.Debug("write server.json", "err", err)
+				}
+			})
+		})
+	}
+	wg.Go(func() {
+		t := time.NewTicker(100 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			idle := a.config.Get().HubIdleTime()
+			if idle > 0 && sup.Pages() == 0 && time.Since(srv.LastActive()) >= idle {
+				cancel()
+				return
+			}
+		}
+	})
 	err = srv.Serve(ctx)
 	cancel()
 	wg.Wait()
 	return err
+}
+
+// detach starts a hub in the background and prints how to find it.
+func (a *app) detach(ctx context.Context, stdio cli.IO, port int, host string, open bool) error {
+	out := stdio.Err
+	if a.cfg.rootGiven {
+		added, err := a.workspaces.Add(ctx, a.cfg.root)
+		if err != nil {
+			return err
+		}
+		if added.New {
+			fmt.Fprintf(out, "Arbor adds the workspace %s.\n", ops.Tilde(a.getenv("HOME"), added.Workspace.Root))
+		}
+	}
+	flags := []string{"--port", strconv.Itoa(port)}
+	if host != "" {
+		flags = append(flags, "--host", host)
+	}
+	if open {
+		flags = append(flags, "--open")
+	}
+	info, started, err := a.startDetached(ctx, stdio, flags)
+	if err != nil {
+		return err
+	}
+	if !started {
+		return ops.Fail(ops.ErrConflict, "A hub already runs: pid %d on %s. Use arbor open, or arbor server restart.", info.PID, firstURL(info.URLs, info.Port))
+	}
+	fmt.Fprintf(out, "Arbor starts the hub in the background (pid %d). Log: %s\n", info.PID, ops.Tilde(a.getenv("HOME"), a.home.ServerLog()))
+	a.printURLs(out, nil, info.URLs)
+	if open && len(info.URLs) > 0 {
+		a.openPage(ctx, withSlash(info.URLs[0]))
+	}
+	return nil
 }
 
 // listen opens the listeners of the mode. --host tailnet needs a tailnet address.
@@ -158,8 +304,8 @@ func (a *app) listen(ctx context.Context, srv *api.Server, mode hostMode, host s
 	return srv.Listen()
 }
 
-// tailnetLoop reads the tailnet each minute. It opens and closes the tailnet listeners and prints the changed URLs.
-func (a *app) tailnetLoop(ctx context.Context, srv *api.Server, forced bool, out io.Writer) {
+// tailnetLoop reads the tailnet each minute. It opens and closes the tailnet listeners, prints the changed URLs and calls changed.
+func (a *app) tailnetLoop(ctx context.Context, srv *api.Server, forced bool, out io.Writer, changed func(urls []string)) {
 	t := time.NewTicker(tailnetEvery)
 	defer t.Stop()
 	for {
@@ -170,7 +316,11 @@ func (a *app) tailnetLoop(ctx context.Context, srv *api.Server, forced bool, out
 		}
 		before := srv.URLs()
 		a.rebind(ctx, srv, forced)
-		a.printURLs(out, before, srv.URLs())
+		after := srv.URLs()
+		a.printURLs(out, before, after)
+		if changed != nil && !slices.Equal(before, after) {
+			changed(after)
+		}
 	}
 }
 
@@ -192,11 +342,17 @@ func (a *app) rebind(ctx context.Context, srv *api.Server, forced bool) {
 	}
 }
 
-// printURLs prints a line for each new URL and for each URL that went away.
+// printURLs prints the first listener set on one line, then a line for each new URL and for each URL that went away.
 func (a *app) printURLs(out io.Writer, before, after []string) {
+	if len(before) == 0 {
+		if len(after) > 0 {
+			fmt.Fprintf(out, "Arbor serves on %s\n", joinURLs(after))
+		}
+		return
+	}
 	for _, u := range after {
 		if !slices.Contains(before, u) {
-			fmt.Fprintf(out, "Arbor serves %s on %s\n", a.cfg.root, u)
+			fmt.Fprintf(out, "Arbor serves on %s\n", u)
 		}
 	}
 	for _, u := range before {
@@ -204,6 +360,38 @@ func (a *app) printURLs(out io.Writer, before, after []string) {
 			fmt.Fprintf(out, "Arbor closes the listener on %s\n", u)
 		}
 	}
+}
+
+// joinURLs joins URLs as A, B and C.
+func joinURLs(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	if len(urls) == 1 {
+		return urls[0]
+	}
+	return strings.Join(urls[:len(urls)-1], ", ") + " and " + urls[len(urls)-1]
+}
+
+// withSlash gives the page link of a URL.
+func withSlash(u string) string {
+	if strings.Contains(u, "?") {
+		return u
+	}
+	return strings.TrimSuffix(u, "/") + "/"
+}
+
+// srvPort gives the port of the first listener of the server, or fallback.
+func srvPort(srv *api.Server, fallback int) int {
+	_, portText, err := net.SplitHostPort(srv.Addr())
+	if err != nil {
+		return fallback
+	}
+	p, err := strconv.Atoi(portText)
+	if err != nil || p == 0 {
+		return fallback
+	}
+	return p
 }
 
 func modeOf(host string) hostMode {
@@ -237,12 +425,6 @@ func (a *app) token() (string, error) {
 		return "", fmt.Errorf("make token: %w", err)
 	}
 	return hex.EncodeToString(b), nil
-}
-
-// probe tells if an Arbor for the same root already answers on the port.
-func (a *app) probe(ctx context.Context, port int) bool {
-	root, ok := a.serverRoot(ctx, port)
-	return ok && root == a.cfg.root
 }
 
 // serverRoot asks an Arbor on the port for its root.

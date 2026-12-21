@@ -361,6 +361,36 @@ func Code(err error) string {
 	return "internal"
 }
 
+// FromCode makes an error from an API code and a message. An unknown code gives a plain error.
+func FromCode(code, message string) error {
+	switch code {
+	case "not_found":
+		return Fail(ErrNotFound, "%s", message)
+	case "conflict":
+		return Fail(ErrConflict, "%s", message)
+	case "validation":
+		return Fail(ErrValidation, "%s", message)
+	case "confirm_required":
+		return Fail(ErrConfirmRequired, "%s", message)
+	case "forbidden":
+		return Fail(ErrForbidden, "%s", message)
+	}
+	return errors.New(message)
+}
+
+type workspaceKey struct{}
+
+// WithWorkspace puts the root of the workspace of a request on ctx.
+func WithWorkspace(ctx context.Context, root string) context.Context {
+	return context.WithValue(ctx, workspaceKey{}, root)
+}
+
+// Workspace gives the root of the workspace of a request, or "" when none is set.
+func Workspace(ctx context.Context) string {
+	root, _ := ctx.Value(workspaceKey{}).(string)
+	return root
+}
+
 // NewFailure makes the error body. It keeps the output only for a confirm_required error (the dry-run plan).
 func NewFailure(err error, out any) Failure {
 	f := Failure{Error: Fault{Code: Code(err), Message: err.Error()}}

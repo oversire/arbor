@@ -121,6 +121,36 @@ func TestCode(t *testing.T) {
 	}
 }
 
+func TestFromCode(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		code string
+		want error
+	}{
+		{"not_found", ErrNotFound},
+		{"conflict", ErrConflict},
+		{"validation", ErrValidation},
+		{"confirm_required", ErrConfirmRequired},
+		{"forbidden", ErrForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.code, func(t *testing.T) {
+			t.Parallel()
+			err := FromCode(tc.code, "the message")
+			if !errors.Is(err, tc.want) || Code(err) != tc.code || err.Error() != "the message" {
+				t.Errorf("FromCode(%q) = %v, code %q", tc.code, err, Code(err))
+			}
+		})
+	}
+	t.Run("unknown", func(t *testing.T) {
+		t.Parallel()
+		err := FromCode("weird", "the message")
+		if Code(err) != "internal" || err.Error() != "the message" {
+			t.Errorf("FromCode(weird) = %v, code %q", err, Code(err))
+		}
+	})
+}
+
 func TestNewFailure(t *testing.T) {
 	t.Parallel()
 	plan := map[string]int{"n": 1}

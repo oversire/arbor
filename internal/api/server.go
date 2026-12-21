@@ -43,8 +43,18 @@ type Options struct {
 	UI       fs.FS
 	Version  string
 	Peers    Peers
+	Workers  Workers
+	Health   func() any
 	Home     string
 	Redirect func(ctx context.Context, u *url.URL, referer string) (string, bool)
+}
+
+// Workers is the supervisor as the hub server sees it. It uses only standard types.
+type Workers interface {
+	Lookup(path string) (string, bool)
+	Roots() []string
+	Acquire(ctx context.Context, root string) (http.RoundTripper, func(), error)
+	OpenPage(root string) func()
 }
 
 // Server serves the ops, the event stream and the embedded UI on one or more listeners.
@@ -64,6 +74,8 @@ type Server struct {
 	stopped bool
 	errc    chan error
 	wg      sync.WaitGroup
+	active  int
+	lastEnd time.Time
 }
 
 // listener is one socket and its trust. srv is nil until Serve starts it.
@@ -80,15 +92,19 @@ const (
 	Tailnet
 	// Token lets in a request with the token in the cookie, the header or the query.
 	Token
+	// Socket is a Unix socket listener with no Host check and no token check.
+	Socket
 )
 
 const (
 	maxBody      = 8 << 20
-	portTries    = 20
 	pingEvery    = 15 * time.Second
 	stopTimeout  = 5 * time.Second
 	notBuiltPage = "The UI is not built. Run npm run build in web/.\n"
 )
+
+// ErrPortInUse says that another program holds the port.
+var ErrPortInUse = errors.New("the port is in use")
 
 // New mounts one handler for each op, and the UI.
 func New(reg *ops.Registry, opts Options) *Server {
@@ -99,9 +115,16 @@ func New(reg *ops.Registry, opts Options) *Server {
 	for _, op := range reg.All() {
 		pattern := op.Method + " " + op.Path
 		s.routes = append(s.routes, pattern)
-		s.mux.HandleFunc(pattern, s.handle(op))
+		if op.Scope == ops.ScopeWorkspace && opts.Workers != nil {
+			s.mux.HandleFunc(pattern, s.forward(op))
+		} else {
+			s.mux.HandleFunc(pattern, s.handle(op))
+		}
 	}
 	slices.Sort(s.routes)
+	if opts.Health != nil {
+		s.mux.HandleFunc("GET /v1/health", s.serveHealth)
+	}
 	s.mux.HandleFunc("/v1/", func(w http.ResponseWriter, _ *http.Request) {
 		s.fail(w, fmt.Errorf("%w: no such route", ops.ErrNotFound), nil)
 	})
@@ -109,12 +132,31 @@ func New(reg *ops.Registry, opts Options) *Server {
 	return s
 }
 
-// Listen binds 127.0.0.1:Port. When the port is in use, it tries the next ports.
+// ListenUnix listens on a Unix socket with no Host check and no token check.
+func (s *Server) ListenUnix(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the old socket %s: %w", path, err)
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", path, err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return fmt.Errorf("chmod %s: %w", path, err)
+	}
+	s.mu.Lock()
+	s.lns = append(s.lns, &listener{ln: ln, trust: Socket})
+	s.mu.Unlock()
+	return nil
+}
+
+// Listen binds 127.0.0.1:Port.
 func (s *Server) Listen() error {
 	return s.bind("127.0.0.1", Loopback)
 }
 
-// ListenAddr binds one token listener on host:Port. When the port is in use, it tries the next ports.
+// ListenAddr binds one token listener on host:Port.
 func (s *Server) ListenAddr(host string) error {
 	return s.bind(host, Token)
 }
@@ -169,6 +211,9 @@ func (s *Server) URLs() []string {
 	port := strconv.Itoa(s.port)
 	var urls []string
 	for _, l := range s.lns {
+		if l.trust == Socket {
+			continue
+		}
 		host, _, _ := net.SplitHostPort(l.ln.Addr().String()) //nolint:errcheck // a TCP address has a port
 		if a, err := netip.ParseAddr(host); err == nil && a.IsUnspecified() {
 			if name, err := os.Hostname(); err == nil {
@@ -249,22 +294,19 @@ func (s *Server) Routes() []string {
 }
 
 func (s *Server) bind(host string, trust Trust) error {
-	var lastErr error
-	for p := s.opts.Port; p <= s.opts.Port+portTries; p++ {
-		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(p)))
-		if err == nil {
-			s.mu.Lock()
-			s.port = ln.Addr().(*net.TCPAddr).Port
-			s.lns = append(s.lns, &listener{ln: ln, trust: trust})
-			s.mu.Unlock()
-			return nil
+	addr := net.JoinHostPort(host, strconv.Itoa(s.opts.Port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("%w: %s", ErrPortInUse, addr)
 		}
-		lastErr = err
-		if !errors.Is(err, syscall.EADDRINUSE) || s.opts.Port == 0 {
-			break
-		}
+		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	return fmt.Errorf("listen on %s from port %d: %w", host, s.opts.Port, lastErr)
+	s.mu.Lock()
+	s.port = ln.Addr().(*net.TCPAddr).Port
+	s.lns = append(s.lns, &listener{ln: ln, trust: trust})
+	s.mu.Unlock()
+	return nil
 }
 
 // listeners gives all listeners. The caller holds s.mu.
@@ -304,6 +346,9 @@ func (s *Server) start(l *listener) {
 
 // handler gives the middleware chain of a trust.
 func (s *Server) handler(t Trust) http.Handler {
+	if t == Socket {
+		return s.logRequests(s.mux)
+	}
 	next := s.tokenCheck(s.mux)
 	switch t {
 	case Tailnet:
@@ -314,6 +359,30 @@ func (s *Server) handler(t Trust) http.Handler {
 		next = s.hostCheck(loopbackHost, next)
 	}
 	return s.logRequests(next)
+}
+
+// LastActive gives now when a request is in flight, else the end time of the last request.
+func (s *Server) LastActive() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active > 0 {
+		return time.Now()
+	}
+	return s.lastEnd
+}
+
+// serveHealth writes the health of the hub or the worker.
+func (s *Server) serveHealth(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if err := ops.Encode(&buf, s.opts.Health()); err != nil {
+		s.fail(w, err, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(buf.Bytes()); err != nil {
+		s.log.Debug("write health", "err", err)
+	}
 }
 
 func (s *Server) handle(op ops.Op) http.HandlerFunc {
@@ -328,7 +397,13 @@ func (s *Server) handle(op ops.Op) http.HandlerFunc {
 			s.fail(w, err, nil)
 			return
 		}
-		out, err := op.Run(ops.WithOrigin(r.Context(), "http://"+r.Host), in)
+		ctx := ops.WithOrigin(r.Context(), "http://"+r.Host)
+		if s.opts.Workers != nil {
+			if root, werr := s.workspaceOf(r); werr == nil {
+				ctx = ops.WithWorkspace(ctx, root)
+			}
+		}
+		out, err := op.Run(ctx, in)
 		if err != nil {
 			s.fail(w, err, out)
 			return

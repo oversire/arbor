@@ -128,7 +128,17 @@ func (s *Server) goodToken(t string) bool {
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		s.mu.Lock()
+		s.active++
+		s.mu.Unlock()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			end := time.Now()
+			s.mu.Lock()
+			s.active--
+			s.lastEnd = end
+			s.mu.Unlock()
+		}()
 		next.ServeHTTP(sw, r)
 		s.log.Debug("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "took", time.Since(start))
 	})

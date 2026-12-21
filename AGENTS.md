@@ -61,6 +61,8 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - Route convention: a Read op is `GET /v1/<noun>[/<sub-noun>]`. A Write or Destroy op is `POST /v1/<noun>/<verb>`. The args come from the query string (GET) or from the JSON body (POST). A worktree id has slashes, so it is an arg and not a path part.
 - `arbor ops --json` lists all operations. The UI command palette reads the same list.
 - `TestOpsParity` fails when a route has no command, or a command has no route.
+- The local commands are `serve`, `open`, `version`, `server restart`, `server log` and the hidden `worker`. `server stop` is an op.
+- `GET /v1/health` is a fixed route outside the op list, as the UI page route is.
 - The UI is a client of the API only. Each UI command that changes data names its op.
 
 ## Go rules
@@ -162,6 +164,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - Table-driven Go tests next to the code.
 - Use `t.Parallel()` when the test has no shared mutable state.
 - A test never touches the real home or the real repos of the user. Use `t.TempDir()` and set `ARBOR_HOME`.
+- A test that starts a worker uses a short temp folder (`os.MkdirTemp("", "arb")`) for `ARBOR_HOME`. A `t.TempDir()` path is too long for a Unix socket on macOS.
 - Web: Vitest for the state, the commands and the layout. Keep DOM tests few.
 - Run the tests of the packages that you changed while you work. Run all tests one time before the handoff.
 - The polyglot tests skip when the library is missing. Set `ARBOR_REQUIRE_POLYGLOT=1` to make them fail. CI sets it on Linux.

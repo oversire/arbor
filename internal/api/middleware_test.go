@@ -283,6 +283,44 @@ func TestRebind(t *testing.T) {
 	}
 }
 
+func TestLastActive(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	slow := ops.Op{Name: "slow", Kind: ops.Read, Method: http.MethodGet, Path: "/v1/slow",
+		Run: func(context.Context, ops.Input) (any, error) {
+			close(started)
+			<-release
+			return "ok", nil
+		}}
+	s := newTestServer(t, slow)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		req := httptest.NewRequest(http.MethodGet, "/v1/slow", nil)
+		req.Host = fmt.Sprintf("127.0.0.1:%d", testPort)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+	}()
+	<-started
+	during := time.Now()
+	got := s.LastActive()
+	if got.Before(during.Add(-10*time.Millisecond)) || time.Since(got) > time.Second {
+		t.Errorf("LastActive during the request = %v, want now (%v)", got, during)
+	}
+	close(release)
+	<-done
+	end := time.Now()
+	after := s.LastActive()
+	if after.Before(during) || after.After(end.Add(10*time.Millisecond)) {
+		t.Errorf("LastActive after the request = %v, want the end time %v", after, end)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if again := s.LastActive(); !again.Equal(after) {
+		t.Errorf("LastActive changed after the request: %v, want %v", again, after)
+	}
+}
+
 func TestTokenListenerURL(t *testing.T) {
 	t.Parallel()
 	s := New(ops.NewRegistry(), Options{Token: "a b"})

@@ -122,6 +122,13 @@ func (s *Service) Snapshot(ctx context.Context, fresh bool) (*Snapshot, error) {
 	return snap, err
 }
 
+// Last gives the last snapshot with no ttl check, or nil before the first scan.
+func (s *Service) Last() *Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.last
+}
+
 // Resolve finds a worktree by id, or by an absolute path in it. The deepest worktree wins.
 // A miss scans again one time.
 func (s *Service) Resolve(ctx context.Context, ref string) (Worktree, error) {

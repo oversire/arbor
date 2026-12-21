@@ -12,16 +12,23 @@ import (
 	"time"
 
 	"github.com/oversire/arbor/internal/home"
+	"github.com/oversire/arbor/internal/hub"
 )
 
+// HubState is the hub as the ops see it: the live hub in the hub process, or the client in the CLI.
+type HubState interface {
+	Status(ctx context.Context) (hub.Status, error)
+	Stop(ctx context.Context) (hub.Stopped, error)
+}
+
 // WorkspaceOps gives the ops of the workspace list: `workspace ls`, `workspace add` and `workspace rm`.
-func WorkspaceOps(ws *home.Workspaces, userHome string, now func() time.Time) []Op {
+func WorkspaceOps(ws *home.Workspaces, st HubState, userHome string, now func() time.Time) []Op {
 	return []Op{
 		{
 			Name: "workspace ls", Summary: "List the workspaces and the state of their workers", Kind: Read, Scope: ScopeHub,
 			Method: http.MethodGet, Path: "/v1/workspaces",
-			Run: func(context.Context, Input) (any, error) {
-				return workspaceList(ws, userHome, now), nil
+			Run: func(ctx context.Context, _ Input) (any, error) {
+				return workspaceList(ctx, ws, st, userHome, now), nil
 			},
 		},
 		{
@@ -76,15 +83,18 @@ type WorkspaceRow struct {
 	Root       string    `json:"root"`
 	Repos      int       `json:"repos"`
 	Worktrees  int       `json:"worktrees"`
+	Worker     string    `json:"worker"`
+	PID        int       `json:"pid,omitempty"`
+	Pages      int       `json:"pages"`
 	LastUsedAt time.Time `json:"last_used_at,omitzero"`
 }
 
-// Text prints the table ROOT REPOS WORKTREES LAST USE. A count of 0 prints -.
+// Text prints the table ROOT REPOS WORKTREES WORKER LAST USE. A count of 0 prints -.
 func (l WorkspaceList) Text() string {
 	rows := make([][]string, 0, len(l.Workspaces)+1)
-	rows = append(rows, []string{"ROOT", "REPOS", "WORKTREES", "LAST USE"})
+	rows = append(rows, []string{"ROOT", "REPOS", "WORKTREES", "WORKER", "LAST USE"})
 	for _, w := range l.Workspaces {
-		rows = append(rows, []string{Tilde(l.userHome, w.Root), count(w.Repos), count(w.Worktrees), ago(l.now, w.LastUsedAt)})
+		rows = append(rows, []string{Tilde(l.userHome, w.Root), count(w.Repos), count(w.Worktrees), w.Worker, ago(l.now, w.LastUsedAt)})
 	}
 	return table(len(rows), func(i int) []string { return rows[i] })
 }
@@ -136,6 +146,105 @@ func (r WorkspaceRemoved) Text() string {
 	return fmt.Sprintf("Arbor removes the workspace %s. No files change.\n", Tilde(r.userHome, r.Root))
 }
 
+// ServerStopped is the output of `server stop`.
+type ServerStopped struct {
+	PID     int  `json:"pid"`
+	Workers int  `json:"workers"`
+	Running bool `json:"running"`
+}
+
+// Text prints the stop sentence, or that no hub runs.
+func (s ServerStopped) Text() string {
+	if !s.Running {
+		return "No hub runs.\n"
+	}
+	return fmt.Sprintf("Arbor stops the hub (pid %d).\n", s.PID)
+}
+
+// ServerStatus is the output of `server status`.
+type ServerStatus struct {
+	hub.Status
+	home string
+	now  time.Time
+}
+
+// Text prints the hub, its listeners, the lock, the log and the worker of each workspace.
+func (s ServerStatus) Text() string {
+	if !s.Running {
+		hubLine := "Hub      not running."
+		if s.StalePID > 0 {
+			hubLine = fmt.Sprintf("Hub      not running. server.json names pid %d, but no process holds the lock.", s.StalePID)
+		}
+		return hubLine + "\narbor or arbor serve --detach starts the hub.\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%-9s%s\n", "Hub", fmt.Sprintf("running · pid %d · up %s · version %s", s.PID, uptime(s.now.Sub(s.StartedAt)), s.Version))
+	listen := make([]string, 0, len(s.URLs))
+	for _, u := range s.URLs {
+		u = strings.TrimPrefix(u, "http://")
+		u = strings.TrimPrefix(u, "https://")
+		listen = append(listen, u)
+	}
+	fmt.Fprintf(&b, "%-9s%s\n", "Listen", strings.Join(listen, ", "))
+	lock := Tilde(s.home, s.LockFile)
+	if s.PID != 0 {
+		lock += fmt.Sprintf(" (held by pid %d)", s.PID)
+	}
+	fmt.Fprintf(&b, "%-9s%s\n", "Lock", lock)
+	fmt.Fprintf(&b, "%-9s%s\n", "Log", Tilde(s.home, s.LogFile))
+	b.WriteString("\n")
+	rows := make([][]string, 0, len(s.Workspaces)+1)
+	rows = append(rows, []string{"WORKSPACE", "WORKER", "PAGES", "LAST USE"})
+	for _, w := range s.Workspaces {
+		worker := string(w.Worker)
+		if worker == "" {
+			worker = string(hub.StateStopped)
+		}
+		rows = append(rows, []string{Tilde(s.home, w.Root), worker, strconv.Itoa(w.Pages), ago(s.now, w.LastUsedAt)})
+	}
+	b.WriteString(table(len(rows), func(i int) []string { return rows[i] }))
+	b.WriteString("\n")
+	return b.String()
+}
+
+// ServerOps gives the ops of the hub: `server status` and `server stop`.
+func ServerOps(st HubState, h home.Home, userHome string, now func() time.Time) []Op {
+	return []Op{
+		{
+			Name: "server status", Summary: "Show the hub, its listeners and the worker of each workspace", Kind: Read, Scope: ScopeHub,
+			Method: http.MethodGet, Path: "/v1/server",
+			Run: func(ctx context.Context, _ Input) (any, error) {
+				status, err := st.Status(ctx)
+				if err != nil {
+					return nil, hubErr(err)
+				}
+				out := ServerStatus{Status: status, home: userHome, now: now()}
+				if out.LockFile == "" {
+					out.LockFile = h.ServerLock()
+				}
+				if out.LogFile == "" {
+					out.LogFile = h.ServerLog()
+				}
+				return out, nil
+			},
+		},
+		{
+			Name: "server stop", Summary: "Stop the hub and its workers", Kind: Write, Scope: ScopeHub,
+			Method: http.MethodPost, Path: "/v1/server/stop",
+			Run: func(ctx context.Context, _ Input) (any, error) {
+				stopped, err := st.Stop(ctx)
+				if err != nil {
+					if errors.Is(err, hub.ErrNoHub) {
+						return ServerStopped{Running: false}, nil
+					}
+					return nil, stopErr(ctx, st, err)
+				}
+				return ServerStopped{PID: stopped.PID, Workers: stopped.Workers, Running: true}, nil
+			},
+		},
+	}
+}
+
 // Tilde writes ~ for the home folder prefix. An empty home keeps the path.
 func Tilde(userHome, path string) string {
 	if userHome == "" {
@@ -152,11 +261,35 @@ func Tilde(userHome, path string) string {
 	return path
 }
 
-func workspaceList(ws *home.Workspaces, userHome string, now func() time.Time) WorkspaceList {
+func workspaceList(ctx context.Context, ws *home.Workspaces, st HubState, userHome string, now func() time.Time) WorkspaceList {
 	list := ws.List()
+	workers := map[string]hub.WorkerInfo{}
+	unknown := false
+	if st == nil {
+		unknown = true
+	} else if status, err := st.Status(ctx); err != nil {
+		unknown = true
+	} else if status.Running {
+		for _, wi := range status.Workspaces {
+			workers[wi.Root] = wi
+		}
+	}
 	rows := make([]WorkspaceRow, 0, len(list))
 	for _, w := range list {
-		rows = append(rows, WorkspaceRow{Root: w.Root, Repos: w.Repos, Worktrees: w.Worktrees, LastUsedAt: w.LastUsedAt})
+		row := WorkspaceRow{Root: w.Root, Repos: w.Repos, Worktrees: w.Worktrees, Worker: string(hub.StateStopped), LastUsedAt: w.LastUsedAt}
+		switch {
+		case unknown:
+			row.Worker = "unknown"
+		default:
+			if wi, ok := workers[w.Root]; ok && wi.Root != "" {
+				row.Worker = string(wi.Worker)
+				if row.Worker == "" {
+					row.Worker = string(hub.StateStopped)
+				}
+				row.PID, row.Pages = wi.PID, wi.Pages
+			}
+		}
+		rows = append(rows, row)
 	}
 	return WorkspaceList{Workspaces: rows, userHome: userHome, now: now()}
 }
@@ -174,6 +307,63 @@ func workspaceErr(err error, userHome, path string) error {
 		return Fail(ErrValidation, "%s is not a folder.", Tilde(userHome, path))
 	}
 	return err
+}
+
+// hubErr turns a CallError of the hub into an op error with the same code.
+func hubErr(err error) error {
+	var ce *hub.CallError
+	if errors.As(err, &ce) {
+		return FromCode(ce.Code, ce.Message)
+	}
+	return err
+}
+
+// stopErr maps the errors of Stop to the owner sentence, a CallError or the original error.
+func stopErr(ctx context.Context, st HubState, err error) error {
+	var other *hub.OtherOwner
+	if errors.As(err, &other) {
+		return Fail(ErrConflict, "The hub (pid %d) belongs to %s. Arbor does not stop or restart it.", other.PID, other.Owner)
+	}
+	if errors.Is(err, hub.ErrOtherOwner) {
+		pid, owner := 0, "another program"
+		if status, serr := st.Status(ctx); serr == nil {
+			pid = status.PID
+			if status.Owner != "" {
+				owner = status.Owner
+			}
+		}
+		return Fail(ErrConflict, "The hub (pid %d) belongs to %s. Arbor does not stop or restart it.", pid, owner)
+	}
+	return hubErr(err)
+}
+
+// uptime prints a duration as 14 min, 2 h 14 min or 3 days 2 h.
+func uptime(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	days := int(d / (24 * time.Hour))
+	hours := int(d%(24*time.Hour)) / int(time.Hour)
+	mins := int(d%time.Hour) / int(time.Minute)
+	switch {
+	case days > 0:
+		s := fmt.Sprintf("%d days", days)
+		if days == 1 {
+			s = "1 day"
+		}
+		if hours > 0 {
+			s += fmt.Sprintf(" %d h", hours)
+		}
+		return s
+	case hours > 0:
+		if mins > 0 {
+			return fmt.Sprintf("%d h %d min", hours, mins)
+		}
+		return fmt.Sprintf("%d h", hours)
+	case mins > 0:
+		return fmt.Sprintf("%d min", mins)
+	}
+	return "now"
 }
 
 func count(n int) string {

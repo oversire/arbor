@@ -29,6 +29,8 @@ export const OPS = [
   { name: 'scan', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/scan', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'format', type: 'string', required: false, positional: false }, { name: 'fail_on', type: 'string', required: false, positional: false }, { name: 'kinds', type: 'list', required: false, positional: false }, { name: 'limit', type: 'int', required: false, positional: false }, { name: 'accepted', type: 'bool', required: false, positional: false }] },
   { name: 'scan accept', kind: 'write', scope: 'workspace', method: 'POST', path: '/v1/scan/accept', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'note', type: 'text', required: false, positional: false }] },
   { name: 'scan reopen', kind: 'write', scope: 'workspace', method: 'POST', path: '/v1/scan/reopen', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'id', type: 'list', required: true, positional: true }] },
+  { name: 'server status', kind: 'read', scope: 'hub', method: 'GET', path: '/v1/server', args: [] },
+  { name: 'server stop', kind: 'write', scope: 'hub', method: 'POST', path: '/v1/server/stop', args: [] },
   { name: 'status', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/status', args: [{ name: 'worktree', type: 'worktree', required: true, positional: true }, { name: 'base', type: 'string', required: false, positional: false }] },
   { name: 'tree', kind: 'read', scope: 'workspace', method: 'GET', path: '/v1/tree', args: [{ name: 'worktree', type: 'worktree', required: false, positional: true }, { name: 'path', type: 'string', required: false, positional: false }, { name: 'ref', type: 'string', required: false, positional: false }, { name: 'base', type: 'string', required: false, positional: false }, { name: 'changed_only', type: 'bool', required: false, positional: false }] },
   { name: 'workspace add', kind: 'write', scope: 'hub', method: 'POST', path: '/v1/workspaces/add', args: [{ name: 'path', type: 'path', required: true, positional: true }] },
@@ -69,6 +71,8 @@ export interface OpInputs {
   'scan': { worktree: string; base?: string; format?: 'text' | 'json' | 'md'; fail_on?: 'high' | 'medium' | 'low'; kinds?: ('sql' | 'file' | 'out' | 'exe' | 'loop' | 'conc' | 'wait' | 'cpu' | 'join' | 'scan' | 'star' | 'sort' | 'mat')[]; limit?: number; accepted?: boolean }
   'scan accept': { worktree: string; id: string[]; base?: string; note?: string }
   'scan reopen': { worktree: string; id: string[] }
+  'server status': Record<string, never>
+  'server stop': Record<string, never>
   'status': { worktree: string; base?: string }
   'tree': { worktree?: string; path?: string; ref?: string; base?: string; changed_only?: boolean }
   'workspace add': { path: string }

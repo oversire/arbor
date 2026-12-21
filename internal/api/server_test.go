@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -241,7 +244,7 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-func TestListenNextPort(t *testing.T) {
+func TestListenPortInUse(t *testing.T) {
 	t.Parallel()
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -250,12 +253,107 @@ func TestListenNextPort(t *testing.T) {
 	defer busy.Close()
 	taken := busy.Addr().(*net.TCPAddr).Port
 	s := New(ops.NewRegistry(), Options{Port: taken})
-	if err := s.Listen(); err != nil {
+	err = s.Listen()
+	if !errors.Is(err, ErrPortInUse) {
+		t.Fatalf("Listen = %v, want ErrPortInUse", err)
+	}
+	if len(s.lns) != 0 {
+		t.Errorf("Listen took another port: %d listeners", len(s.lns))
+	}
+	if got, want := s.Addr(), fmt.Sprintf("127.0.0.1:%d", taken); got != want {
+		t.Errorf("Addr = %s, want %s", got, want)
+	}
+}
+
+func TestHealthRoute(t *testing.T) {
+	t.Parallel()
+	reg := ops.NewRegistry()
+	s := New(reg, Options{Port: testPort, Token: testToken, Health: func() any {
+		return map[string]string{"kind": "hub", "version": "0.3.0"}
+	}})
+	rec := do(t, s, http.MethodGet, "/v1/health", "")
+	if rec.Code != 200 {
+		t.Fatalf("GET /v1/health = %d: %s", rec.Code, rec.Body)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got["kind"] != "hub" || got["version"] != "0.3.0" {
+		t.Errorf("health body = %s, %v", rec.Body, err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/health", nil)
+	req.Host = "evil.test:7000"
+	bad := httptest.NewRecorder()
+	s.Handler().ServeHTTP(bad, req)
+	if bad.Code != 403 {
+		t.Errorf("bad Host = %d, want 403", bad.Code)
+	}
+	if strings.Contains(strings.Join(s.Routes(), ","), "health") {
+		t.Errorf("Routes lists health: %v", s.Routes())
+	}
+	none := New(reg, Options{Port: testPort, Token: testToken})
+	if rec := do(t, none, http.MethodGet, "/v1/health", ""); rec.Code != 404 {
+		t.Errorf("no health option = %d, want 404", rec.Code)
+	}
+}
+
+func TestSocketTrust(t *testing.T) {
+	t.Parallel()
+	dir, err := os.MkdirTemp("", "arb")
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.lns[0].ln.Close()
-	if s.port <= taken || s.port > taken+portTries || s.Addr() != fmt.Sprintf("127.0.0.1:%d", s.port) {
-		t.Errorf("port = %d, taken = %d, addr = %s", s.port, taken, s.Addr())
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Log(err)
+		}
+	})
+	sock := filepath.Join(dir, "w.sock")
+	reg := ops.NewRegistry()
+	reg.Add(ops.Op{Name: "do it", Kind: ops.Write, Method: http.MethodPost, Path: "/v1/do",
+		Run: func(context.Context, ops.Input) (any, error) { return map[string]string{"ok": "yes"}, nil }})
+	s := New(reg, Options{Port: 0, Token: testToken})
+	if err := s.ListenUnix(sock); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(sock)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("socket mode = %v, %v, want 0600", st, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx) }()
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		},
+	}}
+	var resp *http.Response
+	for range 100 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://any.host/v1/do", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err = client.Do(req)
+		if err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if resp == nil {
+		t.Fatal("the socket does not answer")
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "yes") {
+		t.Errorf("POST with no token and any Host = %d %s", resp.StatusCode, body)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Serve = %v", err)
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("Serve does not stop")
 	}
 }
 

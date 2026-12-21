@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,23 @@ func TestMetaOps(t *testing.T) {
 		t.Errorf("Text = %q", list.Text())
 	}
 
+	empty := NewRegistry()
+	for _, op := range MetaOps(empty, hub, About{Version: "v1"}) {
+		empty.Add(op)
+	}
+	opsOp, _ := empty.Lookup("ops")
+	out, err = opsOp.Run(context.Background(), Input{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"root"`) {
+		t.Errorf("ops with no root gives a root key: %s", data)
+	}
+
 	watch, _ := r.Lookup("events watch")
 	ctx, cancel := context.WithCancel(context.Background())
 	in, err := watch.Input(map[string]any{"worktree": "a"}, false)
@@ -169,7 +187,10 @@ func TestScopeInfo(t *testing.T) {
 	for _, op := range EditOps(nil, nil, home.Home{}, nil) {
 		r.Add(op)
 	}
-	for _, op := range WorkspaceOps(nil, "", time.Now) {
+	for _, op := range WorkspaceOps(nil, &fakeHub{}, "", time.Now) {
+		r.Add(op)
+	}
+	for _, op := range ServerOps(&fakeHub{}, home.Home{}, "", time.Now) {
 		r.Add(op)
 	}
 	for _, name := range []string{"diff", "file read"} {
@@ -178,7 +199,7 @@ func TestScopeInfo(t *testing.T) {
 	if err := r.Err(); err != nil {
 		t.Fatal(err)
 	}
-	hubOps := []string{"ops", "config get", "config ls", "config set", "workspace ls", "workspace add", "workspace rm"}
+	hubOps := []string{"ops", "config get", "config ls", "config set", "workspace ls", "workspace add", "workspace rm", "server status", "server stop"}
 	workspaceOps := []string{"diff", "events watch", "file read"}
 	for _, name := range hubOps {
 		op, ok := r.Lookup(name)
