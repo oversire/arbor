@@ -262,32 +262,6 @@ func TestTilde(t *testing.T) {
 	}
 }
 
-func workspaceTest(t *testing.T) (home.Home, string) {
-	t.Helper()
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := home.New(func(k string) string {
-		if k == "ARBOR_HOME" {
-			return filepath.Join(base, "arbor")
-		}
-		return ""
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h, base
-}
-
-func opsByName(ops []Op) map[string]Op {
-	out := map[string]Op{}
-	for _, op := range ops {
-		out[op.Name] = op
-	}
-	return out
-}
-
 func TestServerStopText(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -475,4 +449,30 @@ func TestWorkspaceListWorkers(t *testing.T) {
 			}
 		})
 	}
+}
+
+func workspaceTest(t *testing.T) (home.Home, string) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := home.New(func(k string) string {
+		if k == "ARBOR_HOME" {
+			return filepath.Join(base, "arbor")
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, base
+}
+
+func opsByName(ops []Op) map[string]Op {
+	out := map[string]Op{}
+	for _, op := range ops {
+		out[op.Name] = op
+	}
+	return out
 }
