@@ -164,6 +164,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - Each panel size and each split is resizable by mouse and by keyboard. The sizes stay in local storage.
 - Color is never the only signal. Use the Okabe-Ito palette plus shape and text. Each control works with the keyboard.
 - One component for each file. Named exports only.
+- `cli/web` of OverSire has copies of the color tokens in `workbench.css`, of `workbench/roving.ts` and of `workbench/layout.ts`. When you fix one of them, look at the other copy.
 
 ## Tests
 
