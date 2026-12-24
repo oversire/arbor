@@ -173,7 +173,7 @@ The stack is Preact with `@preact/signals`, TypeScript (strict), CodeMirror 6, V
 - A test never touches the real home or the real repos of the user. Use `t.TempDir()` and set `ARBOR_HOME`.
 - A test that starts a worker uses a short temp folder (`os.MkdirTemp("", "arb")`) for `ARBOR_HOME`. A `t.TempDir()` path is too long for a Unix socket on macOS.
 - Web: Vitest for the state, the commands and the layout. Keep DOM tests few.
-- Run the tests of the packages that you changed while you work. Run all tests one time before the handoff.
+- Run only the impacted tests: the tests of the code that you change, of the direct callers of a changed exported name, and of the readers of a changed shared file (a contract, a schema, a fixture). They must cover each changed behavior. Do not run all tests. CI runs them.
 - The polyglot tests skip when the library is missing. Set `ARBOR_REQUIRE_POLYGLOT=1` to make them fail. CI sets it on Linux.
 - `scripts/dbt-check.sh DIR` is a check by hand of a real dbt project. Do not write the name, the models or the macros of a private dbt project in the repo.
 - The bench gate (`.github/workflows/bench.yml`) runs `scripts/bench-compare.sh` on each pull request that changes `codemap/`. It fails when the geomean of `sec/op` is more than 10 % slower and at least one benchmark is slower with p < 0.05. The label `bench-skip` stops the gate for a pull request.
