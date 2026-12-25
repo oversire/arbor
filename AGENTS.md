@@ -140,8 +140,8 @@ Each operation of the API is also a CLI command. This is a hard rule.
 - It is its own Go module in `codemap/`, with its own tags (`codemap/vX.Y.Z`).
 - The index file is `<git common dir>/codemap/<commit>.json`. A file lock protects each write. An index of a commit never changes after it is written.
 - The JSON Schema is in `codemap/schema/`. Each schema has `"x-codemap-schema": N`. A new optional field keeps N. A removed field, a renamed field, a new required field or a changed type increases N.
-- `codemap/testdata/fixtures/` has the fixtures. Go, TypeScript and Swift (in OverSire) decode the same fixtures.
-- The treemap layout fixture has the input and the expected rectangles. The TypeScript layout and the Swift layout must give the same rectangles.
+- `codemap/testdata/fixtures/` has the fixtures. Go and TypeScript decode the same fixtures.
+- The treemap layout fixture has the input and the expected rectangles. The TypeScript layout must give these rectangles.
 - Each language is a `Frontend`. The Go front end (`GoIndexer`) is in the core package. The other front ends are sub-packages of `codemap`, so the core links no parser library.
 - Each front end is one file or one sub-package. The cost rules of JS, TS and Python are data in `codemap/script/catalog/`. A change of a catalog increases its `version`.
 - `codemap/polyglot`, `codemap/sqlfront`, `codemap/dbt` and `codemap/script` (JS, TS and Python, with gotreesitter) are sub-packages. Only `proc` wires them. The core gets the analyzer through `QueryAnalyzer`.
